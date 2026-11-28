@@ -931,7 +931,7 @@ public sealed class PlatformTests(Lab lab) : IClassFixture<Lab>
             Assert.Equal(HttpStatusCode.Forbidden, (await lab.Post(unauthorized, path + "/commands", enable, revision: 1)).StatusCode);
         }
         var features = await owner.GetFromJsonAsync<JsonElement>(path + "/features");
-        Assert.Equal(22, features.GetProperty("items").GetArrayLength());
+        Assert.Equal(23, features.GetProperty("items").GetArrayLength());
         var form = new NewRequest("Wallbox installieren", "Angebot für die Montage einer Wallbox.", "qa@example.invalid",
             "wallbox", "Test Kunde", "+49 1234567", null);
         Assert.Equal(HttpStatusCode.Conflict, (await lab.Post(guest, tenant + "/requests", form)).StatusCode);
@@ -959,6 +959,49 @@ public sealed class PlatformTests(Lab lab) : IClassFixture<Lab>
 
     [Fact]
     public Task ElectricalUpgradePreservesHistoricalCategoriesAndRefusesLossyRollback() => MigrationChecks.ElectricalUpgradeAndRollback();
+
+    [Fact]
+    public async Task AssetRegisterProtectsHierarchyScopeRevisionsAndRetainedRecords()
+    {
+        using var owner = lab.Client("platform-admin", mfa: true);
+        using var admin = lab.Client("admin-a", mfa: true);
+        using var staff = lab.Client("report-reviewer", mfa: true);
+        using var customer = lab.Client("customer-a");
+        var path = lab.Base() + "/register";
+        const string company = "/api/v1/platform/companies/lab";
+        var revision = (await owner.GetFromJsonAsync<JsonElement>(company + "/features")).GetProperty("revision").GetInt32();
+        Task<HttpResponseMessage> Set(string state, int rev) => lab.Post(owner, company + "/commands",
+            new { action = "feature", feature = new { key = ElectricalFeatures.Register, state } }, revision: rev);
+        Assert.Equal(HttpStatusCode.NotFound, (await admin.GetAsync(path)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Set("enabled", revision)).StatusCode);
+        try
+        {
+            Task<HttpResponseMessage> Create(string kind, Guid? parentId, string label, string? key = null) =>
+                lab.Post(admin, path, new { kind, parentId, label, reference = "Q-19", details = "Test" }, key, revision: 0);
+            var key = Guid.NewGuid().ToString();
+            var first = await Create("customer", null, "QA Nord", key);
+            Assert.Equal(HttpStatusCode.Created, first.StatusCode);
+            var root = (await first.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+            Assert.Equal(await first.Content.ReadAsStringAsync(), await (await Create("customer", null, "QA Nord", key)).Content.ReadAsStringAsync());
+            Assert.Equal(HttpStatusCode.Conflict, (await Create("customer", null, "Changed", key)).StatusCode);
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, (await Create("asset", root, "Ineligible")).StatusCode);
+            var structure = await Create("building", root, "Haus A");
+            var site = (await structure.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+            var asset = await Create("asset", site, "Anlage Q19");
+            var id = (await asset.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+            var update = new { id, kind = "asset", parentId = site, label = "Anlage Q20", reference = "Q-20", details = "Test" };
+            Assert.Equal(HttpStatusCode.OK, (await lab.Post(admin, path, update, revision: 1)).StatusCode);
+            Assert.Equal(HttpStatusCode.PreconditionFailed, (await lab.Post(admin, path, update, revision: 1)).StatusCode);
+            Assert.Contains(id.ToString(), await admin.GetStringAsync(lab.Base() + "/search?q=q-20"));
+            Assert.Contains("Anlage Q20", await staff.GetStringAsync(path + "?parent=" + site));
+            Assert.Equal(HttpStatusCode.Forbidden, (await lab.Post(staff, path, update, revision: 2)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await customer.GetAsync(path + "?parent=" + id)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await admin.GetAsync(Lab.TenantUrl("other") + "/register?parent=" + id)).StatusCode);
+        }
+        finally { Assert.Equal(HttpStatusCode.OK, (await Set("default",revision + 1)).StatusCode); }
+        Assert.Equal(HttpStatusCode.NotFound, (await admin.GetAsync(path)).StatusCode);
+        Assert.DoesNotContain("Anlage Q20", await admin.GetStringAsync(lab.Base() + "/search?q=q-20"));
+    }
 
     [Fact]
     public async Task WorkspaceSearchEnforcesRoleAndCompanyPolicy()

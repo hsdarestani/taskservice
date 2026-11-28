@@ -30,6 +30,10 @@ public static partial class Endpoints
             .Where(m => m.TenantId == tenant.Id && m.Active && m.Role == "technician" && m.Name.ToLower()
                 .Replace("ä", "ae").Replace("ö", "oe").Replace("ü", "ue").Replace("ß", "ss").Contains(term))
             .OrderBy(m => m.Name).ThenBy(m => m.Id).Take(12).Select(m => new { m.Id, m.Name }).ToListAsync(ct) : [];
-        return Results.Ok(new { Requests = jobs, Technicians = staff });
+        var records = actor.IsCompany && policy.Available(ElectricalFeatures.Register, false) ? await db.Set<RegisterEntry>().AsNoTracking()
+            .Where(r => r.TenantId == tenant.Id && (r.Label + " " + r.Reference).ToLower().Replace("ä", "ae")
+                .Replace("ö", "oe").Replace("ü", "ue").Replace("ß", "ss").Contains(term))
+            .OrderBy(r => r.Label).ThenBy(r => r.Id).Take(12).Select(r => new { r.Id, r.Label, r.Kind }).ToListAsync(ct) : [];
+        return Results.Ok(new { Requests = jobs, Technicians = staff, Records = records });
     }
 }

@@ -56,6 +56,7 @@ public sealed partial class ServiceDb(DbContextOptions<ServiceDb> options) : DbC
         ConfigureIntake(model);
         ConfigureTeam(model);
         ConfigureIntegration(model);
+        model.Entity<RegisterEntry>().ToTable("register_entries").HasKey(x => new { x.TenantId, x.Id });
         ConfigureNativeIdentity(model);
         foreach (var entity in model.Model.GetEntityTypes())
         foreach (var property in entity.GetProperties())

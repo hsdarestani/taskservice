@@ -109,6 +109,37 @@ with sync_playwright() as playwright:
         else:
             platform_page.get_by_role("link", name="Unternehmen", exact=True).click()
         expect(platform_page.get_by_role("heading", name="Unternehmen", exact=True).first).to_be_visible()
+    platform_page.goto(origin + "/plattform#companies")
+    lab_company = platform_page.locator("details.company-record").filter(has=platform_page.get_by_text("Werkstatt Nord", exact=True))
+    lab_company.locator("summary").click()
+    lab_company.get_by_role("searchbox", name="Funktion suchen").fill("Anlagenregister")
+    flag = lab_company.get_by_role("combobox", name="Kunden- und Anlagenregister konfigurieren")
+    flag.select_option("enabled")
+    expect(flag).to_have_value("enabled")
+    register = browser.new_context(viewport={"width":390,"height":844}, ignore_https_errors=True,
+        extra_http_headers={"X-Test-Subject":"admin-a","X-Test-Mfa":"1"})
+    rp = register.new_page()
+    rp.goto(origin + "/unternehmen/lab/betrieb#register")
+    area = rp.locator(".asset-register")
+    area.get_by_label("Sprache").select_option("en")
+    for label in ("Workshop Client", "Building A", "Panel 20"):
+        area.get_by_role("button",name="Create",exact=True).click()
+        area.get_by_label("Name",exact=True).fill(label)
+        area.get_by_label("Reference / identifier").fill("TS-20")
+        area.get_by_role("button",name="Save",exact=True).click()
+        expect(area.get_by_role("heading",name=label,exact=True)).to_be_visible()
+    expect(area.get_by_role("img", name="QR code for the protected equipment passport")).to_be_visible()
+    assert rp.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    rp.screenshot(path=output / "register-passport-mobile.png")
+    saved_url = rp.url
+    rp.goto(origin + "/unternehmen/lab/betrieb")
+    rp.goto(saved_url)
+    expect(area.get_by_role("heading",name="Panel 20")).to_be_visible()
+    area.get_by_role("link",name="Back to parent").click()
+    expect(area.get_by_role("link",name="Panel 20",exact=False)).to_be_visible()
+    register.close()
+    flag.select_option("default")
+    expect(flag).to_have_value("default")
     platform.close()
 
     for role, route, heading in (

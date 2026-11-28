@@ -28,6 +28,8 @@ public static partial class Endpoints
         group.MapPost("/requests/{id:guid}/claim", ClaimRequest).RequireRateLimiting("guest");
         group.MapPost("/requests/{id:guid}/commands", Change);
         group.MapGet("/dispatch", DispatchCalendar);
+        group.MapGet("/register", ReadRegister);
+        group.MapPost("/register", SaveRegister);
         group.MapGet("/search", SearchWorkspace);
         group.MapGet("/technicians", Technicians);
         group.MapGet("/rooms/{channel}", Messages);
@@ -76,6 +78,7 @@ public static partial class Endpoints
         var policy = await ElectricalFeatures.LoadPolicy(db, tenant, ct);
         return Results.Ok(new { tenant.Slug, tenant.Name, tenant.Accent, IntakeAvailable = policy.CanSubmit(null),
             IntegrationsAvailable = actor.Membership?.Role == "admin" && policy.Available(ElectricalFeatures.IntegrationInbox, true),
+            RegisterAvailable = actor.IsCompany && policy.Available(ElectricalFeatures.Register, false),
             SearchAvailable = (actor.IsCompany || actor.IsTechnician) && policy.Available(ElectricalFeatures.Search, true),
             DispatchAvailable = (actor.IsCompany || actor.IsTechnician) && policy.Available(ElectricalFeatures.Dispatch, true), Role = actor.Membership?.Role, PrivacyNoticeUrl = ReleaseGate.PrivacyNotice(config) });
     }

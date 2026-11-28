@@ -450,3 +450,17 @@ details summary {cursor:pointer;}
   list-style:none; border:1px solid #becddc; border-radius:10px; background:white; box-shadow:0 8px 22px #12294422}
 .ws-picker li {display:flex; align-items:center; justify-content:space-between; padding:.5rem .65rem; min-height:40px; border-radius:7px}
 .ws-picker li[data-active=true],.ws-picker li:hover {background:#edf4fc}
+.asset-register {display:grid; gap:1rem}
+.register-toolbar,.register-detail,.asset-register footer {display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:1rem}
+.register-toolbar label {display:flex; align-items:center; gap:.5rem; margin-inline-start:auto; font-size:.85rem}
+.register-detail {padding:1.2rem; background:#f2f6fa; border:1px solid #d7e0eb; border-radius:12px; overflow-wrap:anywhere}
+.register-detail a {display:grid; justify-items:center; font-size:.8rem}
+.register-notes {white-space:pre-wrap}
+.register-list {list-style:none; padding:0; margin:0}
+.register-list a {display:flex; align-items:center; gap:.8rem; min-height:52px; padding:.6rem; border-bottom:1px solid #d9e2eb; text-decoration:none}
+.register-list span {flex:1; min-width:0; overflow-wrap:anywhere}
+.register-list small,.register-list strong {display:block}
+.asset-register form {display:grid; gap:.65rem; max-width:44rem}
+.asset-register footer {justify-content:flex-end}
+@media(min-width:1100px) {.dispatch-week {grid-template-columns:repeat(7,minmax(0,1fr))}}
+.ws-search-field input:focus-visible {outline:none; box-shadow:none}

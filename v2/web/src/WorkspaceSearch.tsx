@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ClipboardList, Search, UserRound, X } from 'lucide-react';
 import { useLoad } from './useLoad';
 
-type Results = { requests: { id: string; title: string }[]; technicians: { id: string; name: string }[] };
+type Results = { records: {id:string;label:string;kind:string}[]; requests: { id: string; title: string }[]; technicians: { id: string; name: string }[] };
 
 export function WorkspaceSearch({ api, root }: { api: string; root: string }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -50,7 +50,9 @@ export function WorkspaceSearch({ api, root }: { api: string; root: string }) {
               <a key={r.id} href={root + '/anfragen/' + r.id}><ClipboardList size={18}/>{r.title}</a>)}</section>}
             {result.data.technicians.length > 0 && <section><h3>Fachkräfte</h3>{result.data.technicians.map(t =>
               <a key={t.id} href={root + '?fachkraft=' + encodeURIComponent(t.id) + '#technicians'}><UserRound size={18}/>{t.name}</a>)}</section>}
-            {!result.data.requests.length && !result.data.technicians.length && <p>Keine Treffer für „{term}“.</p>}
+            {!!result.data.records.length && <section><h3>Kunden und Anlagen</h3>{result.data.records.map(r =>
+              <a key={r.id} href={root + '?register=' + encodeURIComponent(r.id) + '#register'}><ClipboardList size={18}/>{r.label}</a>)}</section>}
+            {!result.data.records.length && !result.data.requests.length && !result.data.technicians.length && <p>Keine Treffer für „{term}“.</p>}
           </>}
       </div>
     </dialog>

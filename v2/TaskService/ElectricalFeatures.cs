@@ -13,6 +13,7 @@ public static class ElectricalFeatures
 {
     public const string Dispatch = "dispatch.calendar";
     public const string IntegrationInbox = "integrations.inbox";
+    public const string Register = "assets.register";
     public const string Search = "workspace.search";
     public const string Intake = "requests.intake";
     public static IReadOnlyList<ElectricalService> Services { get; } = [
@@ -38,6 +39,7 @@ public static class ElectricalFeatures
 
     public static IReadOnlyList<FeatureDefinition> Registry { get; } = [
         new(IntegrationInbox, "Integrationseingang", "Integration inbox", true),
+        new(Register, "Kunden- und Anlagenregister", "Customer and asset register", false),
         new(Search, "Arbeitsbereich durchsuchen", "Workspace search", true),
         new(Intake, "Kundenanfragen", "Customer intake", true),
         new(Dispatch, "Einsatzkalender", "Dispatch calendar", true),

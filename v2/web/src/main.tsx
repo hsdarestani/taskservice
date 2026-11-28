@@ -10,6 +10,7 @@ import type { ServiceCategory } from './CustomerPortal';
 import { useLoad } from './useLoad';
 import { navigationForRole, resolveWorkspaceAccess } from './workspaceAccess';
 import { SearchableSelect } from './SearchableSelect';
+import { AssetRegister } from './AssetRegister';
 import { WorkspaceSearch } from './WorkspaceSearch';
 import { DispatchCalendar } from './DispatchCalendar';
 import { PolicyCenter, plans } from './PolicyCenter';
@@ -137,7 +138,7 @@ const workspaceMenus = {
   platform: [{ name: 'Übersicht', id: 'overview', icon: LayoutDashboard },
     { name: 'Unternehmen', id: 'companies', icon: Building2 }, { name: 'Funktionsverwaltung', id: 'features', icon: Plug }, { name: 'Änderungsprotokoll', id: 'audit', icon: ShieldCheck }],
   company: [{ name: 'Übersicht', id: 'overview', icon: LayoutDashboard }, { name: 'Disposition', id: 'dispatch', icon: CalendarDays }, { name: 'Servicevorgänge', id: 'requests', icon: ClipboardList },
-    { name: 'Techniker', id: 'technicians', icon: UsersRound }, { name: 'Team und Rechte', id: 'team', icon: ShieldCheck },
+    { name: 'Kunden und Anlagen', id: 'register', icon: Building2 }, { name: 'Techniker', id: 'technicians', icon: UsersRound }, { name: 'Team und Rechte', id: 'team', icon: ShieldCheck },
     { name: 'Integrationen', id: 'integrations', icon: Plug },
     { name: 'Unternehmenschat', id: 'conversations', icon: MessagesSquare }],
   technician: [{ name: 'Einsätze', id: 'requests', icon: ClipboardList }, { name: 'Tagesplan', id: 'schedule', icon: CalendarDays },
@@ -175,7 +176,7 @@ function Workspace({ portal, company, signedIn, logout, children }: {
 }) {
   const root = portal === 'platform' ? '/plattform' : base + (portal === 'technician' ? '/technik' : '/betrieb');
   const permitted = navigationForRole(portal, company?.role);
-  const menu = workspaceMenus[portal].filter(item => permitted.includes(item.id) && (item.id !== 'integrations' || company?.integrationsAvailable) &&
+  const menu = workspaceMenus[portal].filter(item => permitted.includes(item.id) && (item.id !== 'register' || company?.registerAvailable) && (item.id !== 'integrations' || company?.integrationsAvailable) &&
     (!['dispatch', 'schedule'].includes(item.id) || company?.dispatchAvailable));
   const defaultSection = menu[0].id;
   const [hash, setHash] = useState(location.hash.slice(1) || defaultSection);
@@ -441,7 +442,7 @@ function Dashboard({ company, session, portal }: { company: Company; session: Se
     <div className="workspace-heading"><p className="eyebrow">{company.name}</p>
       <h1>{isCompany ? ({
         overview: 'Serviceübersicht', dispatch: 'Disposition', requests: 'Servicevorgänge', technicians: 'Techniker',
-        team: 'Team und Rechte', integrations: 'Integrationen', conversations: 'Unternehmenschat',
+        register: 'Kunden und Anlagen', team: 'Team und Rechte', integrations: 'Integrationen', conversations: 'Unternehmenschat',
       } as Record<string,string>)[section] || 'Servicebetrieb'
         : ({ requests: 'Meine Einsätze', schedule: 'Tagesplan', conversations: 'Teamchat' } as Record<string,string>)[section] || 'Technik'}</h1>
       <p>{isCompany ? 'Servicevorgänge, Disposition und Teamarbeit — klar organisiert.'
@@ -489,6 +490,7 @@ function Dashboard({ company, session, portal }: { company: Company; session: Se
       {directory?.length === 0 && <p className="muted">Aktuell sind keine Techniker zuweisbar.</p>}
       {directory && <ul className="staff-directory">{directory.map(tech => <li key={tech.id}><UserRound aria-hidden/>{tech.name}</li>)}</ul>}
     </section>}
+    {isCompany && company.registerAvailable && section === 'register' && <AssetRegister api={api} token={session.csrfToken}/>}
     {isCompany && company.role === 'admin' && section === 'team' && <Team api={api} session={session}/>}
     {isCompany && company.integrationsAvailable && section === 'integrations' && <IntegrationInbox/>}
     {section === 'conversations' && <div id="conversations"><Chat session={session} channel="company" title="Unternehmenschat"/></div>}

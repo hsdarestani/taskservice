@@ -28,6 +28,7 @@ public static partial class Endpoints
         group.MapPost("/requests/{id:guid}/claim", ClaimRequest).RequireRateLimiting("guest");
         group.MapPost("/requests/{id:guid}/commands", Change);
         group.MapGet("/dispatch", DispatchCalendar);
+        group.MapGet("/dispatch/availability", DispatchAvailability);
         group.MapGet("/register", ReadRegister);
         group.MapPost("/register", SaveRegister);
         group.MapGet("/search", SearchWorkspace);

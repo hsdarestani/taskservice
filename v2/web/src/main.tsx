@@ -10,6 +10,7 @@ import type { ServiceCategory } from './CustomerPortal';
 import { useLoad } from './useLoad';
 import { navigationForRole, resolveWorkspaceAccess } from './workspaceAccess';
 import { SearchableSelect } from './SearchableSelect';
+import { chooseLocale, useLocale, textFor } from './locale';
 import { AssetRegister } from './AssetRegister';
 import { WorkspaceSearch } from './WorkspaceSearch';
 import { DispatchCalendar } from './DispatchCalendar';
@@ -174,6 +175,8 @@ function WorkspaceGate({ portal, access, companyName, accountEmail }: {
 function Workspace({ portal, company, signedIn, logout, children }: {
   portal: Exclude<Portal, 'customer'>; company?: Company; signedIn: boolean; logout: () => Promise<void>; children: ReactNode;
 }) {
+  const lang = useLocale();
+  const t = (de: string) => textFor(lang,de);
   const root = portal === 'platform' ? '/plattform' : base + (portal === 'technician' ? '/technik' : '/betrieb');
   const permitted = navigationForRole(portal, company?.role);
   const menu = workspaceMenus[portal].filter(item => permitted.includes(item.id) && (item.id !== 'register' || company?.registerAvailable) && (item.id !== 'integrations' || company?.integrationsAvailable) &&
@@ -187,29 +190,30 @@ function Workspace({ portal, company, signedIn, logout, children }: {
     return () => removeEventListener('hashchange', listener);
   }, [defaultSection]);
   return <div className={'workspace workspace-' + portal + (requestId ? ' workspace-detail' : '')}>
-    <aside className="workspace-sidebar" aria-label={workspaceLabels[portal]}>
+    <aside className="workspace-sidebar" aria-label={t(workspaceLabels[portal])}>
       <div className="workspace-brand"><Wordmark href={root}/><span className="workspace-brand-mark">ONE</span></div>
-      <p className="workspace-label">{workspaceLabels[portal]}</p>
+      <p className="workspace-label">{t(workspaceLabels[portal])}</p>
       <div className="workspace-mobile-choose">
-        <label htmlFor="workspace-section">Bereich auswählen</label>
+        <label htmlFor="workspace-section">{t('Bereich auswählen')}</label>
         <select id="workspace-section" value={activeSection}
           onChange={event => location.assign(root + '#' + event.currentTarget.value)}>
-          {menu.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+          {menu.map(item => <option key={item.id} value={item.id}>{t(item.name)}</option>)}
         </select>
       </div>
-      <nav aria-label="Arbeitsbereiche">
+      <nav aria-label={t("Arbeitsbereiche")}>
         {menu.map(item => <a key={item.id} href={root + '#' + item.id} aria-current={!requestId && activeSection === item.id ? 'page' : undefined}>
-          <item.icon size={19} aria-hidden/><span>{item.name}</span>
+          <item.icon size={19} aria-hidden/><span>{t(item.name)}</span>
         </a>)}
       </nav>
-      <div className="workspace-sidebar-bottom"><ShieldCheck size={15} aria-hidden/>Geschützter Arbeitsbereich</div>
+      <div className="workspace-sidebar-bottom"><ShieldCheck size={15} aria-hidden/>{t("Geschützter Arbeitsbereich")}</div>
     </aside>
     <div className="workspace-content">
       <header className="workspace-top">
         <div className="workspace-breadcrumb"><span>TaskService</span><ChevronRight size={14} aria-hidden/>
-          <strong>{company?.name || workspaceLabels[portal]}</strong></div>
-        <div className="workspace-top-actions">{portal !== 'platform' && company?.searchAvailable && <WorkspaceSearch api={api} root={root}/>}<span className="workspace-role-tag">{portal === 'platform' ? 'Plattformadmin' : company?.role === 'dispatcher' ? 'Prüfung' : portal === 'technician' ? 'Technik' : 'Administration'}</span>
-          {signedIn && <button className="workspace-signout" onClick={logout}><LogOut size={16} aria-hidden/><span>Abmelden</span></button>}
+          <strong>{company?.name || t(workspaceLabels[portal])}</strong></div>
+        <div className="workspace-top-actions">{portal !== 'platform' && company?.searchAvailable && <WorkspaceSearch api={api} root={root}/>}<label className="workspace-language"><select aria-label={lang === 'de' ? 'Sprache' : 'Language'} value={lang} onChange={e => chooseLocale(e.target.value)}>
+            <option value="de" lang="de">DE</option><option value="en" lang="en">EN</option></select></label><span className="workspace-role-tag">{t(portal === 'platform' ? 'Plattformadmin' : company?.role === 'dispatcher' ? 'Prüfung' : portal === 'technician' ? 'Technik' : 'Administration')}</span>
+          {signedIn && <button className="workspace-signout" onClick={logout}><LogOut size={16} aria-hidden/><span>{t('Abmelden')}</span></button>}
         </div>
       </header>
       <main id="inhalt" className="workspace-main"><WorkspaceSectionContext.Provider value={activeSection}>{children}</WorkspaceSectionContext.Provider></main>
@@ -409,6 +413,7 @@ function Account({ session, loginLink, logout, intakeAvailable }: { intakeAvaila
 }
 
 function Dashboard({ company, session, portal }: { company: Company; session: Session; portal: 'company' | 'technician' }) {
+  const lang = useLocale();
   const section = useContext(WorkspaceSectionContext);
   const isCompany = portal === 'company';
   const showRequests = section === 'requests' || (isCompany && section === 'overview');
@@ -440,13 +445,12 @@ function Dashboard({ company, session, portal }: { company: Company; session: Se
   if (!allowed) return <Panel><h1>Zugang zum Arbeitsbereich</h1><Notice text="Ihr Konto hat keinen Zugriff auf diesen Bereich."/></Panel>;
   return <>
     <div className="workspace-heading"><p className="eyebrow">{company.name}</p>
-      <h1>{isCompany ? ({
+      <h1>{textFor(lang, isCompany ? ({
         overview: 'Serviceübersicht', dispatch: 'Disposition', requests: 'Servicevorgänge', technicians: 'Techniker',
         register: 'Kunden und Anlagen', team: 'Team und Rechte', integrations: 'Integrationen', conversations: 'Unternehmenschat',
       } as Record<string,string>)[section] || 'Servicebetrieb'
-        : ({ requests: 'Meine Einsätze', schedule: 'Tagesplan', conversations: 'Teamchat' } as Record<string,string>)[section] || 'Technik'}</h1>
-      <p>{isCompany ? 'Servicevorgänge, Disposition und Teamarbeit — klar organisiert.'
-        : 'Deine Einsätze, Termine und Nachrichten an einem Ort.'}</p>
+        : ({ requests: 'Meine Einsätze', schedule: 'Tagesplan', conversations: 'Teamchat' } as Record<string,string>)[section] || 'Technik')}</h1>
+
     </div>
     {showMetrics && list.data && <div className="workspace-metrics" aria-label="Vorgänge in dieser Ansicht">
       <div><ClipboardList aria-hidden/><span>{isCompany ? 'Vorgänge' : 'Zugewiesene Einsätze'}</span><strong>{result.length}</strong></div>

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
+import { useLocale } from './locale';
 import QRCode from 'qrcode';
 import { Building2, ChevronRight, ClipboardList, UserRound } from 'lucide-react';
 import { ApiError, send } from './api';
@@ -22,7 +23,7 @@ const icons = { customer:UserRound, building:Building2, asset:ClipboardList };
 const link = (id?: string) => location.pathname + (id ? '?register=' + encodeURIComponent(id) : '') + '#register';
 
 export function AssetRegister({ api, token }: { api: string; token: string }) {
-  const [lang, setLang] = useState<'de'|'en'>(() => localStorage.getItem('taskservice.language') === 'en' ? 'en' : 'de');
+  const lang = useLocale();
   const t = words[lang];
   const id = new URLSearchParams(location.search).get('register') ?? '';
   const [query, setQuery] = useState('');
@@ -66,8 +67,7 @@ export function AssetRegister({ api, token }: { api: string; token: string }) {
   }
   return <section className="panel asset-register" lang={lang}>
     <div className="register-toolbar">{id && page.data && <a href={link(current?.parentId)}>{t.up}</a>}
-      <label>{t.locale}<select value={lang} onChange={e => {const l = e.target.value === 'en' ? 'en' : 'de'; setLang(l); localStorage.setItem('taskservice.language',l);}}>
-        <option value="de">Deutsch</option><option value="en">English</option></select></label></div>
+</div>
     {page.error && <p role="alert">{page.error} <button onClick={() => setRefresh(v => v+1)}>{t.reload}</button></p>}
     {error && <p className="notice" role="alert">{error}</p>}
     {!page.data && !page.error && <p role="status">{t.loading}</p>}

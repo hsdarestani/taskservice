@@ -464,3 +464,13 @@ details summary {cursor:pointer;}
 .asset-register footer {justify-content:flex-end}
 @media(min-width:1100px) {.dispatch-week {grid-template-columns:repeat(7,minmax(0,1fr))}}
 .ws-search-field input:focus-visible {outline:none; box-shadow:none}
+.workspace-language {display:inline-flex; margin:0}
+.workspace-language select {width:auto; min-height:36px; padding:.25rem .35rem; font-size:.83rem}
+@media(max-width:600px) {.workspace-top-actions {gap:.35rem}.workspace-top .workspace-breadcrumb {min-width:0}.workspace-breadcrumb strong {overflow-wrap:anywhere}}
+.slot-availability {margin:.8rem 0; padding:.8rem 1rem; border:1px solid #cbd8e7; border-radius:10px; background:#f7fafe}
+.slot-availability summary {cursor:pointer; font-weight:600}
+.slot-availability form {display:grid; gap:.65rem; padding:.8rem 0; justify-items:start}
+.dispatch-calendar .availability-list {display:grid; padding:0; list-style:none; gap:.25rem}
+.dispatch-calendar .availability-list li {display:flex; justify-content:space-between; align-items:center; gap:.5rem; padding:.5rem .7rem}
+.slot-clear,.slot-booked {border-radius:1rem; padding:.2rem .6rem; font-size:.82rem; font-weight:600}
+.slot-clear {color:#155444; background:#dff1e9}.slot-booked {color:#7b4b12; background:#faebcc}

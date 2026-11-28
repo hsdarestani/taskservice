@@ -1069,6 +1069,14 @@ public sealed class PlatformTests(Lab lab) : IClassFixture<Lab>
         Assert.Equal(HttpStatusCode.Forbidden, (await customer.GetAsync(path)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await company.GetAsync(Lab.TenantUrl("other") + "/dispatch?date=2030-03-31")).StatusCode);
         Assert.Equal(HttpStatusCode.UnprocessableEntity, (await tech.GetAsync(path + "&view=year")).StatusCode);
+        var availability = lab.Base() + "/dispatch/availability?start=2030-03-31T00:00&end=2030-03-31T00:15";
+        var roster = (await company.GetFromJsonAsync<JsonElement>(availability)).GetProperty("items").EnumerateArray().ToList();
+        Assert.True(roster.Single(x => x.GetProperty("id").GetGuid() == lab.TechA).GetProperty("booked").GetBoolean());
+        Assert.False(roster.Single(x => x.GetProperty("id").GetGuid() == lab.TechChat).GetProperty("booked").GetBoolean());
+        var adjacent = await company.GetFromJsonAsync<JsonElement>(lab.Base() + "/dispatch/availability?start=2030-03-31T00:15&end=2030-03-31T00:30");
+        Assert.False(adjacent.GetProperty("items").EnumerateArray().Single(x => x.GetProperty("id").GetGuid() == lab.TechA).GetProperty("booked").GetBoolean());
+        Assert.Equal(HttpStatusCode.Forbidden, (await tech.GetAsync(availability)).StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await company.GetAsync(lab.Base() + "/dispatch/availability?start=2030-03-31T02:15&end=2030-03-31T03:30")).StatusCode);
         using var owner = lab.Client("platform-admin", mfa: true);
         var registry = "/api/v1/platform/companies/lab/features";
         var rev = (await owner.GetFromJsonAsync<JsonElement>(registry)).GetProperty("revision").GetInt32();

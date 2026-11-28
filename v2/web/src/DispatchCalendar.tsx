@@ -1,15 +1,20 @@
 import { useRef, useState } from 'react';
 import { CalendarDays } from 'lucide-react';
 import { ApiError, send } from './api';
+import { useLocale, textFor } from './locale';
+import { SlotAvailability } from './SlotAvailability';
 import { useLoad } from './useLoad';
 
 type Entry = { revision: number; canMove: boolean; id: string; requestId: string; title: string; startsAt: string; endsAt: string; technician: string; arrivalStatus: string };
 type Page = { first: string; until: string; items: Entry[]; next?: {after: string; cursor: string} };
 const day = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Berlin' });
-const stamp = new Intl.DateTimeFormat('de-DE', { timeZone: 'Europe/Berlin', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+
 const arrival: Record<string, string> = { planned: 'Geplant', departed: 'Unterwegs', delayed: 'Verspätet', arrived: 'Vor Ort' };
 
 export function DispatchCalendar({ api, detailBase, technician, csrfToken }: { csrfToken: string; api: string; detailBase: string; technician: boolean }) {
+  const lang = useLocale();
+  const t = (key:string) => textFor(lang,key);
+  const stamp = new Intl.DateTimeFormat(lang, { timeZone: 'Europe/Berlin', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
   const [date, setDate] = useState(day.format(new Date()));
   const [view, setView] = useState('day');
   const [cursor, setCursor] = useState('');
@@ -36,7 +41,7 @@ export function DispatchCalendar({ api, detailBase, technician, csrfToken }: { c
         { action: 'schedule', moveAppointment: true, startsAtLocal: destination, startsAtFold: fold },
         csrfToken, crypto.randomUUID(), moving.revision);
       editor.current?.close(); setCursor(''); setDate(destination.slice(0,10)); setReload(r => r + 1);
-      setMessage('Termin verschoben.');
+      setMessage(t('Termin verschoben.'));
     } catch (e) {
       if (e instanceof ApiError && e.status === 412) { editor.current?.close(); setReload(r => r + 1); }
       setMessage((e as Error).message);
@@ -53,28 +58,29 @@ export function DispatchCalendar({ api, detailBase, technician, csrfToken }: { c
     }} onDragEnd={() => { dragged.current = undefined; }}>
       <div><time dateTime={entry.startsAt}>{stamp.format(new Date(entry.startsAt))}</time> – <time dateTime={entry.endsAt}>{time(entry.endsAt)}</time></div>
       <a href={detailBase + entry.requestId}>{entry.title}</a>
-      <small>{entry.technician} · {arrival[entry.arrivalStatus] ?? entry.arrivalStatus}</small>
-      {entry.canMove && <button type="button" onClick={() => edit(entry)}>Verschieben</button>}
+      <small>{entry.technician} · {t(arrival[entry.arrivalStatus] ?? entry.arrivalStatus)}</small>
+      {entry.canMove && <button type="button" onClick={() => edit(entry)}>{t("Verschieben")}</button>}
     </li>;
   }
   return <section className="panel dispatch-calendar">
-    <div className="section-line"><h2><CalendarDays size={20} aria-hidden/> {technician ? 'Meine Termine' : 'Einsatzkalender'}</h2>
-      <button onClick={() => setReload(r => r + 1)}>Aktualisieren</button></div>
+    <div className="section-line"><h2><CalendarDays size={20} aria-hidden/> {t(technician ? 'Meine Termine' : 'Einsatzkalender')}</h2>
+      <button onClick={() => setReload(r => r + 1)}>{t("Aktualisieren")}</button></div>
     <div className="dispatch-controls">
-      <label>Zeitraum<select value={view} onChange={e => { setView(e.target.value); setCursor(''); }}>
-        <option value="day">Tag</option><option value="week">Woche</option><option value="month">Monat</option>
+      <label>{t("Zeitraum")}<select aria-label={t("Zeitraum")} value={view} onChange={e => { setView(e.target.value); setCursor(''); }}>
+        <option value="day">{t("Tag")}</option><option value="week">{t("Woche")}</option><option value="month">{t("Monat")}</option>
       </select></label>
-      <label>Datum<input type="date" min="1900-01-01" max="2100-12-31" value={date}
+      <label>{t("Datum")}<input type="date" min="1900-01-01" max="2100-12-31" value={date}
         onChange={e => { setDate(e.target.value); setCursor(''); }}/></label>
     </div>
-    {!date && <p>Bitte wählen Sie ein Datum.</p>}
-    {date && !page.data && !page.error && <p role="status">Termine werden geladen …</p>}
+    {!technician && date && <SlotAvailability key={date} api={api} date={date}/>}
+    {!date && <p>{t("Bitte wählen Sie ein Datum.")}</p>}
+    {date && !page.data && !page.error && <p role="status">{t("Termine werden geladen …")}</p>}
     {page.error && <p className="notice" role="alert">{page.error}</p>}
-    {page.data && !page.data.items.length && <p>Keine Termine in diesem Zeitraum.</p>}
+    {page.data && !page.data.items.length && <p>{t("Keine Termine in diesem Zeitraum.")}</p>}
     {view === 'week' && page.data ? <div className="dispatch-week">{days.map((slot, i) =>
       <section key={slot} aria-label={slot} onDragOver={e => { if (dragged.current) e.preventDefault(); }}
         onDrop={e => { e.preventDefault(); if (dragged.current) edit(dragged.current, slot); dragged.current = undefined; }}>
-        <h3>{new Intl.DateTimeFormat('de-DE', {weekday:'short', day:'numeric', month:'short', timeZone:'UTC'}).format(new Date(slot + 'T12:00Z'))}</h3>
+        <h3>{new Intl.DateTimeFormat(lang, {weekday:'short', day:'numeric', month:'short', timeZone:'UTC'}).format(new Date(slot + 'T12:00Z'))}</h3>
         <ul>{page.data!.items.filter(a => {
           const begins = day.format(new Date(a.startsAt));
           return begins === slot || i === 0 && begins < slot;
@@ -82,17 +88,17 @@ export function DispatchCalendar({ api, detailBase, technician, csrfToken }: { c
     {!editor.current?.open && message && <p role="status">{message}</p>}
     <dialog className="ws-search-dialog dispatch-move" ref={editor} onCancel={e => { if (saving) e.preventDefault(); }}
       aria-labelledby="move-title" onClose={() => setMoving(undefined)}>
-      {moving && <form onSubmit={move}><h2 id="move-title">Termin verschieben</h2><strong>{moving.title}</strong>
-        <p>{moving.technician} · {Math.round((Date.parse(moving.endsAt) - Date.parse(moving.startsAt)) / 60000)} Minuten</p>
-        <label>Neuer Beginn (Berliner Zeit)<input type="datetime-local" required value={destination} onChange={e => setDestination(e.target.value)}/></label>
-        <details><summary>Zeitumstellung</summary><label>Doppelte Stunde<select value={fold} onChange={e => setFold(e.target.value)}>
-          <option value="">Automatisch</option><option value="earlier">Erste Stunde</option><option value="later">Zweite Stunde</option>
+      {moving && <form onSubmit={move}><h2 id="move-title">{t("Termin verschieben")}</h2><strong>{moving.title}</strong>
+        <p>{moving.technician} · {Math.round((Date.parse(moving.endsAt) - Date.parse(moving.startsAt)) / 60000)} {t("Minuten")}</p>
+        <label>{t("Neuer Beginn (Berliner Zeit)")}<input type="datetime-local" required value={destination} onChange={e => setDestination(e.target.value)}/></label>
+        <details><summary>{t("Zeitumstellung")}</summary><label>{t("Doppelte Stunde")}<select value={fold} onChange={e => setFold(e.target.value)}>
+          <option value="">{t("Automatisch")}</option><option value="earlier">{t("Erste Stunde")}</option><option value="later">{t("Zweite Stunde")}</option>
         </select></label></details>
         {message && <p role="alert">{message}</p>}
-        <footer><button type="button" disabled={saving} onClick={() => {setMessage(''); editor.current?.close();}}>Abbrechen</button>
-          <button className="primary" disabled={saving}>Termin verschieben</button></footer></form>}
+        <footer><button type="button" disabled={saving} onClick={() => {setMessage(''); editor.current?.close();}}>{t("Abbrechen")}</button>
+          <button className="primary" disabled={saving}>{t("Termin verschieben")}</button></footer></form>}
     </dialog>
-    {page.data?.next && <button onClick={() => setCursor('&' + new URLSearchParams(page.data!.next))}>Weitere Termine</button>}
-    {cursor && <button onClick={() => setCursor('')}>Zur ersten Seite</button>}
+    {page.data?.next && <button onClick={() => setCursor('&' + new URLSearchParams(page.data!.next))}>{t("Weitere Termine")}</button>}
+    {cursor && <button onClick={() => setCursor('')}>{t("Zur ersten Seite")}</button>}
   </section>;
 }

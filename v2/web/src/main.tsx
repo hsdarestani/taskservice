@@ -9,6 +9,8 @@ import { CustomerHeader, CustomerHome, CustomerNav, Wordmark } from './CustomerP
 import type { ServiceCategory } from './CustomerPortal';
 import { useLoad } from './useLoad';
 import { navigationForRole, resolveWorkspaceAccess } from './workspaceAccess';
+import { SearchableSelect } from './SearchableSelect';
+import { WorkspaceSearch } from './WorkspaceSearch';
 import { DispatchCalendar } from './DispatchCalendar';
 import { PolicyCenter, plans } from './PolicyCenter';
 import { CompanyFeatures } from './CompanyFeatures';
@@ -173,7 +175,7 @@ function Workspace({ portal, company, signedIn, logout, children }: {
 }) {
   const root = portal === 'platform' ? '/plattform' : base + (portal === 'technician' ? '/technik' : '/betrieb');
   const permitted = navigationForRole(portal, company?.role);
-  const menu = workspaceMenus[portal].filter(item => permitted.includes(item.id) &&
+  const menu = workspaceMenus[portal].filter(item => permitted.includes(item.id) && (item.id !== 'integrations' || company?.integrationsAvailable) &&
     (!['dispatch', 'schedule'].includes(item.id) || company?.dispatchAvailable));
   const defaultSection = menu[0].id;
   const [hash, setHash] = useState(location.hash.slice(1) || defaultSection);
@@ -205,7 +207,7 @@ function Workspace({ portal, company, signedIn, logout, children }: {
       <header className="workspace-top">
         <div className="workspace-breadcrumb"><span>TaskService</span><ChevronRight size={14} aria-hidden/>
           <strong>{company?.name || workspaceLabels[portal]}</strong></div>
-        <div className="workspace-top-actions"><span className="workspace-role-tag">{portal === 'platform' ? 'Plattformadmin' : company?.role === 'dispatcher' ? 'Prüfung' : portal === 'technician' ? 'Technik' : 'Administration'}</span>
+        <div className="workspace-top-actions">{portal !== 'platform' && company?.searchAvailable && <WorkspaceSearch api={api} root={root}/>}<span className="workspace-role-tag">{portal === 'platform' ? 'Plattformadmin' : company?.role === 'dispatcher' ? 'Prüfung' : portal === 'technician' ? 'Technik' : 'Administration'}</span>
           {signedIn && <button className="workspace-signout" onClick={logout}><LogOut size={16} aria-hidden/><span>Abmelden</span></button>}
         </div>
       </header>
@@ -420,6 +422,8 @@ function Dashboard({ company, session, portal }: { company: Company; session: Se
   const list = useLoad<RequestPage>(session.signedIn && allowed && showRequests ? api + '/requests?view=staff'
     + (cursor ? '&cursor=' + encodeURIComponent(cursor) : '') + (query ? '&q=' + encodeURIComponent(query) : '') : undefined);
   const technicians = useLoad<{ id: string; name: string }[]>(session.signedIn && allowed && isCompany && section === 'technicians' ? api + '/technicians' : undefined);
+  const selectedTech = new URLSearchParams(location.search).get('fachkraft');
+  const directory = technicians.data?.filter(t => !selectedTech || t.id === selectedTech);
   const result = list.data?.items ?? [];
   const today = berlinDay(new Date());
   const daily = result.filter(row => row.appointment && berlinDay(row.appointment.startsAt) === today)
@@ -448,7 +452,7 @@ function Dashboard({ company, session, portal }: { company: Company; session: Se
       <div><CalendarDays aria-hidden/><span>Heute geplant</span><strong>{daily.length}</strong></div>
       <div><Activity aria-hidden/><span>In Arbeit</span><strong>{result.filter(r => r.state === 'in_progress').length}</strong></div>
     </div>}
-    {showSchedule && <DispatchCalendar api={api} technician={!isCompany}
+    {showSchedule && <DispatchCalendar api={api} csrfToken={session.csrfToken} technician={!isCompany}
       detailBase={base + (isCompany ? '/betrieb' : '/technik') + '/anfragen/'}/>}
     {showRequests && <section id="requests" className="panel operations-list">
       <div className="section-line"><h2>{isCompany ? 'Servicevorgänge' : 'Zugewiesene Aufträge'}</h2></div>
@@ -481,11 +485,12 @@ function Dashboard({ company, session, portal }: { company: Company; session: Se
     </section>}
     {isCompany && section === 'technicians' && <section id="technicians" className="panel"><h2>Techniker</h2><Notice text={technicians.error}/>
       {!technicians.data && !technicians.error && <p role="status">Techniker werden geladen …</p>}
-      {technicians.data?.length === 0 && <p className="muted">Aktuell sind keine Techniker zuweisbar.</p>}
-      {technicians.data && <ul className="staff-directory">{technicians.data.map(tech => <li key={tech.id}><UserRound aria-hidden/>{tech.name}</li>)}</ul>}
+      {selectedTech && <a href={base + '/betrieb#technicians'}>Alle Fachkräfte anzeigen</a>}
+      {directory?.length === 0 && <p className="muted">Aktuell sind keine Techniker zuweisbar.</p>}
+      {directory && <ul className="staff-directory">{directory.map(tech => <li key={tech.id}><UserRound aria-hidden/>{tech.name}</li>)}</ul>}
     </section>}
     {isCompany && company.role === 'admin' && section === 'team' && <Team api={api} session={session}/>}
-    {isCompany && company.role === 'admin' && section === 'integrations' && <IntegrationInbox/>}
+    {isCompany && company.integrationsAvailable && section === 'integrations' && <IntegrationInbox/>}
     {section === 'conversations' && <div id="conversations"><Chat session={session} channel="company" title="Unternehmenschat"/></div>}
   </>;
 }
@@ -903,10 +908,8 @@ function Commands({ row, session, refresh }: { row: Detail; session: Session; re
     <label>Aktion<select aria-label="Aktion" value={action} onChange={e => setAction(e.target.value)}>
       {row.actions.map(key => <option key={key} value={key}>{actions[key]}</option>)}
     </select></label>
-    {action === 'assign' && <label>Fachkraft<select name="technicianId" required>
-      <option value="">Bitte wählen</option>
-      {technicians.data?.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}
-    </select></label>}
+    {action === 'assign' && <><SearchableSelect label="Fachkraft" name="technicianId" required options={technicians.data ?? []}/>
+      <Notice text={technicians.error}/></>}
     {action === 'schedule' && <>
       <div className="columns">
         <label>Beginn (Berliner Zeit)<input name="startsAt" type="datetime-local" required/></label>

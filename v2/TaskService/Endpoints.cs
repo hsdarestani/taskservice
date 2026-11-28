@@ -28,6 +28,7 @@ public static partial class Endpoints
         group.MapPost("/requests/{id:guid}/claim", ClaimRequest).RequireRateLimiting("guest");
         group.MapPost("/requests/{id:guid}/commands", Change);
         group.MapGet("/dispatch", DispatchCalendar);
+        group.MapGet("/search", SearchWorkspace);
         group.MapGet("/technicians", Technicians);
         group.MapGet("/rooms/{channel}", Messages);
         group.MapPost("/rooms/{channel}", PostMessage);
@@ -74,6 +75,8 @@ public static partial class Endpoints
         var actor = await Actor.Read(db, tenant, http, ct);
         var policy = await ElectricalFeatures.LoadPolicy(db, tenant, ct);
         return Results.Ok(new { tenant.Slug, tenant.Name, tenant.Accent, IntakeAvailable = policy.CanSubmit(null),
+            IntegrationsAvailable = actor.Membership?.Role == "admin" && policy.Available(ElectricalFeatures.IntegrationInbox, true),
+            SearchAvailable = (actor.IsCompany || actor.IsTechnician) && policy.Available(ElectricalFeatures.Search, true),
             DispatchAvailable = (actor.IsCompany || actor.IsTechnician) && policy.Available(ElectricalFeatures.Dispatch, true), Role = actor.Membership?.Role, PrivacyNoticeUrl = ReleaseGate.PrivacyNotice(config) });
     }
 
@@ -335,6 +338,14 @@ public static partial class Endpoints
                 var useBerlin = body.StartsAtLocal is not null || body.EndsAtLocal is not null;
                 var startSlot = useBerlin ? Workflow.ResolveBerlinSlot(body.StartsAtLocal, body.StartsAtFold) : body.StartsAt;
                 var endSlot = useBerlin ? Workflow.ResolveBerlinSlot(body.EndsAtLocal, body.EndsAtFold) : body.EndsAt;
+                if (body.MoveAppointment)
+                {
+                    if (appointment is null || appointment.TechnicianId != request.TechnicianId || request.State != "scheduled")
+                        return ApiProblem.Error(409, "appointment_changed", "Bitte laden Sie den Kalender erneut.");
+                    if (!(await ElectricalFeatures.LoadPolicy(db, tenant, ct)).Available(ElectricalFeatures.Dispatch, true))
+                        return ApiProblem.NotFound();
+                    endSlot = startSlot + (appointment.EndsAt - appointment.StartsAt);
+                }
                 if (startSlot is not { } starts || endSlot is not { } ends ||
                     starts <= DateTimeOffset.UtcNow || ends <= starts || ends - starts > TimeSpan.FromDays(1))
                     return ApiProblem.Error(422, "invalid_slot",
@@ -352,7 +363,7 @@ public static partial class Endpoints
                     starts.ToUniversalTime(), ends.ToUniversalTime())
                 {
                     UpdatedAt = DateTimeOffset.UtcNow,
-                    CustomerNote = body.Note?.Trim()
+                    CustomerNote = body.MoveAppointment ? appointment!.CustomerNote : body.Note?.Trim()
                 });
                 request.State = "scheduled";
                 break;
@@ -517,5 +528,7 @@ public sealed record NewRequest(string Title, string Description, string Email, 
 public sealed record ClaimBody(string Token);
 public sealed record RequestCommand(string Action, Guid? TechnicianId, DateTimeOffset? StartsAt,
     DateTimeOffset? EndsAt, string? ArrivalStatus, string? StartsAtLocal, string? EndsAtLocal, string? StartsAtFold,
-    string? EndsAtFold, string? Note);
+    string? EndsAtFold, string? Note,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    bool MoveAppointment = false);
 public sealed record NewMessage(string Body);

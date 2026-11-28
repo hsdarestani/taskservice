@@ -45,7 +45,7 @@ public static partial class Endpoints
             where !actor.IsTechnician || r.TechnicianId == a.TechnicianId
             orderby a.StartsAt, a.Id
             select new { a.Id, a.RequestId, r.Title, a.StartsAt, a.EndsAt, a.ArrivalStatus,
-                Technician = m.Name, r.State }).Take(101).ToListAsync(ct);
+                Technician = m.Name, r.Revision, CanMove = actor.IsCompany && r.State == "scheduled" && r.TechnicianId == a.TechnicianId, r.State }).Take(101).ToListAsync(ct);
         return Results.Ok(new { First = first, Until = last, Items = rows.Take(100),
             Next = rows.Count > 100 ? new { after = rows[99].StartsAt, cursor = rows[99].Id } : null });
     }

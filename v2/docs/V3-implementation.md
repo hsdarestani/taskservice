@@ -43,3 +43,19 @@ The German Finance Ministry identifies XRechnung and eligible ZUGFeRD profiles a
 ## Deployment evidence
 
 The existing Publisher release workflow pins the old source commit and replaces the API image. These changes also require schema migrations. Before changing traffic, verify an off-host encrypted backup and restore, deployed schema and roles, available VPS resources, current image and worker configuration, migration order and readiness. Validate the public domain, identity, real role separation, submission and download workflows after deployment. That production evidence is outstanding. [Publisher release workflow](https://github.com/hsdarestani/publisher/blob/8e2a4b27100b1fbaf26994baf325c9018dfeffb5/.github/workflows/taskservice-platform-gate-recovery-release-20261122.yml)
+
+### Publisher recovery and workforce search, November 28
+
+The read-only Publisher diagnostic reached the host at 10:36 UTC. It reported 396,484 KiB of available memory, zero swap and 62,235,608 KiB of free disk. The API, database and scanner reported unhealthy. The API ran platform-69e2242 while the worker ran demo-7994e3a. The diagnostic was cancelled before completing readiness checks. Production migration and cutover remain blocked pending database and scanner recovery, API readiness, verified off-host recovery and a fresh capacity sample. [Diagnostic attempt](https://github.com/hsdarestani/publisher/actions/runs/44934961441)
+
+Workforce search adds a tenant-scoped search endpoint, a platform/plan/company feature switch and a keyboard-accessible search dialog. Administrators and dispatchers can find requests and active technicians. Technicians can find their assigned requests. The endpoint limits each result group to 12 and supports German transliteration. Document, asset, and platform-wide search remain open.
+
+The integration inbox now respects global, plan and company settings at the webhook, admin API and navigation. Pausing intake preserves stored events and idempotent acknowledgements for previously accepted deliveries. New deliveries resume after re-enablement.
+
+The dispatch week view now accepts drag-and-drop between dates and provides a keyboard/touch rescheduling form. Both routes use the existing revision, role, conflict and notification rules. A move preserves the technician, elapsed duration and customer note. Dispatchers review the Berlin start time before saving, including ambiguous clock changes. Staff availability and qualification matching remain open.
+
+Staff assignment uses a searchable, keyboard-operable combobox. The submitted value is the selected technician ID. Typing a different name clears the previous ID. Free text cannot be submitted as a selection. Other entity pickers still require rollout.
+
+Publisher PR 129 merged. Its first main-branch preflight reported 404,712 KiB available memory and 62,233,760 KiB available disk at 15:40 UTC. PostgreSQL did not answer pg_isready, the scanner did not return PONG, and the public session timed out from Publisher. The release stopped before backup, migration or image activation. [Publisher fix](https://github.com/hsdarestani/publisher/pull/129) · [Preflight](https://github.com/hsdarestani/publisher/actions/runs/46161032005)
+
+Local verification of search, integration control, technician selection and calendar moves passed 29 PostgreSQL/backend/integration tests and four frontend access tests. Playwright dragged a scheduled job to a different day and verified the submitted move, selected a technician by keyboard, searched at 390 and 1366 px, and followed the result into the directory.

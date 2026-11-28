@@ -485,6 +485,20 @@ public sealed class PlatformTests(Lab lab) : IClassFixture<Lab>
         Assert.DoesNotContain("deliberatelyPrivate", await response.Content.ReadAsStringAsync());
         Assert.Equal(HttpStatusCode.Forbidden, (await customer.GetAsync(inbox)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await staff.GetAsync(Lab.TenantUrl("other") + "/integrations/inbox")).StatusCode);
+        using var owner = lab.Client("platform-admin", mfa: true);
+        var companyPath = "/api/v1/platform/companies/lab";
+        var revision = (await owner.GetFromJsonAsync<JsonElement>(companyPath + "/features")).GetProperty("revision").GetInt32();
+        Task<HttpResponseMessage> Toggle(string state, int rev) => lab.Post(owner, companyPath + "/commands",
+            new { action = "feature", feature = new { key = ElectricalFeatures.IntegrationInbox, state } }, revision: rev);
+        Assert.Equal(HttpStatusCode.OK, (await Toggle("disabled", revision)).StatusCode);
+        try
+        {
+            var blocked = Guid.NewGuid();
+            Assert.Equal(HttpStatusCode.NotFound, (await Send(blocked, Body(blocked, 4), firstKey, seconds)).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await Send(id, raw, firstKey, seconds)).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await staff.GetAsync(inbox)).StatusCode);
+        }
+        finally { Assert.Equal(HttpStatusCode.OK, (await Toggle("default", revision + 1)).StatusCode); }
         await using var db = new NpgsqlConnection(lab.Runtime);
         await db.OpenAsync();
         Assert.Equal(0L, await Lab.Read<long>(db, "select count(*) from ts.integration_inbox"));
@@ -917,7 +931,7 @@ public sealed class PlatformTests(Lab lab) : IClassFixture<Lab>
             Assert.Equal(HttpStatusCode.Forbidden, (await lab.Post(unauthorized, path + "/commands", enable, revision: 1)).StatusCode);
         }
         var features = await owner.GetFromJsonAsync<JsonElement>(path + "/features");
-        Assert.Equal(20, features.GetProperty("items").GetArrayLength());
+        Assert.Equal(22, features.GetProperty("items").GetArrayLength());
         var form = new NewRequest("Wallbox installieren", "Angebot für die Montage einer Wallbox.", "qa@example.invalid",
             "wallbox", "Test Kunde", "+49 1234567", null);
         Assert.Equal(HttpStatusCode.Conflict, (await lab.Post(guest, tenant + "/requests", form)).StatusCode);
@@ -945,6 +959,42 @@ public sealed class PlatformTests(Lab lab) : IClassFixture<Lab>
 
     [Fact]
     public Task ElectricalUpgradePreservesHistoricalCategoriesAndRefusesLossyRollback() => MigrationChecks.ElectricalUpgradeAndRollback();
+
+    [Fact]
+    public async Task WorkspaceSearchEnforcesRoleAndCompanyPolicy()
+    {
+        var id = await lab.Insert("assigned", lab.TechA);
+        var other = await lab.Insert("assigned", lab.TechChat);
+        await using var db = new NpgsqlConnection(lab.Runtime);
+        await db.OpenAsync();
+        await using (var tx = await db.BeginTransactionAsync())
+        {
+            await Lab.Scope(db, lab.TenantA);
+            await Lab.Execute(db, $"UPDATE ts.requests SET title='Prüfung Straße' WHERE id IN ('{id}','{other}')");
+            await tx.CommitAsync();
+        }
+        using var admin = lab.Client("admin-a", mfa: true);
+        using var tech = lab.Client("tech-a");
+        using var customer = lab.Client("customer-a");
+        var path = lab.Base() + "/search?q=";
+        var own = await tech.GetStringAsync(path + "pruefung");
+        Assert.Contains(id.ToString(), own);
+        Assert.DoesNotContain(other.ToString(), own);
+        Assert.Contains(other.ToString(), await admin.GetStringAsync(path + "strasse"));
+        Assert.Contains(lab.TechA.ToString(), await admin.GetStringAsync(path + "tech-"));
+        Assert.DoesNotContain(lab.TechA.ToString(), await tech.GetStringAsync(path + "tech-"));
+        Assert.Equal(HttpStatusCode.Forbidden, (await customer.GetAsync(path + "test")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await admin.GetAsync(Lab.TenantUrl("other") + "/search?q=test")).StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await tech.GetAsync(path + "x")).StatusCode);
+        using var owner = lab.Client("platform-admin", mfa: true);
+        const string company = "/api/v1/platform/companies/lab";
+        var revision = (await owner.GetFromJsonAsync<JsonElement>(company + "/features")).GetProperty("revision").GetInt32();
+        Task<HttpResponseMessage> Set(string state, int rev) => lab.Post(owner, company + "/commands",
+            new { action = "feature", feature = new { key = ElectricalFeatures.Search, state } }, revision: rev);
+        Assert.Equal(HttpStatusCode.OK, (await Set("disabled", revision)).StatusCode);
+        try { Assert.Equal(HttpStatusCode.NotFound, (await admin.GetAsync(path + "tech")).StatusCode); }
+        finally { Assert.Equal(HttpStatusCode.OK, (await Set("default", revision + 1)).StatusCode); }
+    }
 
     [Fact]
     public async Task DispatchUsesBerlinBoundariesAndOnlyReturnsAuthorizedAssignments()

@@ -19,8 +19,16 @@ function read(): ThemePreference {
 }
 function apply() {
   const mode = resolveTheme(read(), window.matchMedia(mediaQuery).matches);
-  document.documentElement.dataset.theme = mode;
-  document.documentElement.style.colorScheme = mode;
+  const root = document.documentElement;
+  if (root.dataset.theme !== mode) {
+    // Apply the paired palette atomically, without interpolating text on the new surface.
+    root.setAttribute('data-theme-switching', '');
+    void root.offsetWidth;
+    root.dataset.theme = mode;
+    root.style.colorScheme = mode;
+    void root.offsetWidth;
+    requestAnimationFrame(() => requestAnimationFrame(() => root.removeAttribute('data-theme-switching')));
+  }
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', mode === 'dark' ? '#111c2d' : '#075aca');
 }
 export function initializeTheme() {

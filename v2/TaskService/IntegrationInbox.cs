@@ -95,9 +95,10 @@ public static partial class Endpoints
         if (await FindTenant(db, slug, ct) is not { } tenant)
             return ApiProblem.NotFound();
         await using var tx = await db.ForTenant(tenant.Id, ct);
-        if ((await Actor.Read(db, tenant, http, ct)).Membership?.Role != "admin")
+        var actor = await Actor.Read(db, tenant, http, ct);
+        if (actor.Membership?.Role != "admin")
             return ApiProblem.Denied();
-        if (!(await ElectricalFeatures.LoadPolicy(db, tenant, ct)).Available(ElectricalFeatures.IntegrationInbox, true))
+        if (!(await ElectricalFeatures.LoadPolicy(db, tenant, ct)).AvailableFor(actor, ElectricalFeatures.IntegrationInbox, true))
             return ApiProblem.NotFound();
         var events = await db.IntegrationInbox.AsNoTracking().Where(x => x.TenantId == tenant.Id)
             .OrderByDescending(x => x.ReceivedAt).ThenByDescending(x => x.EventId).Take(50)

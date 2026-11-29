@@ -10,7 +10,11 @@ import type { ServiceCategory } from './CustomerPortal';
 import { useLoad } from './useLoad';
 import { navigationForRole, resolveWorkspaceAccess } from './workspaceAccess';
 import { SearchableSelect } from './SearchableSelect';
-import { chooseLocale, useLocale, textFor } from './locale';
+import { useLocale, textFor, initializeLocale, currentLocale } from './locale';
+import { ThemeControl } from './ThemeControl';
+import { LanguageControl } from './LanguageControl';
+import { useOwnerLocale } from './ownerLocale';
+import { initializeTheme } from './theme';
 import { AssetRegister } from './AssetRegister';
 import { WorkspaceSearch } from './WorkspaceSearch';
 import { DispatchCalendar } from './DispatchCalendar';
@@ -23,6 +27,8 @@ import './portal.css';
 import './taskservice-one.css';
 import './request-detail.css';
 import './taskservice-product.css';
+import './theme-palette.css';
+import './design-system.css';
 
 const states: Record<string, string> = {
   received: 'Eingegangen', verified: 'Bestätigt', under_review: 'In Prüfung',
@@ -37,7 +43,7 @@ const actions: Record<string, string> = {
   cancel: 'Stornieren', reopen: 'Wieder öffnen', resume: 'Vorgang fortsetzen', arrival: 'Anfahrt melden',
   confirm_appointment: 'Termin bestätigen', appointment_note: 'Terminhinweis ändern',
 };
-const date = (value: string) => new Intl.DateTimeFormat('de-DE', {
+const date = (value: string) => new Intl.DateTimeFormat(currentLocale() === 'en' ? 'en-GB' : 'de-DE', {
   dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/Berlin',
 }).format(new Date(value));
 const path = location.pathname.split('/').filter(Boolean);
@@ -56,12 +62,14 @@ function Panel({ children }: { children: ReactNode }) {
   return <section className="panel">{children}</section>;
 }
 function Badge({ state }: { state: string }) {
-  return <span className={'badge ' + state}>{states[state] || state}</span>;
+  const {t} = useOwnerLocale();
+  return <span className={'badge ' + state}>{t(states[state] || state)}</span>;
 }
 
 type Portal = 'customer' | 'company' | 'technician' | 'platform';
 
 function App() {
+  const {t} = useOwnerLocale();
   const session = useLoad<Session>('/api/v1/session');
   const company = useLoad<Company>(slug ? api : undefined, session.data?.signedIn ? 1 : 0);
   // Authorization is checked with the real platform API before any platform UI is mounted.
@@ -84,30 +92,30 @@ function App() {
   }, [company.data?.accent]);
 
   if (!session.data || slug && !company.data) return <main id="inhalt"><Notice text={session.error || company.error}/>
-    {!session.error && !company.error && <p role="status">TaskService wird geladen …</p>}</main>;
+    {!session.error && !company.error && <p role="status">{t("TaskService wird geladen …")}</p>}</main>;
   const loginLink = '/api/v1/login?returnTo=' + encodeURIComponent(
     atCustomerHome ? base + '/konto' : location.pathname);
   async function logout() {
     try { await send('/api/v1/logout', {}, session.data!.csrfToken); location.assign(base || '/'); }
     catch { location.reload(); }
   }
-  const demoBanner = session.data.demo && <aside className="demo-bar" aria-label="Demoversion">
-    <strong>DEMO</strong><span>Nur Testdaten verwenden.{session.data.mailEnabled === false && ' E-Mail-Versand ist deaktiviert.'}</span>
+  const demoBanner = session.data.demo && <aside className="demo-bar" aria-label={t("Demoversion")}>
+    <strong>DEMO</strong><span>{t('Nur Testdaten verwenden.')}{session.data.mailEnabled === false && ' '+t('E-Mail-Versand ist deaktiviert.')}</span>
   </aside>;
   if (path[0] === 'anmelden' && session.data.native) return <>{demoBanner}
-    <header className="bar"><Wordmark href="/"/></header>
+    <header className="bar"><Wordmark href="/"/><ThemeControl/><LanguageControl/></header>
     <main id="inhalt" className="account-main"><NativeLogin session={session.data}/></main></>;
   if (path[0] === 'demo-datenschutz' && session.data.demo) return <>{demoBanner}
-    <header className="bar"><Wordmark href="/"/></header>
-    <main id="inhalt" className="account-main"><Panel><h1>Datenschutzhinweis zur Demo</h1>
-      <p>Verwende ausschließlich Testdaten. Gib keine echten Kundendaten, vertraulichen Informationen oder privaten Dokumente ein.</p>
-      <p>Die Demo speichert die Anmeldedaten deines Testkontos, geschützte Sitzungsschlüssel sowie die von dir erstellten Testanfragen.</p>
+    <header className="bar"><Wordmark href="/"/><ThemeControl/><LanguageControl/></header>
+    <main id="inhalt" className="account-main"><Panel><h1>{t("Datenschutzhinweis zur Demo")}</h1>
+      <p>{t("Verwende ausschließlich Testdaten. Gib keine echten Kundendaten, vertraulichen Informationen oder privaten Dokumente ein.")}</p>
+      <p>{t("Die Demo speichert die Anmeldedaten deines Testkontos, geschützte Sitzungsschlüssel sowie die von dir erstellten Testanfragen.")}</p>
     </Panel></main></>;
   if (portal !== 'customer' && workspaceAccess !== 'allowed') return <>{demoBanner}
     <WorkspaceGate portal={portal} access={workspaceAccess} companyName={company.data?.name} accountEmail={session.data.email}/>
   </>;
   if (atCustomerHome && company.data) return <>{demoBanner}
-    <a className="skip" href="#inhalt">Zum Inhalt</a>
+    <a className="skip" href="#inhalt">{t("Zum Inhalt")}</a>
     <CustomerHome base={base} api={api} company={company.data} session={session.data}
       categories={catalog.data} catalogError={catalog.error}/>
   </>;
@@ -120,12 +128,12 @@ function App() {
     : company.data && portal !== 'customer'
       ? <Dashboard company={company.data} session={session.data} portal={portal}/>
       : company.data ? <Account intakeAvailable={company.data.intakeAvailable} session={session.data} loginLink={loginLink} logout={logout}/>
-      : <Panel><h1>Ihr Kontakt zum Servicebetrieb</h1><p>Öffnen Sie das Portal Ihres Servicebetriebs über dessen persönlichen Link.</p></Panel>;
+      : <Panel><h1>{t("Ihr Kontakt zum Servicebetrieb")}</h1><p>{t("Öffnen Sie das Portal Ihres Servicebetriebs über dessen persönlichen Link.")}</p></Panel>;
 
   return <>{demoBanner}
-    <a className="skip" href="#inhalt">Zum Inhalt</a>
+    <a className="skip" href="#inhalt">{t("Zum Inhalt")}</a>
     {portal === 'customer' ? <div className="consumer-account">
-      {company.data ? <CustomerHeader base={base} company={company.data}/> : <header className="bar"><Wordmark href="/"/></header>}
+      {company.data ? <CustomerHeader base={base} company={company.data}/> : <header className="bar"><Wordmark href="/"/><ThemeControl/><LanguageControl/></header>}
       <main id="inhalt" className="account-main">{body}</main>
       {company.data && <CustomerNav base={base} allowRequest={company.data.intakeAvailable} account/>}
     </div> : <Workspace portal={portal} company={company.data} signedIn={session.data.signedIn} logout={logout}>{body}</Workspace>}
@@ -149,23 +157,24 @@ const workspaceMenus = {
 function WorkspaceGate({ portal, access, companyName, accountEmail }: {
   portal: Exclude<Portal, 'customer'>; access: 'sign-in' | 'checking' | 'denied' | 'unavailable'; companyName?: string; accountEmail?: string;
 }) {
-  const heading = access === 'sign-in' ? 'Im Arbeitsbereich anmelden'
-    : access === 'checking' ? 'Zugriff wird geprüft'
-    : access === 'unavailable' ? 'Zugriff konnte nicht geprüft werden'
-    : 'Kein Zugriff auf diesen Bereich';
+  const {t} = useOwnerLocale();
+  const heading = access === 'sign-in' ? t("Im Arbeitsbereich anmelden")
+    : access === 'checking' ? t("Zugriff wird geprüft")
+    : access === 'unavailable' ? t("Zugriff konnte nicht geprüft werden")
+    : t("Kein Zugriff auf diesen Bereich");
   const destination = '/anmelden?mode=workforce&returnTo=' + encodeURIComponent(location.pathname);
-  const message = access === 'sign-in' ? 'Melde dich mit deinem Arbeitskonto an, um den Bereich zu öffnen.'
-    : access === 'checking' ? 'Deine Berechtigungen werden sicher überprüft.'
-    : access === 'unavailable' ? 'Die Berechtigungsprüfung ist derzeit nicht erreichbar. Dies bedeutet nicht, dass dein Konto gesperrt ist.'
-    : 'Die aktuelle Anmeldung hat keine Berechtigung für diesen Arbeitsbereich. Melde dich bei Bedarf mit dem richtigen Arbeitskonto an.';
+  const message = access === 'sign-in' ? t("Melde dich mit deinem Arbeitskonto an, um den Bereich zu öffnen.")
+    : access === 'checking' ? t("Deine Berechtigungen werden sicher überprüft.")
+    : access === 'unavailable' ? t("Die Berechtigungsprüfung ist derzeit nicht erreichbar. Dies bedeutet nicht, dass dein Konto gesperrt ist.")
+    : t("Die aktuelle Anmeldung hat keine Berechtigung für diesen Arbeitsbereich. Melde dich bei Bedarf mit dem richtigen Arbeitskonto an.");
   return <div className="workspace-gate">
-    <header className="workspace-gate-top"><Wordmark href={base || '/'}/><span>{companyName || workspaceLabels[portal]}</span></header>
+    <header className="workspace-gate-top"><Wordmark href={base || '/'}/><span>{companyName || t(workspaceLabels[portal])}</span><ThemeControl/><LanguageControl/></header>
     <main id="inhalt" className="workspace-gate-main"><div className="workspace-gate-card">
       <div className="workspace-gate-icon"><LockKeyhole size={25} aria-hidden/></div>
-      <p className="eyebrow">Sicherer Arbeitsbereich</p><h1>{heading}</h1><p>{message}</p>
-      {access === 'denied' && accountEmail && <p className="muted">Aktuelles Arbeitskonto: <strong>{accountEmail}</strong></p>}
+      <p className="eyebrow">{t("Sicherer Arbeitsbereich")}</p><h1>{heading}</h1><p>{message}</p>
+      {access === 'denied' && accountEmail && <p className="muted">{t('Aktuelles Arbeitskonto:')} <strong>{accountEmail}</strong></p>}
       {(access === 'sign-in' || access === 'denied') && <a className="primary" href={destination}>
-        {access === 'sign-in' ? 'Zur Anmeldung' : 'Anderes Arbeitskonto verwenden'}</a>}
+        {access === 'sign-in' ? t("Zur Anmeldung") : t("Anderes Arbeitskonto verwenden")}</a>}
       {access === 'unavailable' && <button className="primary" type="button" onClick={() => location.reload()}>
         Erneut versuchen</button>}
     </div></main>
@@ -211,8 +220,7 @@ function Workspace({ portal, company, signedIn, logout, children }: {
       <header className="workspace-top">
         <div className="workspace-breadcrumb"><span>TaskService</span><ChevronRight size={14} aria-hidden/>
           <strong>{company?.name || t(workspaceLabels[portal])}</strong></div>
-        <div className="workspace-top-actions">{portal !== 'platform' && company?.searchAvailable && <WorkspaceSearch api={api} root={root}/>}<label className="workspace-language"><select aria-label={lang === 'de' ? 'Sprache' : 'Language'} value={lang} onChange={e => chooseLocale(e.target.value)}>
-            <option value="de" lang="de">DE</option><option value="en" lang="en">EN</option></select></label><span className="workspace-role-tag">{t(portal === 'platform' ? 'Plattformadmin' : company?.role === 'dispatcher' ? 'Prüfung' : portal === 'technician' ? 'Technik' : 'Administration')}</span>
+        <div className="workspace-top-actions"><ThemeControl/>{portal !== 'platform' && company?.searchAvailable && <WorkspaceSearch api={api} root={root}/>}<LanguageControl/><span className="workspace-role-tag">{t(portal === 'platform' ? 'Plattformadmin' : company?.role === 'dispatcher' ? 'Prüfung' : portal === 'technician' ? 'Technik' : 'Administration')}</span>
           {signedIn && <button className="workspace-signout" onClick={logout}><LogOut size={16} aria-hidden/><span>{t('Abmelden')}</span></button>}
         </div>
       </header>
@@ -228,11 +236,12 @@ type PlatformAuditEntry = { id: string; slug: string; action: string; reason?: s
 const platformApi = '/api/v1/platform';
 const companyState = { active: 'Aktiv', suspended: 'Gesperrt', deactivated: 'Deaktiviert' };
 const platformAction: Record<string, string> = {
-  form: 'Anfrageformular ändern', plan: 'Tarif ändern', feature: 'Funktion konfigurieren', provision: 'Unternehmen anlegen', brand: 'Marke ändern', suspend: 'Portal sperren',
+  branch: 'Standort ändern', branch_assignment: 'Standortzuordnung ändern', scoped_feature: 'Funktionssperre ändern', features: 'Mehrere Funktionen konfigurieren', form: 'Anfrageformular ändern', plan: 'Tarif ändern', feature: 'Funktion konfigurieren', provision: 'Unternehmen anlegen', brand: 'Marke ändern', suspend: 'Portal sperren',
   activate: 'Portal aktivieren', deactivate: 'Unternehmen deaktivieren', initial_admin_invited: 'Erste Administration eingeladen',
 };
 
 function Platform({ session }: { session: Session }) {
+  const {t,locale} = useOwnerLocale();
   const section = useContext(WorkspaceSectionContext);
   const [expandedCompany, setExpandedCompany] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
@@ -244,50 +253,50 @@ function Platform({ session }: { session: Session }) {
     ? platformApi + '/audit' + (auditCursor ? '?' + new URLSearchParams({ cursor: auditCursor.id, before: auditCursor.before }) : '') : undefined, reload);
   const refresh = () => { setCursor(''); setAuditCursor(undefined); setReload(x => x + 1); };
   return <>
-    <div className="workspace-heading"><p className="eyebrow">TaskService / Plattform</p>
-      <h1>{section === 'companies' ? 'Unternehmen' : section === 'features' ? 'Funktionsverwaltung' : section === 'audit' ? 'Änderungsprotokoll' : 'Plattformübersicht'}</h1>
-      <p>{section === 'companies' ? 'Servicebetriebe, Zugänge und Marken an einem Ort verwalten.'
-        : section === 'features' ? 'Plattformweite Sperren und den Leistungsumfang der Tarife verwalten.'
-        : section === 'audit' ? 'Sicher nachvollziehen, was auf der Plattform geändert wurde.'
-        : 'Alle Servicebetriebe und ihre Aktivität im Blick behalten.'}</p>
+    <div className="workspace-heading"><p className="eyebrow">{t("TaskService / Plattform")}</p>
+      <h1>{section === 'companies' ? t("Unternehmen") : section === 'features' ? t("Funktionsverwaltung") : section === 'audit' ? t("Änderungsprotokoll") : t("Plattformübersicht")}</h1>
+      <p>{section === 'companies' ? t("Servicebetriebe, Zugänge und Marken an einem Ort verwalten.")
+        : section === 'features' ? t("Plattformweite Sperren und den Leistungsumfang der Tarife verwalten.")
+        : section === 'audit' ? t("Sicher nachvollziehen, was auf der Plattform geändert wurde.")
+        : t("Alle Servicebetriebe und ihre Aktivität im Blick behalten.")}</p>
     </div>
-    {!session.signedIn && <Panel><h2>Anmelden</h2><p>Für die Verwaltung benötigen Sie ein berechtigtes Verwaltungskonto.</p>
-      <a className="primary" href={login + '&mode=workforce'}>Zur Anmeldung</a></Panel>}
+    {!session.signedIn && <Panel><h2>{t("Anmelden")}</h2><p>{t("Für die Verwaltung benötigen Sie ein berechtigtes Verwaltungskonto.")}</p>
+      <a className="primary" href={login + '&mode=workforce'}>{t("Zur Anmeldung")}</a></Panel>}
     <Notice text={overview.error}/>
-    {session.signedIn && !overview.data && !overview.error && <p role="status">Unternehmen werden geladen …</p>}
+    {session.signedIn && !overview.data && !overview.error && <p role="status">{t("Unternehmen werden geladen …")}</p>}
     {overview.data && <>
-      {section === 'overview' && <><div className="workspace-metrics" aria-label="Unternehmen in dieser Ansicht">
-        <div><Building2 aria-hidden/><span>Unternehmen</span><strong>{overview.data.items.length}</strong></div>
-        <div><Activity aria-hidden/><span>Aktive Unternehmen</span><strong>{overview.data.items.filter(x => x.lifecycle === 'active').length}</strong></div>
-        <div><ShieldCheck aria-hidden/><span>Gesperrte Unternehmen</span><strong>{overview.data.items.filter(x => x.lifecycle === 'suspended').length}</strong></div>
+      {section === 'overview' && <><div className="workspace-metrics" aria-label={t("Unternehmen in dieser Ansicht")}>
+        <div><Building2 aria-hidden/><span>{t("Unternehmen")}</span><strong>{overview.data.items.length}</strong></div>
+        <div><Activity aria-hidden/><span>{t("Aktive Unternehmen")}</span><strong>{overview.data.items.filter(x => x.lifecycle === 'active').length}</strong></div>
+        <div><ShieldCheck aria-hidden/><span>{t("Gesperrte Unternehmen")}</span><strong>{overview.data.items.filter(x => x.lifecycle === 'suspended').length}</strong></div>
       </div>
       <div className="platform-overview-grid">
-        <Panel><div className="section-line"><h2>Aktuelle Unternehmen</h2>
-          <a className="text-link" href="/plattform#companies">Alle verwalten</a></div>
+        <Panel><div className="section-line"><h2>{t("Aktuelle Unternehmen")}</h2>
+          <a className="text-link" href="/plattform#companies">{t("Alle verwalten")}</a></div>
           <div className="platform-quick-list">{overview.data.items.slice(0, 5).map(item =>
             <div key={item.slug} className="platform-quick-row">
               <span className="company-avatar" aria-hidden>{item.name.slice(0,1).toUpperCase()}</span>
               <span className="company-record-info"><strong>{item.name}</strong><small>/unternehmen/{item.slug}</small></span>
-              <span className={'company-status company-status-' + item.lifecycle}>{companyState[item.lifecycle]}</span>
+              <span className={'company-status company-status-' + item.lifecycle}>{t(companyState[item.lifecycle])}</span>
             </div>)}</div>
-          {overview.data.items.length === 0 && <p className="muted">Noch keine Unternehmen angelegt.</p>}
+          {overview.data.items.length === 0 && <p className="muted">{t("Noch keine Unternehmen angelegt.")}</p>}
         </Panel>
-        <Panel><h2>Verwaltungszentrale</h2>
-          <p className="muted">Unternehmen verwalten, neue Portale anlegen und Änderungen sicher nachverfolgen.</p>
+        <Panel><h2>{t("Verwaltungszentrale")}</h2>
+          <p className="muted">{t("Unternehmen verwalten, neue Portale anlegen und Änderungen sicher nachverfolgen.")}</p>
           <div className="platform-quick-actions">
-            <a href="/plattform#companies"><Building2 size={18} aria-hidden/>Unternehmen verwalten<ChevronRight size={16} aria-hidden/></a>
-            <a href="/plattform#audit"><ShieldCheck size={18} aria-hidden/>Änderungen prüfen<ChevronRight size={16} aria-hidden/></a>
+            <a href="/plattform#companies"><Building2 size={18} aria-hidden/>{t('Unternehmen verwalten')}<ChevronRight size={16} aria-hidden/></a>
+            <a href="/plattform#audit"><ShieldCheck size={18} aria-hidden/>{t('Änderungen prüfen')}<ChevronRight size={16} aria-hidden/></a>
           </div>
         </Panel>
       </div></>}
       {section === 'features' && <PolicyCenter csrfToken={session.csrfToken}/>}
       {section === 'companies' && <div className="platform-company-grid" id="companies">
         <Panel>
-          <div className="section-line platform-section-title"><div><h2>Unternehmen</h2>
-            <p className="muted">Alle Portale, Zugänge und Marken an einem Ort.</p></div>
-            <span className="company-record-count">{overview.data.items.length} erfasst</span>
+          <div className="section-line platform-section-title"><div><h2>{t("Unternehmen")}</h2>
+            <p className="muted">{t("Alle Portale, Zugänge und Marken an einem Ort.")}</p></div>
+            <span className="company-record-count">{t('{count} erfasst',{count:overview.data.items.length})}</span>
           </div>
-          {overview.data.items.length === 0 && <p className="muted">Es wurden noch keine Unternehmen angelegt.</p>}
+          {overview.data.items.length === 0 && <p className="muted">{t("Es wurden noch keine Unternehmen angelegt.")}</p>}
           <div className="report-history company-directory">{overview.data.items.map(item =>
             <details key={item.slug} className="company-record" open={expandedCompany === item.slug}
               onToggle={event => {
@@ -297,7 +306,7 @@ function Platform({ session }: { session: Session }) {
               <summary><span className="company-avatar" aria-hidden>{item.name.slice(0, 1).toUpperCase()}</span>
                 <span className="company-record-info"><strong>{item.name}</strong>
                   <small>/unternehmen/{item.slug}</small></span>
-                <span className={'company-status company-status-' + item.lifecycle}>{companyState[item.lifecycle]}</span>
+                <span className={'company-status company-status-' + item.lifecycle}>{t(companyState[item.lifecycle])}</span>
               </summary>
               <div className="company-record-body">
                 {expandedCompany === item.slug && item.lifecycle !== 'deactivated' &&
@@ -309,33 +318,34 @@ function Platform({ session }: { session: Session }) {
               </div>
             </details>)}</div>
           <div className="platform-pagination">
-            {overview.data.nextCursor && <button onClick={() => setCursor(overview.data!.nextCursor!)}>Weitere Unternehmen</button>}
-            {cursor && <button onClick={() => setCursor('')}>Zur ersten Seite</button>}
+            {overview.data.nextCursor && <button onClick={() => setCursor(overview.data!.nextCursor!)}>{t("Weitere Unternehmen")}</button>}
+            {cursor && <button onClick={() => setCursor('')}>{t("Zur ersten Seite")}</button>}
           </div>
         </Panel>
         <Panel><div className="company-create-heading"><div className="company-create-icon"><Plus size={19} aria-hidden/></div>
-          <div><h2>Neues Unternehmen</h2><p className="muted">Ein neues Serviceportal einrichten.</p></div>
+          <div><h2>{t("Neues Unternehmen")}</h2><p className="muted">{t("Ein neues Serviceportal einrichten.")}</p></div>
         </div>
-          <details className="company-create"><summary>Neues Portal erstellen <Plus size={17} aria-hidden/></summary>
+          <details className="company-create"><summary>{t('Neues Portal erstellen')} <Plus size={17} aria-hidden/></summary>
             <CompanyEditor session={session} refresh={refresh}/>
           </details>
         </Panel>
       </div>}
-      {section === 'audit' && <div id="audit"><Panel><h2>Änderungsprotokoll</h2><Notice text={audit.error}/>
-        {audit.data?.items.length === 0 && <p className="muted">Es sind noch keine Änderungen erfasst.</p>}
+      {section === 'audit' && <div id="audit"><Panel><h2>{t("Änderungsprotokoll")}</h2><Notice text={audit.error}/>
+        {audit.data?.items.length === 0 && <p className="muted">{t("Es sind noch keine Änderungen erfasst.")}</p>}
         {audit.data && <ul className="rows">{audit.data.items.map(row => <li key={row.id}>
-          <span><strong>{platformAction[row.action]}</strong><small>{row.slug}</small>
+          <span><strong>{t(platformAction[row.action] ?? row.action)}</strong><small>{row.slug}</small>
             {row.reason && <small>{row.reason}</small>}
-          </span><small>{date(row.recordedAt)}</small>
+          </span><small>{new Intl.DateTimeFormat(locale === 'en' ? 'en-GB' : 'de-DE',{dateStyle:'medium',timeStyle:'short',timeZone:'Europe/Berlin'}).format(new Date(row.recordedAt))}</small>
         </li>)}</ul>}
-        {audit.data?.next && <button onClick={() => setAuditCursor(audit.data!.next)}>Ältere Änderungen</button>}
-        {auditCursor && <button onClick={() => setAuditCursor(undefined)}>Neueste Änderungen</button>}
+        {audit.data?.next && <button onClick={() => setAuditCursor(audit.data!.next)}>{t("Ältere Änderungen")}</button>}
+        {auditCursor && <button onClick={() => setAuditCursor(undefined)}>{t("Neueste Änderungen")}</button>}
       </Panel></div>}
     </>}
   </>;
 }
 
 function CompanyEditor({ session, refresh, company }: { session: Session; refresh: () => void; company?: PlatformCompany }) {
+  const {t} = useOwnerLocale();
   const [action, setAction] = useState(company ? 'brand' : 'provision');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -352,23 +362,23 @@ function CompanyEditor({ session, refresh, company }: { session: Session; refres
   }
   return <form onSubmit={save}>
     {company
-      ? <label>Unternehmensaktion<select value={action} onChange={e => setAction(e.target.value)}>
+      ? <label>{t("Unternehmensaktion")}<select value={action} onChange={e => setAction(e.target.value)}>
         {['brand', 'plan', company.lifecycle === 'active' ? 'suspend' : 'activate', 'deactivate'].map(key =>
-          <option key={key} value={key}>{platformAction[key]}</option>)}
+          <option key={key} value={key}>{t(platformAction[key])}</option>)}
       </select></label>
-      : <label>Portaladresse <small>Kleinbuchstaben, Ziffern und Bindestriche, zum Beispiel werkstatt-nord.</small>
+      : <label>{t('Portaladresse')} <small>{t("Kleinbuchstaben, Ziffern und Bindestriche, zum Beispiel werkstatt-nord.")}</small>
         <input name="slug" maxLength={63} pattern="[a-z0-9]+(?:-[a-z0-9]+)*" required/></label>}
     {identity
       ? <div className="columns">
-        <label>Unternehmensname<input name="name" defaultValue={company?.name} maxLength={120} required/></label>
-        <label>Markenfarbe<input name="accent" type="color" defaultValue={company?.accent || '#075aca'} required/></label>
+        <label>{t("Unternehmensname")}<input name="name" defaultValue={company?.name} maxLength={120} required/></label>
+        <label>{t("Markenfarbe")}<input name="accent" type="color" defaultValue={company?.accent || '#075aca'} required/></label>
       </div>
-      : action === 'plan' ? <label>Tarif<select name="plan" defaultValue={company?.planCode}>
-        {Object.entries(plans).map(([code, label]) => <option key={code} value={code}>{label}</option>)}</select></label>
-      : <><label>Begründung<textarea name="reason" maxLength={500} rows={2} required/></label>
-        {action === 'deactivate' && <p>Das Portal wird deaktiviert. Die gespeicherten Vorgänge bleiben erhalten.</p>}
+      : action === 'plan' ? <label>{t("Tarif")}<select name="plan" defaultValue={company?.planCode}>
+        {Object.entries(plans).map(([code, label]) => <option key={code} value={code}>{t(label)}</option>)}</select></label>
+      : <><label>{t("Begründung")}<textarea name="reason" maxLength={500} rows={2} required/></label>
+        {action === 'deactivate' && <p>{t("Das Portal wird deaktiviert. Die gespeicherten Vorgänge bleiben erhalten.")}</p>}
       </>}
-    <button className="primary" disabled={busy}>{busy ? 'Wird gespeichert …' : platformAction[action]}</button>
+    <button className="primary" disabled={busy}>{busy ? t("Wird gespeichert …") : t(platformAction[action])}</button>
     <Notice text={error}/>
   </form>;
 }
@@ -382,37 +392,39 @@ const berlinTime = (value: string) => new Intl.DateTimeFormat('de-DE', {
 }).format(new Date(value));
 
 function Account({ session, loginLink, logout, intakeAvailable }: { intakeAvailable: boolean; session: Session; loginLink: string; logout: () => Promise<void> }) {
+  const {t} = useOwnerLocale();
   const [cursor, setCursor] = useState('');
   const requests = useLoad<RequestPage>(session.signedIn
     ? api + '/requests?view=mine' + (cursor ? '&cursor=' + encodeURIComponent(cursor) : '') : undefined);
   return <>
-    <div className="account-heading"><div><p className="eyebrow">Kundenkonto</p><h1>Meine Anfragen</h1>
-      <p>Verfolge den Stand deiner Anfragen, Termine und Dokumente.</p></div>
-      {session.signedIn && <button className="text-button" onClick={logout}>Abmelden</button>}
+    <div className="account-heading"><div><p className="eyebrow">{t("Kundenkonto")}</p><h1>{t("Meine Anfragen")}</h1>
+      <p>{t("Verfolge den Stand deiner Anfragen, Termine und Dokumente.")}</p></div>
+      {session.signedIn && <button className="text-button" onClick={logout}>{t("Abmelden")}</button>}
     </div>
-    {!session.signedIn ? <Panel><div className="account-empty"><UserRound aria-hidden/><h2>In dein Kundenkonto einloggen</h2>
-      <p>Nach der Anmeldung siehst du deine bestätigten Anfragen und Nachrichten.</p>
-      <a className="primary" href={loginLink}>Anmelden</a></div></Panel>
+    {!session.signedIn ? <Panel><div className="account-empty"><UserRound aria-hidden/><h2>{t("In dein Kundenkonto einloggen")}</h2>
+      <p>{t("Nach der Anmeldung siehst du deine bestätigten Anfragen und Nachrichten.")}</p>
+      <a className="primary" href={loginLink}>{t("Anmelden")}</a></div></Panel>
       : <Panel>
-        <div className="section-line"><h2>Deine Servicevorgänge</h2>{intakeAvailable && <a href={base + '?anfrage=neu'}>Neue Anfrage</a>}</div>
+        <div className="section-line"><h2>{t("Deine Servicevorgänge")}</h2>{intakeAvailable && <a href={base + '?anfrage=neu'}>{t("Neue Anfrage")}</a>}</div>
         <Notice text={requests.error}/>
-        {!requests.data && !requests.error && <p role="status">Anfragen werden geladen …</p>}
+        {!requests.data && !requests.error && <p role="status">{t("Anfragen werden geladen …")}</p>}
         {requests.data?.items.length === 0 && <div className="account-empty"><ClipboardList aria-hidden/>
-          <h3>Hier erscheinen deine bestätigten Anfragen</h3><p>Wähle einen Service, um eine neue Anfrage zu stellen.</p>
-          <a href={base + '#services'} className="primary">Services entdecken</a></div>}
+          <h3>{t("Hier erscheinen deine bestätigten Anfragen")}</h3><p>{t("Wähle einen Service, um eine neue Anfrage zu stellen.")}</p>
+          <a href={base + '#services'} className="primary">{t("Services entdecken")}</a></div>}
         {requests.data && <ul className="request-cards">{requests.data.items.map(row =>
           <li key={row.id}><a className="request-card" href={base + '/anfragen/' + row.id + '?ansicht=konto'}>
-            <div><small>{row.serviceCategory && row.serviceLabel}</small><strong>{row.title}</strong>
-              <small>{row.appointment ? 'Termin: ' + date(row.appointment.startsAt) : date(row.createdAt)}</small></div>
+            <div><small>{row.serviceCategory && t(row.serviceLabel ?? row.serviceCategory)}</small><strong>{row.title}</strong>
+              <small>{row.appointment ? t('Termin:') + ' ' + date(row.appointment.startsAt) : date(row.createdAt)}</small></div>
             <Badge state={row.state}/>
           </a></li>)}</ul>}
-        {requests.data?.nextCursor && <button onClick={() => setCursor(requests.data!.nextCursor!)}>Weitere Anfragen</button>}
-        {cursor && <button onClick={() => setCursor('')}>Zur ersten Seite</button>}
+        {requests.data?.nextCursor && <button onClick={() => setCursor(requests.data!.nextCursor!)}>{t("Weitere Anfragen")}</button>}
+        {cursor && <button onClick={() => setCursor('')}>{t("Zur ersten Seite")}</button>}
       </Panel>}
   </>;
 }
 
 function Dashboard({ company, session, portal }: { company: Company; session: Session; portal: 'company' | 'technician' }) {
+  const {t} = useOwnerLocale();
   const lang = useLocale();
   const section = useContext(WorkspaceSectionContext);
   const isCompany = portal === 'company';
@@ -440,58 +452,58 @@ function Dashboard({ company, session, portal }: { company: Company; session: Se
         (Date.parse(b.appointment?.startsAt ?? '') || Infinity) : Date.parse(b.createdAt) - Date.parse(a.createdAt));
   const filters = [...new Set(result.map(row => row.state))];
   const detailPath = (row: RequestRow) => base + (isCompany ? '/betrieb' : '/technik') + '/anfragen/' + row.id;
-  if (!session.signedIn) return <Panel><h1>{isCompany ? 'Servicebetrieb' : 'Technik'}</h1><p>Melden Sie sich mit Ihrem Arbeitskonto an.</p>
-    <a href={login + '&mode=workforce'} className="primary">Anmelden</a></Panel>;
-  if (!allowed) return <Panel><h1>Zugang zum Arbeitsbereich</h1><Notice text="Ihr Konto hat keinen Zugriff auf diesen Bereich."/></Panel>;
+  if (!session.signedIn) return <Panel><h1>{isCompany ? t("Servicebetrieb") : t("Technik")}</h1><p>{t("Melden Sie sich mit Ihrem Arbeitskonto an.")}</p>
+    <a href={login + '&mode=workforce'} className="primary">{t("Anmelden")}</a></Panel>;
+  if (!allowed) return <Panel><h1>{t("Zugang zum Arbeitsbereich")}</h1><Notice text={t("Ihr Konto hat keinen Zugriff auf diesen Bereich.")}/></Panel>;
   return <>
     <div className="workspace-heading"><p className="eyebrow">{company.name}</p>
       <h1>{textFor(lang, isCompany ? ({
         overview: 'Serviceübersicht', dispatch: 'Disposition', requests: 'Servicevorgänge', technicians: 'Techniker',
         register: 'Kunden und Anlagen', team: 'Team und Rechte', integrations: 'Integrationen', conversations: 'Unternehmenschat',
-      } as Record<string,string>)[section] || 'Servicebetrieb'
-        : ({ requests: 'Meine Einsätze', schedule: 'Tagesplan', conversations: 'Teamchat' } as Record<string,string>)[section] || 'Technik')}</h1>
+      } as Record<string,string>)[section] || t("Servicebetrieb")
+        : ({ requests: 'Meine Einsätze', schedule: 'Tagesplan', conversations: 'Teamchat' } as Record<string,string>)[section] || t("Technik"))}</h1>
 
     </div>
-    {showMetrics && list.data && <div className="workspace-metrics" aria-label="Vorgänge in dieser Ansicht">
-      <div><ClipboardList aria-hidden/><span>{isCompany ? 'Vorgänge' : 'Zugewiesene Einsätze'}</span><strong>{result.length}</strong></div>
-      <div><CalendarDays aria-hidden/><span>Heute geplant</span><strong>{daily.length}</strong></div>
-      <div><Activity aria-hidden/><span>In Arbeit</span><strong>{result.filter(r => r.state === 'in_progress').length}</strong></div>
+    {showMetrics && list.data && <div className="workspace-metrics" aria-label={t("Vorgänge in dieser Ansicht")}>
+      <div><ClipboardList aria-hidden/><span>{isCompany ? t("Vorgänge") : t("Zugewiesene Einsätze")}</span><strong>{result.length}</strong></div>
+      <div><CalendarDays aria-hidden/><span>{t("Heute geplant")}</span><strong>{daily.length}</strong></div>
+      <div><Activity aria-hidden/><span>{t("In Arbeit")}</span><strong>{result.filter(r => r.state === 'in_progress').length}</strong></div>
     </div>}
     {showSchedule && <DispatchCalendar api={api} csrfToken={session.csrfToken} technician={!isCompany}
       detailBase={base + (isCompany ? '/betrieb' : '/technik') + '/anfragen/'}/>}
     {showRequests && <section id="requests" className="panel operations-list">
-      <div className="section-line"><h2>{isCompany ? 'Servicevorgänge' : 'Zugewiesene Aufträge'}</h2></div>
+      <div className="section-line"><h2>{isCompany ? t("Servicevorgänge") : t("Zugewiesene Aufträge")}</h2></div>
       <form className="workspace-filters" onSubmit={e => {e.preventDefault(); setCursor(''); setFilter(''); setQuery(search.trim());}}>
-        <label>Vorgang suchen<input type="search" value={search} maxLength={160} placeholder="Titel eingeben" onChange={e => {
+        <label>{t("Vorgang suchen")}<input type="search" value={search} maxLength={160} placeholder={t("Titel eingeben")} onChange={e => {
           setSearch(e.target.value); if (!e.target.value) {setCursor(''); setQuery('');}
         }}/></label>
-        <button type="submit" className="primary">Suchen</button>
-        <label>Status<select value={filter} onChange={e => setFilter(e.target.value)}>
-          <option value="">Alle in dieser Ansicht</option>{filters.map(value => <option key={value} value={value}>{states[value]}</option>)}
+        <button type="submit" className="primary">{t("Suchen")}</button>
+        <label>{t("Status")}<select value={filter} onChange={e => setFilter(e.target.value)}>
+          <option value="">{t("Alle in dieser Ansicht")}</option>{filters.map(value => <option key={value} value={value}>{t(states[value])}</option>)}
         </select></label>
-        <label>Sortierung<select value={sort} onChange={e => setSort(e.target.value)}>
-          <option value="recent">Neueste zuerst</option><option value="appointment">Termin</option><option value="title">Titel A–Z</option>
+        <label>{t("Sortierung")}<select value={sort} onChange={e => setSort(e.target.value)}>
+          <option value="recent">{t("Neueste zuerst")}</option><option value="appointment">{t("Termin")}</option><option value="title">{t("Titel A–Z")}</option>
         </select></label>
       </form>
       <Notice text={list.error}/>
-      {!list.data && !list.error && <p role="status">Vorgänge werden geladen …</p>}
-      {list.data && visible.length === 0 && <p className="muted">{query || filter ? 'Keine passenden Vorgänge gefunden.' : 'Hier gibt es noch keine Vorgänge.'}</p>}
+      {!list.data && !list.error && <p role="status">{t("Vorgänge werden geladen …")}</p>}
+      {list.data && visible.length === 0 && <p className="muted">{query || filter ? t("Keine passenden Vorgänge gefunden.") : t("Hier gibt es noch keine Vorgänge.")}</p>}
       {isCompany ? visible.length > 0 && <div className="request-table-wrap"><table className="request-table">
-        <thead><tr><th scope="col">Anfrage</th><th scope="col">Status</th><th scope="col">Termin</th></tr></thead>
+        <thead><tr><th scope="col">{t("Anfrage")}</th><th scope="col">{t("Status")}</th><th scope="col">{t("Termin")}</th></tr></thead>
         <tbody>{visible.map(row => <tr key={row.id}><th scope="row"><a href={detailPath(row)}>{row.title}</a>
-          <small>{row.serviceCategory ? row.serviceLabel : date(row.createdAt)}</small></th>
-          <td><Badge state={row.state}/></td><td>{row.appointment ? date(row.appointment.startsAt) : 'Offen'}</td></tr>)}</tbody>
+          <small>{row.serviceCategory ? t(row.serviceLabel ?? row.serviceCategory) : date(row.createdAt)}</small></th>
+          <td><Badge state={row.state}/></td><td>{row.appointment ? date(row.appointment.startsAt) : t("Offen")}</td></tr>)}</tbody>
       </table></div> : <ul className="request-cards technician-cards">{visible.map(row => <li key={row.id}>
         <a className="request-card" href={detailPath(row)}><div><strong>{row.title}</strong>
-          <small>{row.appointment ? date(row.appointment.startsAt) : 'Noch kein Termin'}</small></div><Badge state={row.state}/></a>
+          <small>{row.appointment ? date(row.appointment.startsAt) : t("Noch kein Termin")}</small></div><Badge state={row.state}/></a>
       </li>)}</ul>}
-      {list.data?.nextCursor && <button onClick={() => setCursor(list.data!.nextCursor!)}>Weitere Vorgänge</button>}
-      {cursor && <button onClick={() => setCursor('')}>Zur ersten Seite</button>}
+      {list.data?.nextCursor && <button onClick={() => setCursor(list.data!.nextCursor!)}>{t("Weitere Vorgänge")}</button>}
+      {cursor && <button onClick={() => setCursor('')}>{t("Zur ersten Seite")}</button>}
     </section>}
-    {isCompany && section === 'technicians' && <section id="technicians" className="panel"><h2>Techniker</h2><Notice text={technicians.error}/>
-      {!technicians.data && !technicians.error && <p role="status">Techniker werden geladen …</p>}
-      {selectedTech && <a href={base + '/betrieb#technicians'}>Alle Fachkräfte anzeigen</a>}
-      {directory?.length === 0 && <p className="muted">Aktuell sind keine Techniker zuweisbar.</p>}
+    {isCompany && section === 'technicians' && <section id="technicians" className="panel"><h2>{t("Techniker")}</h2><Notice text={technicians.error}/>
+      {!technicians.data && !technicians.error && <p role="status">{t("Techniker werden geladen …")}</p>}
+      {selectedTech && <a href={base + '/betrieb#technicians'}>{t("Alle Fachkräfte anzeigen")}</a>}
+      {directory?.length === 0 && <p className="muted">{t("Aktuell sind keine Techniker zuweisbar.")}</p>}
       {directory && <ul className="staff-directory">{directory.map(tech => <li key={tech.id}><UserRound aria-hidden/>{tech.name}</li>)}</ul>}
     </section>}
     {isCompany && company.registerAvailable && section === 'register' && <AssetRegister api={api} token={session.csrfToken}/>}
@@ -502,15 +514,16 @@ function Dashboard({ company, session, portal }: { company: Company; session: Se
 }
 
 function IntegrationInbox() {
+  const {t} = useOwnerLocale();
   const [refresh, setRefresh] = useState(0);
   const inbox = useLoad<{ eventId: string; eventType: string; revision: number; receivedAt: string }[]>(
     api + '/integrations/inbox', refresh);
   return <section className="panel" id="integrations">
-    <div className="section-line"><h2>Eingegangene Integrationsereignisse</h2>
-      <button className="text-button" onClick={() => setRefresh(x => x + 1)}>Aktualisieren</button></div>
+    <div className="section-line"><h2>{t("Eingegangene Integrationsereignisse")}</h2>
+      <button className="text-button" onClick={() => setRefresh(x => x + 1)}>{t("Aktualisieren")}</button></div>
     <Notice text={inbox.error}/>
-    {!inbox.data && !inbox.error && <p role="status">Ereignisse werden geladen …</p>}
-    {inbox.data?.length === 0 && <p className="muted">Es sind noch keine signierten Ereignisse eingegangen.</p>}
+    {!inbox.data && !inbox.error && <p role="status">{t("Ereignisse werden geladen …")}</p>}
+    {inbox.data?.length === 0 && <p className="muted">{t("Es sind noch keine signierten Ereignisse eingegangen.")}</p>}
     {inbox.data && inbox.data.length > 0 && <ul className="rows">
       {inbox.data.map(event => <li key={event.eventId}><span><strong>{event.eventType}</strong>
         <small>Revision {event.revision}</small></span><small>{date(event.receivedAt)}</small></li>)}
@@ -519,6 +532,7 @@ function IntegrationInbox() {
 }
 
 function ClaimRequest({ session, id }: { session: Session; id: string }) {
+  const {t} = useOwnerLocale();
   const cacheKey = 'claim:' + slug + ':' + id;
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -537,9 +551,9 @@ function ClaimRequest({ session, id }: { session: Session; id: string }) {
     } catch (x) { setError((x as Error).message); }
     finally { setBusy(false); }
   }
-  return <Panel><h1>Anfrage bestätigen</h1><p>Verknüpfen Sie diese Anfrage mit Ihrem Konto.</p>
-    {session.signedIn ? <button className="primary" onClick={confirm} disabled={busy}>Anfrage bestätigen</button>
-      : <a className="primary" href={login}>Anmelden und bestätigen</a>}
+  return <Panel><h1>{t("Anfrage bestätigen")}</h1><p>{t("Verknüpfen Sie diese Anfrage mit Ihrem Konto.")}</p>
+    {session.signedIn ? <button className="primary" onClick={confirm} disabled={busy}>{t("Anfrage bestätigen")}</button>
+      : <a className="primary" href={login}>{t("Anmelden und bestätigen")}</a>}
     <Notice text={error}/>
   </Panel>;
 }
@@ -547,13 +561,14 @@ function ClaimRequest({ session, id }: { session: Session; id: string }) {
 type RequestDetailTab = 'overview' | 'actions' | 'report' | 'invoices' | 'messages' | 'internal' | 'timeline';
 
 function RequestDetail({ session, id, portal }: { session: Session; id: string; portal: Portal }) {
+  const {t} = useOwnerLocale();
   const [revision, setRevision] = useState(0);
   const [tab, setTab] = useState<RequestDetailTab>('overview');
   const detail = useLoad<Detail>(session.signedIn ? api + '/requests/' + id : undefined, revision);
   const row = detail.data;
-  if (!session.signedIn) return <Panel><h1>Servicevorgang</h1>
-    <a href={portal === 'customer' ? login : login + '&mode=workforce'}>Anmelden</a></Panel>;
-  if (!row) return <Panel>{detail.error ? <Notice text={detail.error}/> : <p role="status">Vorgang wird geladen …</p>}</Panel>;
+  if (!session.signedIn) return <Panel><h1>{t("Servicevorgang")}</h1>
+    <a href={portal === 'customer' ? login : login + '&mode=workforce'}>{t("Anmelden")}</a></Panel>;
+  if (!row) return <Panel>{detail.error ? <Notice text={detail.error}/> : <p role="status">{t("Vorgang wird geladen …")}</p>}</Panel>;
 
   // Permissions are provided by the request API; never synthesize missing actions in the UI.
   const options: { id: RequestDetailTab; label: string; icon: typeof ClipboardList }[] = [
@@ -570,18 +585,18 @@ function RequestDetail({ session, id, portal }: { session: Session; id: string; 
   const recentHistory = row.history.slice(-4).reverse();
   return <div className="request-workspace">
     <header className="request-workspace-header">
-      <a className="request-workspace-back" href={back}><ArrowLeft size={17} aria-hidden/>Zurück zu den Vorgängen</a>
+      <a className="request-workspace-back" href={back}><ArrowLeft size={17} aria-hidden/>{t("Zurück zu den Vorgängen")}</a>
       <div className="request-workspace-title-line">
         <div className="request-workspace-title">
-          <p className="request-workspace-kicker">Servicevorgang <span aria-hidden>·</span> {id.slice(0, 8)}</p>
+          <p className="request-workspace-kicker">{t("Servicevorgang")} <span aria-hidden>·</span> {id.slice(0, 8)}</p>
           <h1>{row.title}</h1>
-          <p>Erstellt am {date(row.createdAt)} <span aria-hidden>·</span> {row.serviceCategory ? row.serviceLabel || row.serviceCategory : 'Serviceanfrage'}</p>
+          <p>{t('Erstellt am')} {date(row.createdAt)} <span aria-hidden>·</span> {row.serviceCategory ? t(row.serviceLabel || row.serviceCategory) : t("Serviceanfrage")}</p>
         </div>
         <Badge state={row.state}/>
       </div>
     </header>
 
-    <div className="request-workspace-tabs" role="tablist" aria-label="Bereiche des Servicevorgangs">
+    <div className="request-workspace-tabs" role="tablist" aria-label={t("Bereiche des Servicevorgangs")}>
       {options.map(item => <button key={item.id} type="button" role="tab"
         id={'ticket-tab-' + item.id} aria-controls="ticket-panel" aria-selected={selected === item.id}
         tabIndex={selected === item.id ? 0 : -1}
@@ -596,12 +611,12 @@ function RequestDetail({ session, id, portal }: { session: Session; id: string; 
           requestAnimationFrame(() => document.getElementById('ticket-tab-' + nextId)?.focus());
         }}
         onClick={() => setTab(item.id)}>
-        <item.icon size={17} strokeWidth={1.9} aria-hidden/><span>{item.label}</span>
+        <item.icon size={17} strokeWidth={1.9} aria-hidden/><span>{t(item.label)}</span>
       </button>)}
     </div>
-    <label className="request-workspace-mobile-tab">Bereich auswählen
-      <select aria-label="Bereich des Servicevorgangs" value={selected} onChange={event => setTab(event.target.value as RequestDetailTab)}>
-        {options.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+    <label className="request-workspace-mobile-tab">{t('Bereich auswählen')}
+      <select aria-label={t("Bereich des Servicevorgangs")} value={selected} onChange={event => setTab(event.target.value as RequestDetailTab)}>
+        {options.map(item => <option key={item.id} value={item.id}>{t(item.label)}</option>)}
       </select>
     </label>
 
@@ -610,50 +625,50 @@ function RequestDetail({ session, id, portal }: { session: Session; id: string; 
         <div className="request-workspace-primary">
           <section className="ticket-surface" aria-labelledby="ticket-description">
             <div className="ticket-surface-heading"><div className="ticket-heading-icon"><ClipboardList size={18} aria-hidden/></div>
-              <div><h2 id="ticket-description">Anfrage im Überblick</h2><p>Beschreibung und wichtige Angaben</p></div></div>
+              <div><h2 id="ticket-description">{t("Anfrage im Überblick")}</h2><p>{t("Beschreibung und wichtige Angaben")}</p></div></div>
             <p className="ticket-description preserve">{row.description}</p>
             {!!row.intakeAnswers?.length && <dl>{row.intakeAnswers.map((answer, index) =>
               <div key={index}><dt>{answer.label}</dt><dd>{answer.value}</dd></div>)}</dl>}
             {row.photos?.length > 0 && <div className="ticket-attachments">
-              <h3><FileText size={16} aria-hidden/> Anhänge <span>{row.photos.length}</span></h3>
+              <h3><FileText size={16} aria-hidden/> {t('Anhänge')} <span>{row.photos.length}</span></h3>
               <div className="ticket-attachment-list">{row.photos.map(photo => photo.scanStatus === 'clean'
                 ? <a key={photo.id} className="ticket-attachment" href={sessionUrl(api + '/requests/' + id + '/photos/' + photo.id)}>
-                  <FileText size={17} aria-hidden/>Foto {photo.ordinal} herunterladen
+                  <FileText size={17} aria-hidden/>{t('Foto {count} herunterladen',{count:photo.ordinal})}
                 </a>
-                : <span key={photo.id} className="ticket-attachment unavailable">Foto {photo.ordinal} · {photo.scanStatus === 'pending' ? 'Wird geprüft' : 'Nicht verfügbar'}</span>)}</div>
+                : <span key={photo.id} className="ticket-attachment unavailable">{t('Foto')} {photo.ordinal} · {photo.scanStatus === 'pending' ? t("Wird geprüft") : t("Nicht verfügbar")}</span>)}</div>
             </div>}
           </section>
           <section className="ticket-surface ticket-appointment" aria-labelledby="ticket-appointment-heading">
             <div className="ticket-surface-heading"><div className="ticket-heading-icon"><CalendarDays size={18} aria-hidden/></div>
-              <div><h2 id="ticket-appointment-heading">Einsatztermin</h2><p>Zeitpunkt und Anfahrtsstatus</p></div></div>
+              <div><h2 id="ticket-appointment-heading">{t("Einsatztermin")}</h2><p>{t("Zeitpunkt und Anfahrtsstatus")}</p></div></div>
             {row.appointment ? <div className="ticket-appointment-body">
               <div className="ticket-datetime"><strong>{date(row.appointment.startsAt)}</strong>
-                <span>bis {date(row.appointment.endsAt)} Uhr · Europe/Berlin</span></div>
+                <span>{t('bis')} {date(row.appointment.endsAt)} {t('Uhr')} · Europe/Berlin</span></div>
               <Badge state={row.appointment.arrivalStatus}/>
-              {row.appointment.customerConfirmedAt && <small>Bestätigt am {date(row.appointment.customerConfirmedAt)}</small>}
-              {row.appointment.updatedAt && <small>Aktualisiert am {date(row.appointment.updatedAt)}</small>}
+              {row.appointment.customerConfirmedAt && <small>{t('Bestätigt am')} {date(row.appointment.customerConfirmedAt)}</small>}
+              {row.appointment.updatedAt && <small>{t('Aktualisiert am')} {date(row.appointment.updatedAt)}</small>}
               {row.appointment.customerNote && <p className="preserve ticket-appointment-note">{row.appointment.customerNote}</p>}
-            </div> : <div className="ticket-empty"><CalendarDays size={22} aria-hidden/><p>Es ist noch kein Einsatztermin vereinbart.</p></div>}
+            </div> : <div className="ticket-empty"><CalendarDays size={22} aria-hidden/><p>{t("Es ist noch kein Einsatztermin vereinbart.")}</p></div>}
           </section>
         </div>
-        <aside className="request-workspace-aside" aria-label="Weitere Vorgangsdetails">
+        <aside className="request-workspace-aside" aria-label={t("Weitere Vorgangsdetails")}>
           <section className="ticket-surface ticket-contact">
-            <h2>Kontakt</h2>
+            <h2>{t("Kontakt")}</h2>
             {row.contactName ? <><div className="ticket-contact-avatar"><UserRound size={20} aria-hidden/></div>
               <strong>{row.contactName}</strong>
               {row.contactPhone && <a href={'tel:' + row.contactPhone}>{row.contactPhone}</a>}</>
-              : <p className="muted">Keine Kontaktdaten in dieser Ansicht.</p>}
+              : <p className="muted">{t("Keine Kontaktdaten in dieser Ansicht.")}</p>}
           </section>
           <section className="ticket-surface ticket-recent-history">
-            <div className="ticket-surface-heading ticket-surface-heading-inline"><h2>Letzte Aktivitäten</h2>
-              <button type="button" onClick={() => setTab('timeline')}>Alle ansehen</button></div>
+            <div className="ticket-surface-heading ticket-surface-heading-inline"><h2>{t("Letzte Aktivitäten")}</h2>
+              <button type="button" onClick={() => setTab('timeline')}>{t("Alle ansehen")}</button></div>
             {recentHistory.length === 0
-              ? <p className="ticket-timeline-empty">Noch keine Statusänderungen erfasst.</p>
+              ? <p className="ticket-timeline-empty">{t("Noch keine Statusänderungen erfasst.")}</p>
               : <ol className="ticket-timeline-mini">{recentHistory.map((entry, index) =>
-                  <li key={index}><strong>{states[entry.state] || entry.state}</strong><time dateTime={entry.at}>{date(entry.at)}</time></li>)}</ol>}
+                  <li key={index}><strong>{t(states[entry.state] || entry.state)}</strong><time dateTime={entry.at}>{date(entry.at)}</time></li>)}</ol>}
           </section>
           {row.actions.length > 0 && <button className="ticket-quick-action" onClick={() => setTab('actions')}>
-            Vorgang bearbeiten<ChevronRight size={17} aria-hidden/>
+            {t('Vorgang bearbeiten')}<ChevronRight size={17} aria-hidden/>
           </button>}
         </aside>
       </div>}
@@ -670,9 +685,9 @@ function RequestDetail({ session, id, portal }: { session: Session; id: string; 
         <Chat session={session} id={id} channel="internal" title="Interne Notizen"/></div>}
       {selected === 'timeline' && <section className="ticket-surface ticket-full-history">
         <div className="ticket-surface-heading"><div className="ticket-heading-icon"><History size={18} aria-hidden/></div>
-          <div><h2>Vorgangsverlauf</h2><p>Chronologie aller Statusänderungen</p></div></div>
+          <div><h2>{t("Vorgangsverlauf")}</h2><p>{t("Chronologie aller Statusänderungen")}</p></div></div>
         <ol className="ticket-timeline-full">{[...row.history].reverse().map((entry, index) => <li key={index}>
-          <strong>{states[entry.state] || entry.state}</strong><time dateTime={entry.at}>{date(entry.at)}</time>
+          <strong>{t(states[entry.state] || entry.state)}</strong><time dateTime={entry.at}>{date(entry.at)}</time>
           {entry.privateNote && <p className="preserve">{entry.privateNote}</p>}</li>)}</ol>
       </section>}
     </div>
@@ -689,6 +704,7 @@ const reportActions: Record<string, string> = {
 };
 
 function ReportPanel({ id, session }: { id: string; session: Session }) {
+  const {t} = useOwnerLocale();
   const url = api + '/requests/' + id + '/report';
   const [reload, setReload] = useState(0);
   const report = useLoad<ReportView>(url, reload);
@@ -697,34 +713,36 @@ function ReportPanel({ id, session }: { id: string; session: Session }) {
   const download = (version: number) => sessionUrl(url + '/versions/' + version + '/pdf');
 
   return <Panel>
-    <div className="panel-heading"><h2>Arbeitsbericht</h2>
-      {data?.versions && <button className="link" onClick={() => setReload(x => x + 1)}>Bericht aktualisieren</button>}
+    <div className="panel-heading"><h2>{t("Arbeitsbericht")}</h2>
+      {data?.versions && <button className="link" onClick={() => setReload(x => x + 1)}>{t("Bericht aktualisieren")}</button>}
     </div>
     <Notice text={report.error}/>
-    {!data && !report.error && <p role="status">Arbeitsbericht wird geladen …</p>}
+    {!data && !report.error && <p role="status">{t("Arbeitsbericht wird geladen …")}</p>}
+    {data?.processingAvailable === false && <p className="notice">{t("Die Bearbeitung von Arbeitsberichten ist deaktiviert. Vorhandene Berichte bleiben verfügbar.")}</p>}
     {data && (data.versions ? <>
-      {current ? <p><strong>Version {current.version}</strong> · {reportStates[current.status]}</p> :
-        <p className="muted">Für diesen Vorgang liegt noch kein Arbeitsbericht vor.</p>}
+      {current ? <p><strong>{t('Version')} {current.version}</strong> · {t(reportStates[current.status])}</p> :
+        <p className="muted">{t("Für diesen Vorgang liegt noch kein Arbeitsbericht vor.")}</p>}
       {current?.status === 'approved' && !data.pdfReady &&
-        <p role="status">Das PDF wird erstellt. Aktualisieren Sie den Bericht, um den Stand zu prüfen.</p>}
-      {current && data.pdfReady && <p><a href={download(current.version)}>PDF zu Version {current.version} herunterladen</a></p>}
+        <p role="status">{t("Das PDF wird erstellt. Aktualisieren Sie den Bericht, um den Stand zu prüfen.")}</p>}
+      {current && data.pdfReady && <p><a href={download(current.version)}>{t('PDF zu Version {count} herunterladen',{count:current.version})}</a></p>}
       {data.versions.length > 0 && <div className="report-history">{data.versions.map(version =>
-        <details key={version.version}><summary>Version {version.version} · {reportStates[version.status]}</summary>
-          <small>Eingereicht am {date(version.submittedAt)}</small>
-          {version.reviewReason && <p className="notice">Rückmeldung zur Überarbeitung: {version.reviewReason}</p>}
+        <details key={version.version}><summary>{t('Version')} {version.version} · {t(reportStates[version.status])}</summary>
+          <small>{t('Eingereicht am')} {date(version.submittedAt)}</small>
+          {version.reviewReason && <p className="notice">{t('Rückmeldung zur Überarbeitung:')} {version.reviewReason}</p>}
           <ul>{version.activities.map((item, index) => <li key={index}>{item.description} · {item.minutes} Min.</li>)}</ul>
-          <p className="preserve"><strong>Ergebnis</strong><br/>{version.result}</p>
-          {version.materials && <p className="preserve"><strong>Material</strong><br/>{version.materials}</p>}
+          <p className="preserve"><strong>{t("Ergebnis")}</strong><br/>{version.result}</p>
+          {version.materials && <p className="preserve"><strong>{t("Material")}</strong><br/>{version.materials}</p>}
         </details>)}</div>}
       {!!data.actions?.length && <ReportForm url={url} data={data} session={session} refresh={() => setReload(x => x + 1)}/>}
     </> : data.published ?
-      <p><a href={download(data.published.version)}>Arbeitsbericht als PDF herunterladen</a><small>
-        Version {data.published.version} · Veröffentlicht am {date(data.published.publishedAt)}
-      </small></p> : <p className="muted">Hier erscheint Ihr Arbeitsbericht, sobald er veröffentlicht wurde.</p>)}
+      <p><a href={download(data.published.version)}>{t("Arbeitsbericht als PDF herunterladen")}</a><small>
+        {t('Version')} {data.published.version} · {t('Veröffentlicht am')} {date(data.published.publishedAt)}
+      </small></p> : <p className="muted">{t("Hier erscheint Ihr Arbeitsbericht, sobald er veröffentlicht wurde.")}</p>)}
   </Panel>;
 }
 
 function ReportForm({ url, data, session, refresh }: { url: string; data: ReportView; session: Session; refresh: () => void }) {
+  const {t} = useOwnerLocale();
   const current = data.versions?.[0];
   const template = current?.status === 'rejected' ? current : undefined;
   const [rows, setRows] = useState(() => (template?.activities || [{ description: '', minutes: undefined }])
@@ -746,21 +764,21 @@ function ReportForm({ url, data, session, refresh }: { url: string; data: Report
     finally { setBusy(false); }
   }
   return <form onSubmit={submit}>
-    <label>Aktion für den Arbeitsbericht<select value={action} onChange={e => setAction(e.target.value)}>
-      {data.actions!.map(key => <option key={key} value={key}>{reportActions[key]}</option>)}
+    <label>{t("Aktion für den Arbeitsbericht")}<select value={action} onChange={e => setAction(e.target.value)}>
+      {data.actions!.map(key => <option key={key} value={key}>{t(reportActions[key])}</option>)}
     </select></label>
     {action === 'submit' && <>
       {rows.map((item, index) => <div className="report-activity" key={item.id}>
-        <label>Tätigkeit {index + 1}<input name={item.id} defaultValue={item.description} maxLength={240} required/></label>
-        <label>Dauer in Minuten<input name={item.id + '-minutes'} defaultValue={item.minutes} type="number" min={1} max={1440} required/></label>
-        {rows.length > 1 && <button type="button" onClick={() => setRows(rows.filter(x => x.id !== item.id))}>Entfernen<span className="sr-only"> · Tätigkeit {index + 1}</span></button>}
+        <label>{t('Tätigkeit {count}',{count:index+1})}<input name={item.id} defaultValue={item.description} maxLength={240} required/></label>
+        <label>{t("Dauer in Minuten")}<input name={item.id + '-minutes'} defaultValue={item.minutes} type="number" min={1} max={1440} required/></label>
+        {rows.length > 1 && <button type="button" onClick={() => setRows(rows.filter(x => x.id !== item.id))}>{t("Entfernen")}<span className="sr-only"> · Tätigkeit {index + 1}</span></button>}
       </div>)}
-      {rows.length < 12 && <button type="button" onClick={() => setRows([...rows, { id: crypto.randomUUID(), description: '', minutes: undefined }])}>Tätigkeit hinzufügen</button>}
-      <label>Ergebnis<textarea name="result" rows={3} defaultValue={template?.result} maxLength={3000} required/></label>
-      <label>Material <small>Falls Material verwendet wurde.</small><textarea name="materials" rows={2} defaultValue={template?.materials} maxLength={2000}/></label>
+      {rows.length < 12 && <button type="button" onClick={() => setRows([...rows, { id: crypto.randomUUID(), description: '', minutes: undefined }])}>{t("Tätigkeit hinzufügen")}</button>}
+      <label>{t("Ergebnis")}<textarea name="result" rows={3} defaultValue={template?.result} maxLength={3000} required/></label>
+      <label>{t("Material")} <small>{t("Falls Material verwendet wurde.")}</small><textarea name="materials" rows={2} defaultValue={template?.materials} maxLength={2000}/></label>
     </>}
-    {action === 'reject' && <label>Begründung<textarea name="reason" maxLength={500} rows={2} required/></label>}
-    <button className={['revoke','reject'].includes(action) ? 'primary ts-danger-action' : 'primary'} disabled={busy}>{busy ? 'Wird gespeichert …' : reportActions[action]}</button>
+    {action === 'reject' && <label>{t("Begründung")}<textarea name="reason" maxLength={500} rows={2} required/></label>}
+    <button className={['revoke','reject'].includes(action) ? 'primary ts-danger-action' : 'primary'} disabled={busy}>{busy ? t("Wird gespeichert …") : t(reportActions[action])}</button>
     <Notice text={error}/>
   </form>;
 }
@@ -779,28 +797,31 @@ const invoiceActions: Record<string, string> = {
 };
 
 function InvoicesPanel({ id, session }: { id: string; session: Session }) {
+  const {t} = useOwnerLocale();
   const [reload, setReload] = useState(0);
   const [cursor, setCursor] = useState('');
   const url = api + '/requests/' + id + '/invoices';
-  const invoices = useLoad<{ canUpload: boolean; items: InvoiceItem[]; nextCursor?: string }>(
+  const invoices = useLoad<{ processingAvailable?: boolean; canUpload: boolean; items: InvoiceItem[]; nextCursor?: string }>(
     url + (cursor ? '?cursor=' + encodeURIComponent(cursor) : ''), reload);
   const refresh = () => setReload(x => x + 1);
   return <Panel>
-    <div className="panel-heading"><h2>Rechnungen</h2>
+    <div className="panel-heading"><h2>{t("Rechnungen")}</h2>
       {invoices.data && (invoices.data.canUpload || invoices.data.items.some(x => x.revision !== null)) &&
-        <button className="link" onClick={refresh}>Rechnungen aktualisieren</button>}
+        <button className="link" onClick={refresh}>{t("Rechnungen aktualisieren")}</button>}
     </div>
     <Notice text={invoices.error}/>
-    {!invoices.data && !invoices.error && <p role="status">Rechnungen werden geladen …</p>}
-    {invoices.data?.items.length === 0 && <p className="muted">Für diesen Vorgang sind noch keine Rechnungen verfügbar.</p>}
+    {!invoices.data && !invoices.error && <p role="status">{t("Rechnungen werden geladen …")}</p>}
+    {invoices.data?.processingAvailable === false && <p className="notice">{t("Die Rechnungsbearbeitung ist deaktiviert. Vorhandene Rechnungen bleiben verfügbar.")}</p>}
+    {invoices.data?.items.length === 0 && <p className="muted">{t("Für diesen Vorgang sind noch keine Rechnungen verfügbar.")}</p>}
     {invoices.data?.items.map(invoice => <InvoiceRow key={invoice.id} invoice={invoice} url={url} session={session} refresh={refresh}/>)}
-    {invoices.data?.nextCursor && <button onClick={() => setCursor(invoices.data!.nextCursor!)}>Weitere Rechnungen</button>}
-    {cursor && <button onClick={() => setCursor('')}>Zur ersten Seite</button>}
+    {invoices.data?.nextCursor && <button onClick={() => setCursor(invoices.data!.nextCursor!)}>{t("Weitere Rechnungen")}</button>}
+    {cursor && <button onClick={() => setCursor('')}>{t("Zur ersten Seite")}</button>}
     {invoices.data?.canUpload && <InvoiceUploadForm url={url} session={session} refresh={refresh}/>}
   </Panel>;
 }
 
 function InvoiceRow({ invoice, url, session, refresh }: { invoice: InvoiceItem; url: string; session: Session; refresh: () => void }) {
+  const {t} = useOwnerLocale();
   const [showHistory, setShowHistory] = useState(false);
   const [cursor, setCursor] = useState<number>();
   const [action, setAction] = useState(invoice.actions[0]);
@@ -823,36 +844,37 @@ function InvoiceRow({ invoice, url, session, refresh }: { invoice: InvoiceItem; 
   return <div className="invoice-item">
     <p><strong>{invoice.originalName}</strong>
       <small>{internal
-        ? `Version ${invoice.version} · ${invoiceStatus[invoice.status]} · ${invoiceScan[invoice.scanStatus]}`
-        : invoice.publishedAt && 'Veröffentlicht am ' + date(invoice.publishedAt)}</small>
+        ? `Version ${invoice.version} · ${t(invoiceStatus[invoice.status])} · ${t(invoiceScan[invoice.scanStatus])}`
+        : invoice.publishedAt && t('Veröffentlicht am') + ' ' + date(invoice.publishedAt)}</small>
     </p>
-    {invoice.canDownload && <p><a href={sessionUrl(itemUrl + '/versions/' + invoice.version + '/download')}>Original herunterladen</a></p>}
+    {invoice.canDownload && <p><a href={sessionUrl(itemUrl + '/versions/' + invoice.version + '/download')}>{t("Original herunterladen")}</a></p>}
     {internal && <button className="link" aria-expanded={showHistory} onClick={() => { setShowHistory(!showHistory); setCursor(undefined); }}>
-      Versionsverlauf {showHistory ? 'ausblenden' : 'anzeigen'}
+      {t(showHistory ? 'Versionsverlauf ausblenden' : 'Versionsverlauf anzeigen')}
     </button>}
     {history.data && <ul className="rows">{history.data.items.map(version => <li key={version.version}>
-      <span><strong>Version {version.version} · {version.originalName}</strong>
-        <small>{invoiceStatus[version.status]} · {invoiceScan[version.scanStatus]}</small>
+      <span><strong>{t('Version')} {version.version} · {version.originalName}</strong>
+        <small>{t(invoiceStatus[version.status])} · {t(invoiceScan[version.scanStatus])}</small>
         {version.reviewReason && <small>{version.reviewReason}</small>}
       </span><small>{date(version.uploadedAt)}</small>
     </li>)}</ul>}
-    {history.data?.nextCursor && <button onClick={() => setCursor(history.data!.nextCursor)}>Ältere Versionen</button>}
-    {cursor && <button onClick={() => setCursor(undefined)}>Neueste Versionen</button>}
+    {history.data?.nextCursor && <button onClick={() => setCursor(history.data!.nextCursor)}>{t("Ältere Versionen")}</button>}
+    {cursor && <button onClick={() => setCursor(undefined)}>{t("Neueste Versionen")}</button>}
     <Notice text={history.error || error}/>
     {!!invoice.actions.length && <>
-      <label>Aktion für die Rechnung<select value={action} onChange={e => setAction(e.target.value)}>
-        {invoice.actions.map(a => <option key={a} value={a}>{invoiceActions[a]}</option>)}
+      <label>{t("Aktion für die Rechnung")}<select value={action} onChange={e => setAction(e.target.value)}>
+        {invoice.actions.map(a => <option key={a} value={a}>{t(invoiceActions[a])}</option>)}
       </select></label>
       {action === 'upload' ? <InvoiceUploadForm url={url} invoice={invoice} session={session} refresh={refresh}/> :
         <form onSubmit={change}>
-          {action === 'reject' && <label>Begründung<textarea name="reason" maxLength={500} rows={2} required/></label>}
-          <button className={['revoke','reject'].includes(action) ? 'primary ts-danger-action' : 'primary'} disabled={busy}>{invoiceActions[action]}</button>
+          {action === 'reject' && <label>{t("Begründung")}<textarea name="reason" maxLength={500} rows={2} required/></label>}
+          <button className={['revoke','reject'].includes(action) ? 'primary ts-danger-action' : 'primary'} disabled={busy}>{t(invoiceActions[action])}</button>
         </form>}
     </>}
   </div>;
 }
 
 function InvoiceUploadForm({ url, invoice, session, refresh }: { url: string; invoice?: InvoiceItem; session: Session; refresh: () => void }) {
+  const {t} = useOwnerLocale();
   const [fileName, setFileName] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -861,7 +883,7 @@ function InvoiceUploadForm({ url, invoice, session, refresh }: { url: string; in
     const file = new FormData(e.currentTarget).get('invoice');
     try {
       if (!(file instanceof File) || file.size < 1 || file.size > 10 * 1024 * 1024)
-        throw new Error('Bitte wählen Sie eine Datei mit höchstens 10 MB.');
+        throw new Error(t('Bitte wählen Sie eine Datei mit höchstens 10 MB.'));
       await uploadInvoice(url, file, session.csrfToken, invoice);
       refresh();
     } catch (x) { setError((x as Error).message); }
@@ -869,25 +891,26 @@ function InvoiceUploadForm({ url, invoice, session, refresh }: { url: string; in
   }
   return <form onSubmit={upload} className="ts-document-upload-form">
     <label className="ts-upload-field">
-      <span className="ts-upload-caption">{invoice ? 'Korrigiertes Original' : 'Rechnungsoriginal'}
-        <small>PDF oder XML · Maximal 10 MB</small>
+      <span className="ts-upload-caption">{invoice ? t("Korrigiertes Original") : t("Rechnungsoriginal")}
+        <small>{t("PDF oder XML · Maximal 10 MB")}</small>
       </span>
       <span className="ts-upload-visual">
         <span className="ts-upload-icon"><UploadCloud size={22} aria-hidden/></span>
-        <span className="ts-upload-copy"><strong>{fileName || 'Datei auswählen'}</strong>
-          <small>{fileName ? 'Andere Datei auswählen' : 'Zum Hochladen klicken oder Datei auswählen'}</small>
+        <span className="ts-upload-copy"><strong>{fileName || t("Datei auswählen")}</strong>
+          <small>{fileName ? t("Andere Datei auswählen") : t("Zum Hochladen klicken oder Datei auswählen")}</small>
         </span>
-        <span className="ts-upload-pill">Durchsuchen</span>
+        <span className="ts-upload-pill">{t("Durchsuchen")}</span>
       </span>
       <input type="file" className="ts-upload-native" name="invoice" accept=".pdf,.xml" required
         onChange={event => setFileName(event.target.files?.[0]?.name || '')}/>
     </label>
-    <button className="primary" disabled={busy || !fileName}>{busy ? 'Wird hochgeladen …' : 'Datei hochladen'}</button>
+    <button className="primary" disabled={busy || !fileName}>{busy ? t("Wird hochgeladen …") : t("Datei hochladen")}</button>
     <Notice text={error}/>
   </form>;
 }
 
 function Commands({ row, session, refresh }: { row: Detail; session: Session; refresh: () => void }) {
+  const {t} = useOwnerLocale();
   const [action, setAction] = useState(row.actions[0]);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -910,39 +933,40 @@ function Commands({ row, session, refresh }: { row: Detail; session: Session; re
     catch (x) { setError((x as Error).message); }
     finally { setBusy(false); }
   }
-  return <Panel><h2>Vorgang bearbeiten</h2><form onSubmit={submit}>
-    <label>Aktion<select aria-label="Aktion" value={action} onChange={e => setAction(e.target.value)}>
-      {row.actions.map(key => <option key={key} value={key}>{actions[key]}</option>)}
+  return <Panel><h2>{t("Vorgang bearbeiten")}</h2><form onSubmit={submit}>
+    <label>{t("Aktion")}<select aria-label={t("Aktion")} value={action} onChange={e => setAction(e.target.value)}>
+      {row.actions.map(key => <option key={key} value={key}>{t(actions[key])}</option>)}
     </select></label>
-    {action === 'assign' && <><SearchableSelect label="Fachkraft" name="technicianId" required options={technicians.data ?? []}/>
+    {action === 'assign' && <><SearchableSelect label={t("Fachkraft")} name="technicianId" required options={technicians.data ?? []}/>
       <Notice text={technicians.error}/></>}
     {action === 'schedule' && <>
       <div className="columns">
-        <label>Beginn (Berliner Zeit)<input name="startsAt" type="datetime-local" required/></label>
-        <label>Ende (Berliner Zeit)<input name="endsAt" type="datetime-local" required/></label>
+        <label>{t("Beginn (Berliner Zeit)")}<input name="startsAt" type="datetime-local" required/></label>
+        <label>{t("Ende (Berliner Zeit)")}<input name="endsAt" type="datetime-local" required/></label>
       </div>
-      <details><summary>Falls eine Uhrzeit durch die Zeitumstellung doppelt vorkommt</summary>
+      <details><summary>{t("Falls eine Uhrzeit durch die Zeitumstellung doppelt vorkommt")}</summary>
         <div className="columns">
-          <label>Beginn<select name="startsAtFold"><option value="">Keine Auswahl</option>
-            <option value="earlier">Erste Stunde</option><option value="later">Zweite Stunde</option>
+          <label>{t("Beginn")}<select name="startsAtFold"><option value="">{t("Keine Auswahl")}</option>
+            <option value="earlier">{t("Erste Stunde")}</option><option value="later">{t("Zweite Stunde")}</option>
           </select></label>
-          <label>Ende<select name="endsAtFold"><option value="">Keine Auswahl</option>
-            <option value="earlier">Erste Stunde</option><option value="later">Zweite Stunde</option>
+          <label>{t("Ende")}<select name="endsAtFold"><option value="">{t("Keine Auswahl")}</option>
+            <option value="earlier">{t("Erste Stunde")}</option><option value="later">{t("Zweite Stunde")}</option>
           </select></label>
         </div>
       </details>
     </>}
-    {(action === 'schedule' || action === 'appointment_note') && <label>Hinweis für den Kunden<textarea name="note"
+    {(action === 'schedule' || action === 'appointment_note') && <label>{t("Hinweis für den Kunden")}<textarea name="note"
       maxLength={500} rows={2} defaultValue={row.appointment?.customerNote}/></label>}
-    {action === 'reopen' && <label>Interner Grund für die Wiedereröffnung<textarea name="note" required maxLength={500} rows={2}/></label>}
-    {action === 'arrival' && <label>Anfahrt<select aria-label="Anfahrt" name="arrivalStatus">
-      <option value="departed">Unterwegs</option><option value="delayed">Verspätet</option><option value="arrived">Vor Ort</option>
+    {action === 'reopen' && <label>{t("Interner Grund für die Wiedereröffnung")}<textarea name="note" required maxLength={500} rows={2}/></label>}
+    {action === 'arrival' && <label>{t("Anfahrt")}<select aria-label={t("Anfahrt")} name="arrivalStatus">
+      <option value="departed">{t("Unterwegs")}</option><option value="delayed">{t("Verspätet")}</option><option value="arrived">{t("Vor Ort")}</option>
     </select></label>}
-    <button className={['cancel','reopen'].includes(action) ? 'primary ts-danger-action' : 'primary'} disabled={busy}>{action === 'confirm_appointment' ? 'Termin bestätigen' : 'Änderung speichern'}</button><Notice text={error || technicians.error}/>
+    <button className={['cancel','reopen'].includes(action) ? 'primary ts-danger-action' : 'primary'} disabled={busy}>{action === 'confirm_appointment' ? t("Termin bestätigen") : t("Änderung speichern")}</button><Notice text={error || technicians.error}/>
   </form></Panel>;
 }
 
 function Chat({ session, id, channel, title }: { session: Session; id?: string; channel: string; title: string }) {
+  const {t} = useOwnerLocale();
   const baseUrl = api + '/rooms/' + channel + (id ? '?requestId=' + id : '');
   const [after, setAfter] = useState<number>();
   const url = after ? baseUrl + (id ? '&' : '?') + 'after=' + after : baseUrl;
@@ -984,19 +1008,19 @@ function Chat({ session, id, channel, title }: { session: Session; id?: string; 
     } catch (x) { setError((x as Error).message); }
     finally { setBusy(false); }
   }
-  return <Panel><div className="panel-heading"><h2>{title}</h2><button className="link" onClick={() => setTick(x => x + 1)}>Aktualisieren</button></div>
+  return <Panel><div className="panel-heading"><h2>{t(title)}</h2><button className="link" onClick={() => setTick(x => x + 1)}>{t("Aktualisieren")}</button></div>
     <Notice text={payload.error || error}/>
-    {!payload.data && !payload.error && <p role="status">Nachrichten werden geladen …</p>}
+    {!payload.data && !payload.error && <p role="status">{t("Nachrichten werden geladen …")}</p>}
     {payload.data && <>
-      {payload.data.items.length === 0 && <p className="muted">Noch keine Nachrichten.</p>}
+      {payload.data.items.length === 0 && <p className="muted">{t("Noch keine Nachrichten.")}</p>}
       <ul className="messages">{payload.data.items.map(m => <li key={m.sequence}>
         <strong>{m.author}</strong><small>{date(m.sentAt)}</small><p className="preserve">{m.body}</p>
       </li>)}</ul>
-      {payload.data.next && <button onClick={() => setAfter(payload.data!.next)}>Weitere Nachrichten</button>}
-      {after && <button onClick={() => setAfter(undefined)}>Zum Anfang</button>}
+      {payload.data.next && <button onClick={() => setAfter(payload.data!.next)}>{t("Weitere Nachrichten")}</button>}
+      {after && <button onClick={() => setAfter(undefined)}>{t("Zum Anfang")}</button>}
       <form onSubmit={sendMessage}>
-        <label>Nachricht<textarea name="body" rows={2} maxLength={2000} required/></label>
-        <button className="primary" disabled={busy}>Nachricht senden</button>
+        <label>{t("Nachricht")}<textarea name="body" rows={2} maxLength={2000} required/></label>
+        <button className="primary" disabled={busy}>{t("Nachricht senden")}</button>
       </form>
     </>}
   </Panel>;
@@ -1005,6 +1029,8 @@ function Chat({ session, id, channel, title }: { session: Session; id?: string; 
 if (slug && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug))
   document.querySelector<HTMLLinkElement>('link[rel="manifest"]')!.href = api + '/manifest.webmanifest';
 
+initializeTheme();
+initializeLocale();
 createRoot(document.getElementById('root')!).render(<App/>);
 if ('serviceWorker' in navigator)
   void navigator.serviceWorker.register('/sw.js').catch(() => { /* Online access remains available. */ });

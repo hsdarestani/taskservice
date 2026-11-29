@@ -24,7 +24,7 @@ public sealed class CsrfFilter(IAntiforgery antiforgery) : IEndpointFilter
     }
 }
 
-public sealed record Actor(string Key, Member? Membership)
+public sealed record Actor(string Key, Member? Membership, Guid? BranchId = null)
 {
     public bool IsCompany => Membership?.Role is "admin" or "dispatcher";
     public bool IsTechnician => Membership?.Role == "technician";
@@ -60,7 +60,9 @@ public sealed record Actor(string Key, Member? Membership)
             !IdentitySessions.HasPrivilegedAssurance(http.User, config))
             member = null;
 
-        return new(key, member);
+        var branch = member is null ? null : await db.Set<BranchAssignment>().AsNoTracking()
+            .Where(a => a.TenantId == tenant.Id && a.MemberId == member.Id).Select(a => a.BranchId).SingleOrDefaultAsync(ct);
+        return new(key, member, branch);
     }
 }
 

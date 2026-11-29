@@ -1,3 +1,5 @@
+import { currentLocale } from './locale';
+import { ownerText } from './ownerLocale';
 const route = location.pathname.split('/').filter(Boolean);
 const view = new URLSearchParams(location.search).get('ansicht');
 const workforce = route[0] === 'anmelden' && new URLSearchParams(location.search).get('mode') === 'workforce' ||
@@ -32,6 +34,7 @@ export type Detail = RequestRow & {
 };
 export type Message = { sequence: number; author: string; body: string; sentAt: string };
 export type ReportView = {
+  processingAvailable?: boolean;
   revision?: number;
   published?: { version: number; publishedAt: string };
   publishedVersion?: number;
@@ -107,6 +110,9 @@ export async function send<T>(url: string, body: unknown, csrfToken: string, key
 async function parse<T>(response: Response): Promise<T> {
   if (response.status === 204) return undefined as T;
   const json = await response.json().catch(() => ({}));
-  if (!response.ok) throw new ApiError(json.detail || 'Die Anfrage konnte nicht verarbeitet werden.', response.status, json.code);
+  if (!response.ok) {
+    const detail = typeof json.detail === 'string' && json.detail ? json.detail : 'Die Anfrage konnte nicht verarbeitet werden.';
+    throw new ApiError(ownerText(currentLocale(),detail), response.status, json.code);
+  }
   return json as T;
 }

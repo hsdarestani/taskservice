@@ -686,8 +686,24 @@ public sealed class PlatformTests(Lab lab) : IClassFixture<Lab>
         Assert.Equal(HttpStatusCode.OK, (await lab.Post(administrator, lab.Request(ticket) + "/commands",
             new { action = "complete" }, revision: 1)).StatusCode);
 
-        Assert.Equal(HttpStatusCode.OK, (await lab.Post(publisher, url + "/commands",
-            new { action = "revoke", version = 2 }, revision: 5)).StatusCode);
+        using var platformOwner = lab.Client("platform-admin", mfa: true);
+        const string companyPath = "/api/v1/platform/companies/lab";
+        var revision = (await platformOwner.GetFromJsonAsync<JsonElement>(companyPath + "/features")).GetProperty("revision").GetInt32();
+        Task<HttpResponseMessage> SetProcessing(string state, int rev) => lab.Post(platformOwner, companyPath + "/commands",
+            new { action = "feature", feature = new { key = ElectricalFeatures.ReportProcessing, state } }, revision: rev);
+        Assert.Equal(HttpStatusCode.OK, (await SetProcessing("disabled", revision)).StatusCode);
+        try
+        {
+            var paused = await technician.GetFromJsonAsync<JsonElement>(url);
+            Assert.False(paused.GetProperty("processingAvailable").GetBoolean());
+            Assert.DoesNotContain("submit", paused.GetProperty("actions").EnumerateArray().Select(x => x.GetString()));
+            Assert.Equal(HttpStatusCode.NotFound, (await lab.Post(technician, url + "/commands", form, revision: 5)).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await lab.Post(technician, url + "/commands", form, key, revision: 0)).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await owner.GetAsync(secondPdf)).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await lab.Post(publisher, url + "/commands",
+                new { action = "revoke", version = 2 }, revision: 5)).StatusCode);
+        }
+        finally { Assert.Equal(HttpStatusCode.OK, (await SetProcessing("default", revision + 1)).StatusCode); }
         Assert.Equal(HttpStatusCode.NotFound, (await owner.GetAsync(secondPdf)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await approver.GetAsync(secondPdf)).StatusCode);
         await using var isolated = new NpgsqlConnection(lab.Runtime);
@@ -772,8 +788,26 @@ public sealed class PlatformTests(Lab lab) : IClassFixture<Lab>
         Assert.Equal(original, await download.Content.ReadAsByteArrayAsync());
         Assert.Equal(HttpStatusCode.NotFound, (await stranger.GetAsync(pdf)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await owner.GetAsync(lab.Request(ticket, "other") + $"/invoices/{id}/versions/1/download")).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await lab.Post(publisher, item + "/commands",
-            new { action = "revoke", version = 1 }, revision: 3)).StatusCode);
+        using var platformOwner = lab.Client("platform-admin", mfa: true);
+        const string companyPath = "/api/v1/platform/companies/lab";
+        var revision = (await platformOwner.GetFromJsonAsync<JsonElement>(companyPath + "/features")).GetProperty("revision").GetInt32();
+        Task<HttpResponseMessage> SetProcessing(string state, int rev) => lab.Post(platformOwner, companyPath + "/commands",
+            new { action = "feature", feature = new { key = ElectricalFeatures.InvoiceProcessing, state } }, revision: rev);
+        Assert.Equal(HttpStatusCode.OK, (await SetProcessing("disabled", revision)).StatusCode);
+        try
+        {
+            var paused = await uploader.GetFromJsonAsync<JsonElement>(url);
+            Assert.False(paused.GetProperty("processingAvailable").GetBoolean());
+            Assert.False(paused.GetProperty("canUpload").GetBoolean());
+            Assert.Equal(HttpStatusCode.NotFound, (await lab.Upload(uploader, url, original)).StatusCode);
+            Assert.Equal(HttpStatusCode.Created, (await lab.Upload(uploader, url, original, key: key)).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await owner.GetAsync(pdf)).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await lab.Post(reviewer, item + "/commands",
+                new { action = "approve", version = 1 }, revision: 3)).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await lab.Post(publisher, item + "/commands",
+                new { action = "revoke", version = 1 }, revision: 3)).StatusCode);
+        }
+        finally { Assert.Equal(HttpStatusCode.OK, (await SetProcessing("default", revision + 1)).StatusCode); }
         Assert.Equal(HttpStatusCode.NotFound, (await owner.GetAsync(pdf)).StatusCode);
 
         var marker = """
@@ -931,7 +965,7 @@ public sealed class PlatformTests(Lab lab) : IClassFixture<Lab>
             Assert.Equal(HttpStatusCode.Forbidden, (await lab.Post(unauthorized, path + "/commands", enable, revision: 1)).StatusCode);
         }
         var features = await owner.GetFromJsonAsync<JsonElement>(path + "/features");
-        Assert.Equal(23, features.GetProperty("items").GetArrayLength());
+        Assert.Equal(25, features.GetProperty("items").GetArrayLength());
         var form = new NewRequest("Wallbox installieren", "Angebot für die Montage einer Wallbox.", "qa@example.invalid",
             "wallbox", "Test Kunde", "+49 1234567", null);
         Assert.Equal(HttpStatusCode.Conflict, (await lab.Post(guest, tenant + "/requests", form)).StatusCode);
@@ -955,6 +989,48 @@ public sealed class PlatformTests(Lab lab) : IClassFixture<Lab>
         var audit = (await owner.GetFromJsonAsync<JsonElement>("/api/v1/platform/audit")).GetProperty("items");
         Assert.Equal(2, audit.EnumerateArray().Count(row => row.GetProperty("slug").GetString() == slug &&
             row.GetProperty("action").GetString() == "feature"));
+    }
+
+    [Fact]
+    public async Task BulkCompanyFeaturesAreAtomicOwnerOnlyAndReplaySafe()
+    {
+        using var owner = lab.Client("platform-admin", mfa: true);
+        using var staff = lab.Client("admin-a", mfa: true);
+        const string slug = "bulk-elektro-qa";
+        const string companies = "/api/v1/platform/companies";
+        var path = companies + "/" + slug;
+        Assert.Equal(HttpStatusCode.Created, (await lab.Post(owner, companies,
+            new { slug, name = "Bulk QA", accent = "#123456" }, revision: 0)).StatusCode);
+        var changes = new[] { new { key = "service.wallbox", state = "enabled" },
+            new { key = ElectricalFeatures.Register, state = "enabled" } };
+        var bulk = new { action = "features", features = changes };
+        Assert.Equal(HttpStatusCode.Forbidden, (await lab.Post(staff, path + "/commands", bulk, revision: 1)).StatusCode);
+        var invalid = new { action = "features", features = new[] {
+            changes[0], new { key = "unknown.feature", state = "enabled" } } };
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await lab.Post(owner, path + "/commands", invalid, revision: 1)).StatusCode);
+        var duplicate = new { action = "features", features = new[] { changes[0], changes[0] } };
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await lab.Post(owner, path + "/commands", duplicate, revision: 1)).StatusCode);
+        var snapshot = await owner.GetFromJsonAsync<JsonElement>(path + "/features");
+        Assert.Equal(1, snapshot.GetProperty("revision").GetInt32());
+        Assert.Equal("default", snapshot.GetProperty("items").EnumerateArray()
+            .Single(x => x.GetProperty("key").GetString() == "service.wallbox").GetProperty("state").GetString());
+        var key = Guid.NewGuid().ToString();
+        var first = await lab.Post(owner, path + "/commands", bulk, key, revision: 1);
+        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+        var replay = await lab.Post(owner, path + "/commands", bulk, key, revision: 1);
+        Assert.Equal(HttpStatusCode.OK, replay.StatusCode);
+        Assert.Equal(await first.Content.ReadAsStringAsync(), await replay.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.PreconditionFailed, (await lab.Post(owner, path + "/commands", bulk, revision: 1)).StatusCode);
+        snapshot = await owner.GetFromJsonAsync<JsonElement>(path + "/features");
+        Assert.Equal(2, snapshot.GetProperty("revision").GetInt32());
+        foreach (var change in changes)
+            Assert.Equal("enabled", snapshot.GetProperty("items").EnumerateArray()
+                .Single(x => x.GetProperty("key").GetString() == change.key).GetProperty("state").GetString());
+        var audit = (await owner.GetFromJsonAsync<JsonElement>("/api/v1/platform/audit")).GetProperty("items");
+        Assert.Equal(2, audit.EnumerateArray().Count(row => row.GetProperty("slug").GetString() == slug &&
+            row.GetProperty("action").GetString() == "feature"));
+        Assert.Single(audit.EnumerateArray().Where(row => row.GetProperty("slug").GetString() == slug &&
+            row.GetProperty("action").GetString() == "features"));
     }
 
     [Fact]
@@ -1014,6 +1090,7 @@ public sealed class PlatformTests(Lab lab) : IClassFixture<Lab>
         {
             await Lab.Scope(db, lab.TenantA);
             await Lab.Execute(db, $"UPDATE ts.requests SET title='Prüfung Straße' WHERE id IN ('{id}','{other}')");
+            await Lab.Execute(db, $"UPDATE ts.requests SET description='Spezialmessung',contact_name='KontaktprivatQA',contact_phone='555010987' WHERE id='{id}'");
             await tx.CommitAsync();
         }
         using var admin = lab.Client("admin-a", mfa: true);
@@ -1024,6 +1101,13 @@ public sealed class PlatformTests(Lab lab) : IClassFixture<Lab>
         Assert.Contains(id.ToString(), own);
         Assert.DoesNotContain(other.ToString(), own);
         Assert.Contains(other.ToString(), await admin.GetStringAsync(path + "strasse"));
+        Assert.Contains(id.ToString(), await tech.GetStringAsync(path + "spezialmessung"));
+        Assert.Contains(id.ToString(), await tech.GetStringAsync(path + id));
+        Assert.DoesNotContain(other.ToString(), await tech.GetStringAsync(path + other));
+        Assert.Contains(id.ToString(), await admin.GetStringAsync(path + "kontaktprivatqa"));
+        Assert.Contains(id.ToString(), await admin.GetStringAsync(path + "555010987"));
+        Assert.DoesNotContain(id.ToString(), await tech.GetStringAsync(path + "kontaktprivatqa"));
+        Assert.DoesNotContain(id.ToString(), await tech.GetStringAsync(path + "555010987"));
         Assert.Contains(lab.TechA.ToString(), await admin.GetStringAsync(path + "tech-"));
         Assert.DoesNotContain(lab.TechA.ToString(), await tech.GetStringAsync(path + "tech-"));
         Assert.Equal(HttpStatusCode.Forbidden, (await customer.GetAsync(path + "test")).StatusCode);
@@ -1037,6 +1121,112 @@ public sealed class PlatformTests(Lab lab) : IClassFixture<Lab>
         Assert.Equal(HttpStatusCode.OK, (await Set("disabled", revision)).StatusCode);
         try { Assert.Equal(HttpStatusCode.NotFound, (await admin.GetAsync(path + "tech")).StatusCode); }
         finally { Assert.Equal(HttpStatusCode.OK, (await Set("default", revision + 1)).StatusCode); }
+    }
+
+    [Fact]
+    public async Task BranchAssignmentsApplyRestrictionsAndProtectTenantBoundaries()
+    {
+        using var owner = lab.Client("platform-admin", mfa: true);
+        using var admin = lab.Client("admin-a", mfa: true);
+        using var tech = lab.Client("tech-a");
+        const string company = "/api/v1/platform/companies/lab";
+        const string otherCompany = "/api/v1/platform/companies/other";
+        var endpoint = company + "/branches";
+        var search = lab.Base() + "/search?q=qa";
+        Assert.Equal(HttpStatusCode.Forbidden, (await admin.GetAsync(endpoint)).StatusCode);
+        var snapshot = await owner.GetFromJsonAsync<JsonElement>(endpoint);
+        var revision = snapshot.GetProperty("revision").GetInt32();
+        object Branch(string operation, Guid? id = null, string? name = null) => new { action = "branch", branch = new { operation, id, name } };
+        object Assignment(Guid? id) => new { action = "branch_assignment", branchAssignment = new { member = lab.TechA, branch = id } };
+        object Denial(Guid id, string state) => new { action = "scoped_feature",
+            scopedFeature = new { scope = "branch", branch = id, key = ElectricalFeatures.Search, state } };
+        Task<HttpResponseMessage> Set(object body, int rev) => lab.Post(owner, company + "/commands", body, revision: rev);
+        Assert.Equal(HttpStatusCode.OK, (await Set(Branch("create", name: "QA Nord"), revision)).StatusCode);
+        revision++;
+        snapshot = await owner.GetFromJsonAsync<JsonElement>(endpoint);
+        var id = snapshot.GetProperty("branches").EnumerateArray().Single(x => x.GetProperty("name").GetString() == "QA Nord").GetProperty("id").GetGuid();
+        Assert.Equal(HttpStatusCode.Conflict, (await Set(Branch("create", name: "qa nord"), revision)).StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await Set(Assignment(Guid.NewGuid()), revision)).StatusCode);
+        var other = await owner.GetFromJsonAsync<JsonElement>(otherCompany + "/branches");
+        Assert.Equal(HttpStatusCode.NotFound, (await lab.Post(owner, otherCompany + "/commands", Branch("archive", id),
+            revision: other.GetProperty("revision").GetInt32())).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Set(Assignment(id), revision)).StatusCode);
+        revision++;
+        try
+        {
+            Assert.Equal(HttpStatusCode.Conflict, (await Set(Branch("archive", id), revision)).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await Set(Denial(id, "disabled"), revision)).StatusCode);
+            revision++;
+            Assert.Equal(HttpStatusCode.NotFound, (await tech.GetAsync(search)).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await admin.GetAsync(search)).StatusCode);
+            Assert.False((await tech.GetFromJsonAsync<JsonElement>(lab.Base())).GetProperty("searchAvailable").GetBoolean());
+            Assert.Equal(HttpStatusCode.OK, (await Set(Branch("rename", id, "QA Nord Neu"), revision)).StatusCode);
+            revision++;
+        }
+        finally
+        {
+            Assert.Equal(HttpStatusCode.OK, (await Set(Assignment(null), revision)).StatusCode);
+            revision++;
+            Assert.Equal(HttpStatusCode.OK, (await Set(Denial(id, "default"), revision)).StatusCode);
+            revision++;
+            Assert.Equal(HttpStatusCode.OK, (await Set(Branch("archive", id), revision)).StatusCode);
+        }
+        Assert.Equal(HttpStatusCode.OK, (await tech.GetAsync(search)).StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await Set(Assignment(id), revision + 1)).StatusCode);
+    }
+
+    [Fact]
+    public async Task ScopedFeaturesRestrictRolesAndMembersWithoutGrantingAccess()
+    {
+        using var owner = lab.Client("platform-admin", mfa: true);
+        using var weak = lab.Client("platform-admin");
+        using var admin = lab.Client("admin-a", mfa: true);
+        using var tech = lab.Client("tech-a");
+        using var customer = lab.Client("customer-a");
+        const string company = "/api/v1/platform/companies/lab";
+        var path = lab.Base() + "/search?q=qa";
+        var endpoint = company + "/scoped-features";
+        Assert.Equal(HttpStatusCode.Forbidden, (await admin.GetAsync(endpoint)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await weak.GetAsync(endpoint)).StatusCode);
+        var snapshot = await owner.GetFromJsonAsync<JsonElement>(endpoint + "?member=" + lab.TechA);
+        Assert.Single(snapshot.GetProperty("staff").EnumerateArray());
+        Assert.Equal(lab.TechA, snapshot.GetProperty("staff")[0].GetProperty("id").GetGuid());
+        var rev = snapshot.GetProperty("revision").GetInt32();
+        object Role(string state) => new { action = "scoped_feature",
+            scopedFeature = new { scope = "role", role = "technician", key = ElectricalFeatures.Search, state } };
+        object Member(Guid id, string state) => new { action = "scoped_feature",
+            scopedFeature = new { scope = "member", member = id, key = ElectricalFeatures.Search, state } };
+        Task<HttpResponseMessage> Set(object body, int revision, string? key = null) =>
+            lab.Post(owner, company + "/commands", body, key, revision);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await Set(Role("enabled"), rev)).StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await Set(Member(Guid.NewGuid(), "disabled"), rev)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await lab.Post(admin, company + "/commands", Role("disabled"), revision: rev)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await tech.GetAsync(path)).StatusCode);
+        try
+        {
+            var key = Guid.NewGuid().ToString();
+            Assert.Equal(HttpStatusCode.OK, (await Set(Member(lab.TechA, "disabled"), rev, key)).StatusCode);
+            rev++;
+            Assert.Equal(HttpStatusCode.OK, (await Set(Member(lab.TechA, "disabled"), rev - 1, key)).StatusCode);
+            Assert.Equal(HttpStatusCode.PreconditionFailed, (await Set(Role("disabled"), rev - 1)).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await tech.GetAsync(path)).StatusCode);
+            Assert.False((await tech.GetFromJsonAsync<JsonElement>(lab.Base())).GetProperty("searchAvailable").GetBoolean());
+            Assert.Equal(HttpStatusCode.OK, (await admin.GetAsync(path)).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await Set(Role("disabled"), rev)).StatusCode);
+            rev++;
+            Assert.Equal(HttpStatusCode.OK, (await Set(Member(lab.TechA, "default"), rev)).StatusCode);
+            rev++;
+            Assert.Equal(HttpStatusCode.NotFound, (await tech.GetAsync(path)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await customer.GetAsync(path)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await tech.GetAsync(Lab.TenantUrl("other") + "/search?q=qa")).StatusCode);
+        }
+        finally
+        {
+            Assert.Equal(HttpStatusCode.OK, (await Set(Member(lab.TechA, "default"), rev)).StatusCode);
+            rev++;
+            Assert.Equal(HttpStatusCode.OK, (await Set(Role("default"), rev)).StatusCode);
+        }
+        Assert.Equal(HttpStatusCode.OK, (await tech.GetAsync(path)).StatusCode);
     }
 
     [Fact]

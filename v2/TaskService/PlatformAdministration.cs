@@ -16,6 +16,8 @@ public static partial class Endpoints
         group.MapPost("/policies/{scope}", SavePolicy).WithMetadata(new RequestSizeLimitAttribute(8192));
         group.MapGet("/overview", Platform);
         group.MapGet("/companies/{slug}/features", CompanyFeatures);
+        group.MapGet("/companies/{slug}/scoped-features", ScopedFeatures);
+        group.MapGet("/companies/{slug}/branches", CompanyBranches);
         group.MapGet("/audit", PlatformAuditLog);
         group.MapGet("/companies/{slug}/setup", AdminSetupStatus);
         group.MapPost("/companies/{slug}/setup", InviteInitialAdmin).WithMetadata(new RequestSizeLimitAttribute(4096)).RequireRateLimiting("invitations");
@@ -72,7 +74,7 @@ public static partial class Endpoints
 
     private static Task<IResult> ModifyCompany(string slug, CompanyCommand body, HttpContext http, IConfiguration config,
         CancellationToken ct) =>
-        body.Action is "brand" or "suspend" or "activate" or "deactivate" or "feature" or "plan" or "form"
+        body.Action is "brand" or "suspend" or "activate" or "deactivate" or "feature" or "features" or "scoped_feature" or "branch" or "branch_assignment" or "plan" or "form"
             ? ApplyCompany(http, config, slug, body, ct)
             : Task.FromResult(ApiProblem.Error(422, "invalid_company_action", "Diese Unternehmensaktion ist ungültig."));
 
@@ -97,6 +99,21 @@ public static partial class Endpoints
         if (body.Action == "feature" && (body.Feature is not { Key: { Length: > 0 and <= 64 }, State: "enabled" or "disabled" or "default" } feature ||
             !ElectricalFeatures.IsKnown(feature.Key)))
             return ApiProblem.Error(422, "invalid_feature", "Die gewählte Funktion oder Einstellung ist ungültig.");
+
+        if (body.Action == "features" && (body.Features is not { Length: > 0 } changes || changes.Length > ElectricalFeatures.Registry.Count ||
+            changes.Any(change => change is null || !ValidFeatureChange(change)) ||
+            changes.Select(change => change.Key).Distinct(StringComparer.Ordinal).Count() != changes.Length))
+            return ApiProblem.Error(422, "invalid_features", "Die Funktionsauswahl ist ungültig.");
+        if (body.Action == "feature" && body.Features is not null || body.Action == "features" && body.Feature is not null)
+            return ApiProblem.Error(422, "invalid_features", "Bitte verwenden Sie eine eindeutige Funktionsaktion.");
+
+        if (body.Action == "scoped_feature" && (body.ScopedFeature is not { } scoped || !ValidScopedFeature(scoped)))
+            return ApiProblem.Error(422, "invalid_scoped_feature", "Die Rolle, Person oder Funktion ist ungültig.");
+
+        if (body.Action == "branch" && (body.Branch is not { } branchChange || !ValidBranchChange(branchChange)))
+            return ApiProblem.Error(422, "invalid_branch", "Bitte prüfen Sie den Standort.");
+        if (body.Action == "branch_assignment" && (body.BranchAssignment is not { } assignment || assignment.Member == Guid.Empty || assignment.Branch == Guid.Empty))
+            return ApiProblem.Error(422, "invalid_assignment", "Bitte prüfen Sie die Standortzuordnung.");
 
         var tag = http.Request.Headers.IfMatch.ToString();
         if (tag.Length == 0)
@@ -136,7 +153,7 @@ public static partial class Endpoints
                 ("active", "suspend") => "suspended",
                 ("suspended", "activate") => "active",
                 ("active" or "suspended", "deactivate") => "deactivated",
-                ("active" or "suspended", "brand" or "feature" or "plan" or "form") => tenant.Lifecycle,
+                ("active" or "suspended", "brand" or "feature" or "features" or "scoped_feature" or "branch" or "branch_assignment" or "plan" or "form") => tenant.Lifecycle,
                 _ => null
             };
             if (next is null)
@@ -154,12 +171,39 @@ public static partial class Endpoints
                 tenant.PlanCode = body.Plan!;
             if (body.Action == "feature")
                 SetFeatureOverride(tenant, body.Feature!);
+            if (body.Action is "branch" or "branch_assignment" or "scoped_feature")
+                await ScopePlatformTenant(db, tenant.Id, ct);
+            if (body.Action == "branch" && await ApplyBranchChange(db, tenant, body.Branch!, ct) is { } branchError)
+                return branchError;
+            if (body.Action == "branch_assignment" && await ApplyBranchAssignment(db, tenant, body.BranchAssignment!, ct) is { } assignmentError)
+                return assignmentError;
+            if (body.Action == "scoped_feature")
+            {
+                var change = body.ScopedFeature!;
+                if (change.Member is Guid member && change.State == "disabled" && (await FeatureStaff(db, tenant.Id, "", member, ct)).Count != 1)
+                    return ApiProblem.Error(422, "invalid_member", "Bitte wählen Sie eine aktive Person dieses Unternehmens.");
+                if (change.Branch is Guid branchId && change.State == "disabled" && !await db.Set<Branch>().AnyAsync(b => b.TenantId == tenant.Id && b.Id == branchId && b.Active, ct))
+                    return ApiProblem.Error(422, "invalid_branch", "Bitte wählen Sie einen aktiven Standort dieses Unternehmens.");
+                if (change.State == "disabled" && tenant.ScopedFeatureDenials.Length >= 3000 && !tenant.ScopedFeatureDenials.Contains(ScopedFeatureKey(change)))
+                    return ApiProblem.Error(422, "scope_limit", "Zu viele individuelle Einschränkungen.");
+                SetScopedFeature(tenant, change);
+            }
+            if (body.Action == "features")
+                foreach (var change in body.Features!) SetFeatureOverride(tenant, change);
             tenant.Revision++;
         }
 
         db.PlatformAudit.Add(new(Guid.NewGuid(), tenant!.Id, actor, body.Action,
             body.Action is "suspend" or "activate" or "deactivate" ? body.Reason!.Trim() :
-                body.Action == "form" ? body.Form!.Service : body.Action == "plan" ? body.Plan : body.Feature is { } change && body.Action == "feature" ? $"{change.Key} = {change.State}" : null, DateTimeOffset.UtcNow));
+                body.Action == "form" ? body.Form!.Service : body.Action == "plan" ? body.Plan :
+                body.Action == "branch" ? $"{body.Branch!.Operation}: {body.Branch.Id} {body.Branch.Name}" :
+                body.Action == "branch_assignment" ? $"{body.BranchAssignment!.Member:D} -> {body.BranchAssignment.Branch}" :
+                body.Action == "scoped_feature" ? $"{ScopedFeatureKey(body.ScopedFeature!)} = {body.ScopedFeature!.State}" :
+                body.Action == "features" ? $"{body.Features!.Length} Funktionen aktualisiert" : body.Feature is { } singleChange && body.Action == "feature" ? $"{singleChange.Key} = {singleChange.State}" : null, DateTimeOffset.UtcNow));
+        if (body.Action == "features")
+            foreach (var change in body.Features!)
+                db.PlatformAudit.Add(new(Guid.NewGuid(), tenant.Id, actor, "feature",
+                    $"{change.Key} = {change.State}", DateTimeOffset.UtcNow));
         var command = new PlatformCommand(actor, operation, key, fingerprint,
             JsonSerializer.Serialize(CompanyView(tenant), Json), tenant.Revision, creating ? 201 : 200);
         db.PlatformCommands.Add(command);
@@ -206,5 +250,13 @@ public sealed record CompanyCommand(string Action, string? Name, string? Accent,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     string? Plan = null,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    FormChange? Form = null);
+    FormChange? Form = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    FeatureChange[]? Features = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    ScopedFeatureChange? ScopedFeature = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    BranchChange? Branch = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    BranchAssignmentChange? BranchAssignment = null);
 public sealed record PlatformCompany(string Slug, string Name, string Accent, bool Active, string Lifecycle, int Revision, string PlanCode);

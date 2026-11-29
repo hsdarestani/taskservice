@@ -67,3 +67,58 @@ Availability and shared locale verification passed 30 PostgreSQL/backend/integra
 ## Release status · 2026-11-29
 
 Application revision `20e2ce696ae1be7c6ddb7987604514c1883ed7a4` passed [CI](https://github.com/hsdarestani/taskservice/actions/runs/46191887698). PR #5 remains open. Production deployment, migrations 010–012, API and Worker revision verification, demo activation and live role acceptance are pending. A recovery rehearsal passed. The next action is to verify the remaining readiness and demo eligibility requirements before release. Additional product work remains deferred.
+
+
+## V3.1 — stabilization and control improvements
+
+The V3 demo application revision 20e2ce6 was deployed successfully, including migrations, encrypted host-local recovery rehearsal and matching API/worker images. Public browser smoke checks passed. Optional feature activation and complete live role acceptance remain to be verified. Production customers require independent off-host recovery and sufficient measured capacity.
+
+### First increment — company controls and workspace search
+
+This branch implements owner-only atomic bulk company feature overrides, retaining global/plan exclusions, parent dependencies, revision guards, idempotency and per-feature audit records. The company feature list supports filtered bulk operations with confirmation and searches German labels, English labels and stable keys. Platform policy search uses the same fields. Workspace search includes request descriptions, category identifiers, exact request UUIDs and visible register details; contact names and telephone numbers are searchable only by company staff, not technicians. Existing tenant and assignment restrictions remain enforced. Automated integration tests are added; CI and live acceptance are pending.
+
+The first increment now also registers default-on report and invoice processing controls. A disabled control suppresses new submissions, uploads, review and publication operations at the API as well as the UI; authorized document retrieval, existing accepted idempotent retries, revocation, and queued security processing remain available. This deliberately pauses processing rather than removing access to retained business records. Existing completion prerequisites are not bypassed. Integration tests cover pause, replay, download and revocation. The feature registry now contains 25 entries (18 electrical services and seven business controls).
+
+### Remaining V3.1 acceptance
+
+- Verify each demo role and enabled module in the deployed environment.
+- Extend feature control to inherited business modules with backend enforcement, and design branch, role and user scopes without granting identity permissions.
+- Finish shared searchable pickers, cross-module search and pagination, accessible consistent forms, locale coverage, responsive layouts, dark mode and motion respecting reduced-motion preferences.
+- Record verified releases and operational capacity; do not enable unfinished modules.
+
+V3.2 electrical inspections, measurements, instruments, qualified review, defects, reinspection and validated report generation follow this foundation. Later work packages remain as listed above.
+
+
+### Second increment — role and individual workforce feature restrictions
+
+Migration 013 adds independent company-owned restriction records (a bounded array of stable scope/key identifiers). The owner can restrict six workforce features — dispatch calendar, asset register, workspace search, integration inbox administration, report processing and invoice processing — for an entire staff role or an individual active tenant member. Removing an individual restriction never grants identity permissions or overrides a role, company, plan or global exclusion. Public service catalog and machine webhook policy remain company-level. The owner-only staff lookup exposes only a bounded directory of IDs, names and roles, not login subjects or credentials. Existing revision checks, idempotency, MFA and platform audit apply. UI and server entry points use the scoped resolver; retained documents and authorized revocation stay available. Integration tests for invalid targets, owner access, replay, role precedence and navigation have been added; the latest CI and deployment are pending.
+
+Branch lifecycle and assignment, branch-level feature policy, customer-level policy and wider module coverage are not implemented by this increment. Rollback of migration 013 refuses to erase configured restrictions.
+
+
+### Third increment — branches and workforce assignment
+
+The role/member increment at b3622dc passed all 32 backend/integration and four frontend access tests and the CI image build ([CI](https://github.com/hsdarestani/taskservice/actions/runs/46259584960)). Migration 014 adds relational tenant-isolated branches and single-branch staff assignments, composite foreign keys and RLS. The platform owner can create, rename, archive and reactivate branches and assign or unassign staff. Archiving requires zero assignments; inactive assigned staff remain discoverable for cleanup. Duplicate branch names and cross-tenant targets are rejected. Existing company revision, idempotency and audit protections apply.
+
+The six workforce feature restrictions also support branch scope. Actor resolution obtains the current branch from the persisted assignment, never from a request parameter. A branch denial cannot be bypassed by removing a role or member restriction. The platform UI adds branch lifecycle, bounded staff search and assignment, and branch selection in the scoped restriction editor. Branch support is deliberately for commercial feature restrictions, not branch-level ownership of work orders, customers, assets or documents. One primary branch per employee is supported; multi-branch workforce, branch-specific data authorization and workflows remain future work. Migration rollback refuses to delete existing branch configuration. Added branch integration tests; latest CI and deployment remain pending.
+
+
+### Fourth increment — shared appearance and form foundations
+
+Branch increment at 6a6cd02 passed 33 backend/integration tests, four frontend access tests, browser acceptance and CI image build ([CI](https://github.com/hsdarestani/taskservice/actions/runs/46260182915)). The appearance layer now supports system/light/dark preferences, persisted locally and synchronized across open tabs. The setting is available in customer, platform, workforce and access/login headers. A centralized palette introduces foreground, surface and border color tokens for the five existing stylesheets; stripping token wrappers reproduces their previous light declarations exactly. The new common component layer adds responsive control sizing, focus and validation feedback, small interaction transitions and reduced-motion overrides. Searchable selection now rejects non-selected free text, supports Home/End keyboard navigation and localizes validation. Document language and appearance initialize before React rendering. Added theme unit tests and browser checks across customer intake, platform and workforce/account views, including screenshots, viewport overflow and preference persistence.
+
+This is a first design-system increment, not a complete visual redesign or accessibility audit. Theme contrast, component-level visual QA and the latest CI remain pending. Full DE/EN coverage, reusable form primitives throughout existing workflows, and complete deployed role acceptance are still outstanding.
+
+
+### Fifth increment — owner workspace localization and responsive QA
+
+The appearance increment at 03be236 passed all 33 backend/integration and five frontend tests, browser QA and CI image build ([CI](https://github.com/hsdarestani/taskservice/actions/runs/46261718119)). Browser-discovered mobile header overflow and customer header contrast assertions were corrected without relaxing viewport or color expectations. This verifies the sampled customer intake, platform and workforce/account dark-mode scenarios, not every visual component or WCAG contrast pair.
+
+A shared owner dictionary now localizes platform overview, company directory/lifecycle forms, audit action labels, feature and plan policies, branch lifecycle and assignments, scoped restrictions, and service form editor controls and feedback. German and English feature labels are selected from API definitions. Date presentation follows the selected locale while retaining Europe/Berlin. User-entered content, IDs, historical audit reasons, and backend messages are intentionally unchanged. The service form editor also locks editing during save to avoid losing concurrent changes. Browser QA checks switching languages and retaining the unsaved customer instructions. Latest localization CI remains pending. Initial administrator onboarding, remaining customer/technician/company forms, localized API errors, and complete live acceptance remain outstanding.
+
+
+### Sixth increment — public, customer and workforce localization
+
+The owner localization increment fc27b90 passed full CI ([CI](https://github.com/hsdarestani/taskservice/actions/runs/46262224807)). The customer/workforce increment cd8fdcb passed full CI with English browser navigation, service search, request draft, company and technician dashboard and customer-account checks ([CI](https://github.com/hsdarestani/taskservice/actions/runs/46262855278)). Shared language controls now appear in customer, login/access and staff headers. The common translation catalog covers request and account screens, service discovery and intake, status/action labels, reports, invoice processing, chat, team permissions, invitation and native identity forms, plus the 18 electrical category labels. Known backend validation messages are localized in the shared API client; unfamiliar server messages are preserved rather than invented. Backend status/problem codes, business data and customer-authored content are unchanged. Dates retain Europe/Berlin. Added browser checks for branch creation and duplicate-name error in English. The final error-localization revision and live deployment remain unverified.
+
+Remaining product-wide polish includes exhaustive per-component visual and accessibility review, full coverage of every backend/error edge case, translation of editable tenant content as a separately designed capability, broader searchable selectors, and authenticated live role acceptance. V3.1 is not the complete SaaS roadmap; V3.2 electrical inspection and subsequent business modules remain separate.

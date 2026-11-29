@@ -26,6 +26,12 @@ with sync_playwright() as playwright:
     platform_page = platform.new_page()
     platform_page.goto(origin + "/plattform", wait_until="domcontentloaded")
     expect(platform_page.get_by_role("heading", name="Plattformübersicht")).to_be_visible()
+    appearance = platform_page.get_by_role("combobox", name="Darstellung", exact=True)
+    appearance.select_option("dark")
+    expect(platform_page.locator("html")).to_have_attribute("data-theme", "dark")
+    assert platform_page.locator(".workspace-main .panel").first.evaluate("(el) => getComputedStyle(el).backgroundColor") != "rgb(255, 255, 255)"
+    platform_page.screenshot(path=output / "v3-dark-platform-desktop.png")
+    appearance.select_option("light")
     platform_page.get_by_role("link", name="Funktionsverwaltung").click()
     platform_page.get_by_label("Geltungsbereich").select_option("enterprise")
     platform_page.get_by_role("searchbox", name="Funktionen durchsuchen").fill("Smart Home")
@@ -62,12 +68,37 @@ with sync_playwright() as playwright:
     company.get_by_role("button", name="Formular bearbeiten · Wallbox-Installation").click()
     editor = company.locator("form.service-form-editor")
     editor.get_by_label("Hinweis für Kunden").fill("Bitte Einbauort nennen.")
+    platform_page.get_by_role("combobox", name="Sprache").select_option("en")
+    expect(platform_page.locator("html")).to_have_attribute("lang", "en")
+    expect(company.get_by_role("heading", name="Branches and assignments")).to_be_visible()
+    expect(company.get_by_role("heading", name="Branches, roles and individual employees")).to_be_visible()
+    expect(company.get_by_role("combobox", name="Configure EV charger installation")).to_have_value("enabled")
+    expect(editor.get_by_label("Customer instructions")).to_have_value("Bitte Einbauort nennen.")
+    expect(editor.get_by_role("button", name="Save form")).to_be_visible()
+    platform_page.get_by_role("combobox", name="Language").select_option("de")
+    expect(platform_page.locator("html")).to_have_attribute("lang", "de")
+    expect(editor.get_by_label("Hinweis für Kunden")).to_have_value("Bitte Einbauort nennen.")
     editor.get_by_role("button", name="Feld hinzufügen").click()
     editor.get_by_label("Frage", exact=True).fill("Stellplatz")
     editor.get_by_label("Pflichtfeld").check()
     with platform_page.expect_response(lambda r: r.url.endswith("/commands") and r.request.method == "POST") as saved_form:
         editor.get_by_role("button", name="Formular speichern").click()
     assert saved_form.value.ok
+    # Validate branch lifecycle and translated server validation against the real isolated API.
+    platform_page.get_by_role("combobox", name="Sprache").select_option("en")
+    # Scope to the branch form's own controls, not company or service controls.
+    company.get_by_label("New branch").fill("QA English Branch")
+    with platform_page.expect_response(lambda r: r.url.endswith("/commands") and r.request.method == "POST") as branch_creation:
+        company.get_by_role("button", name="Create branch", exact=True).click()
+    assert branch_creation.value.status == 200
+    expect(company.get_by_text("QA English Branch", exact=True)).to_be_visible()
+    company.get_by_label("New branch").fill("QA English Branch")
+    with platform_page.expect_response(lambda r: r.url.endswith("/commands") and r.request.method == "POST") as duplicate_branch:
+        company.get_by_role("button", name="Create branch", exact=True).click()
+    assert duplicate_branch.value.status == 409
+    expect(company.get_by_text("This branch name is already in use.", exact=True)).to_be_visible()
+    platform_page.get_by_role("combobox", name="Language").select_option("de")
+    expect(company.get_by_role("heading", name="Standorte und Zuordnungen")).to_be_visible()
     public = browser.new_page(ignore_https_errors=True, viewport={"width": 390, "height": 844})
     public.goto(origin + "/unternehmen/" + slug)
     public.get_by_role("button", name="Wallbox-Installation", exact=True).click()
@@ -163,8 +194,25 @@ with sync_playwright() as playwright:
             desk_page = desk.new_page()
             desk_page.goto(origin + "/unternehmen/lab/" + route, wait_until="domcontentloaded")
             expect(desk_page.get_by_role("heading", name=heading, exact=True)).to_be_visible()
+            if width == 390:
+                desk_page.get_by_role("combobox", name="Sprache").select_option("en")
+                expect(desk_page.locator("html")).to_have_attribute("lang", "en")
+                translated = {"betrieb":"Service overview","technik":"My jobs","konto":"My requests"}[route]
+                expect(desk_page.get_by_role("heading", name=translated, exact=True)).to_be_visible()
+                if route in ("betrieb","technik"):
+                    expect(desk_page.get_by_label("Search requests")).to_be_visible()
+                    expect(desk_page.get_by_label("Sort by")).to_be_visible()
+                desk_page.get_by_role("combobox", name="Language").select_option("de")
+                expect(desk_page.get_by_role("heading", name=heading, exact=True)).to_be_visible()
             expect(desk_page.get_by_role("link", name="Testvorgang", exact=False).first).to_be_visible()
             assert desk_page.evaluate("document.documentElement.scrollWidth") <= width
+            if width == 390:
+                appearance = desk_page.get_by_role("combobox", name="Darstellung", exact=True)
+                appearance.select_option("dark")
+                expect(desk_page.locator("html")).to_have_attribute("data-theme", "dark")
+                assert desk_page.evaluate("document.documentElement.scrollWidth") <= width
+                desk_page.screenshot(path=output / f"v3-dark-{route}-mobile.png")
+                appearance.select_option("light")
             if route == "betrieb":
                 desk_page.get_by_label("Vorgang suchen").fill("Testvorgang")
                 desk_page.get_by_role("button", name="Suchen", exact=True).click()

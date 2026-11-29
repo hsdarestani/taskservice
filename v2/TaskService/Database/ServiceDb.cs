@@ -38,6 +38,8 @@ public sealed partial class ServiceDb(DbContextOptions<ServiceDb> options) : DbC
         model.HasDefaultSchema("ts");
         model.Entity<Tenant>().ToTable("tenants").HasKey(x => x.Id);
         model.Entity<Member>().ToTable("members").HasKey(x => new { x.TenantId, x.Id });
+        model.Entity<Branch>().ToTable("branches").HasKey(x => new { x.TenantId, x.Id });
+        model.Entity<BranchAssignment>().ToTable("branch_assignments").HasKey(x => new { x.TenantId, x.MemberId });
         model.Entity<ServiceRequest>().ToTable("requests").HasKey(x => new { x.TenantId, x.Id });
         model.Entity<ServiceRequest>().Property(x => x.Revision).IsConcurrencyToken();
         model.Entity<Claim>().ToTable("claims").HasKey(x => new { x.TenantId, x.RequestId });
@@ -73,6 +75,7 @@ public sealed record Tenant(Guid Id, string Slug, string Name, string Accent, bo
     public string ServiceFormsJson { get; set; } = "{}";
     public string PlanCode { get; set; } = "custom";
     public string[] FeatureOverrides { get; set; } = [];
+    public string[] ScopedFeatureDenials { get; set; } = [];
     public string Lifecycle { get; set; } = "active";
     public string Name { get; set; } = Name;
     public string Accent { get; set; } = Accent;

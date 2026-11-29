@@ -3,7 +3,9 @@ import { useSyncExternalStore } from 'react';
 export type Locale = 'de' | 'en';
 const preference = 'taskservice.language';
 const changed = 'taskservice-language-change';
-function read(): Locale {
+let temporary: Locale | undefined;
+export function currentLocale(): Locale {
+  if (temporary) return temporary;
   try { return localStorage.getItem(preference) === 'en' ? 'en' : 'de'; }
   catch { return 'de'; }
 }
@@ -12,9 +14,21 @@ function subscribe(listener: () => void) {
   window.addEventListener(changed, listener);
   return () => { window.removeEventListener('storage', listener); window.removeEventListener(changed, listener); };
 }
-export function useLocale() { return useSyncExternalStore(subscribe, read); }
+export function useLocale() { return useSyncExternalStore(subscribe, currentLocale); }
+export function initializeLocale() {
+  document.documentElement.lang = currentLocale();
+  window.addEventListener('storage', event => {
+    if (event.key === preference || event.key === null) {
+      temporary = undefined;
+      document.documentElement.lang = currentLocale();
+    }
+  });
+}
 export function chooseLocale(value: string) {
-  localStorage.setItem(preference, value === 'en' ? 'en' : 'de');
+  const next = value === 'en' ? 'en' : 'de';
+  try { localStorage.setItem(preference, next); temporary = undefined; }
+  catch { temporary = next; }
+  document.documentElement.lang = next;
   window.dispatchEvent(new Event(changed));
 }
 
@@ -60,4 +74,4 @@ const english: Record<string,string> = {
   'Gib mindestens zwei Zeichen ein.':'Enter at least two characters.','Suche läuft …':'Searching…',
   'Vorgänge':'Requests','Fachkräfte':'Technicians','Kunden- und Anlagenregister':'Customer and asset register',
 };
-export function textFor(locale: Locale, german: string) { return locale === 'en' ? english[german] ?? german : german; }
+export function textFor(locale: Locale, german: string) { return locale === 'en' ? Object.hasOwn(english,german) ? english[german] : german : german; }

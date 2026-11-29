@@ -1,3 +1,4 @@
+import { useOwnerLocale } from './ownerLocale';
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { MailPlus, ShieldCheck } from 'lucide-react';
@@ -16,6 +17,7 @@ type Member = { id: string; name: string; role: string; active: boolean; revisio
 type Invite = { id: string; name: string; role: string; email: string; expiresAt: string };
 
 export function Team({ api, session }: { api: string; session: Session }) {
+  const {t} = useOwnerLocale();
   const [revision, refresh] = useState(0);
   const [cursor, setCursor] = useState<string>();
   const endpoint = api + '/team';
@@ -34,7 +36,7 @@ export function Team({ api, session }: { api: string; session: Session }) {
       await send(endpoint + '/invitations', Object.fromEntries(new FormData(form)), session.csrfToken, inviteKey.current);
       form.reset();
       inviteKey.current = crypto.randomUUID();
-      setNotice('Einladung zur Zustellung vorgemerkt.');
+      setNotice(t("Einladung zur Zustellung vorgemerkt."));
       refresh(x => x + 1);
     } catch (cause) { setError((cause as Error).message); }
     finally { setBusy(false); }
@@ -43,37 +45,37 @@ export function Team({ api, session }: { api: string; session: Session }) {
     setBusy(true); setError(''); setNotice('');
     try {
       await send(endpoint + '/invitations/' + id + '/revoke', {}, session.csrfToken);
-      setNotice('Einladung widerrufen.');
+      setNotice(t("Einladung widerrufen."));
       refresh(x => x + 1);
     } catch (cause) { setError((cause as Error).message); }
     finally { setBusy(false); }
   }
 
   return <section id="team" className="panel team-panel">
-    <div className="section-line"><h2>Team und Berechtigungen</h2></div>
+    <div className="section-line"><h2>{t("Team und Berechtigungen")}</h2></div>
     {error || team.error ? <p className="notice" role="alert">{error || team.error}</p> : null}
     {notice && <p role="status">{notice}</p>}
-    {!team.data && !team.error && <p role="status">Team wird geladen …</p>}
+    {!team.data && !team.error && <p role="status">{t("Team wird geladen …")}</p>}
     {!!team.data && <div className="team-grid">
-      <div><h3>Mitglieder</h3><div className="report-history">
+      <div><h3>{t("Mitglieder")}</h3><div className="report-history">
         {team.data.members.map(member => <MemberEditor key={member.id + ':' + member.revision} member={member}
           endpoint={endpoint} session={session} onSave={() => refresh(x => x + 1)}/>)}
       </div>
-      {team.data.nextCursor && <button onClick={() => setCursor(team.data!.nextCursor)}>Weitere Mitglieder</button>}
-      {cursor && <button onClick={() => setCursor(undefined)}>Zur ersten Seite</button>}
+      {team.data.nextCursor && <button onClick={() => setCursor(team.data!.nextCursor)}>{t("Weitere Mitglieder")}</button>}
+      {cursor && <button onClick={() => setCursor(undefined)}>{t("Zur ersten Seite")}</button>}
       </div>
       <div>
-        <h3><MailPlus size={19} aria-hidden/> Mitarbeitende einladen</h3>
+        <h3><MailPlus size={19} aria-hidden/> {t("Mitarbeitende einladen")}</h3>
         <form onSubmit={invite} onInput={() => {inviteKey.current = crypto.randomUUID();}}>
-          <label>Name<input name="name" required maxLength={120}/></label>
-          <label>Geschäftliche E-Mail-Adresse<input type="email" name="email" required maxLength={254}/></label>
-          <label>Rolle<select name="role" defaultValue="technician"><option value="technician">Technik</option>
-            <option value="dispatcher">Disposition</option></select></label>
-          <button className="primary" type="submit" disabled={busy}>Einladung erstellen</button>
+          <label>{t("Name")}<input name="name" required maxLength={120}/></label>
+          <label>{t("Geschäftliche E-Mail-Adresse")}<input type="email" name="email" required maxLength={254}/></label>
+          <label>{t("Rolle")}<select name="role" defaultValue="technician"><option value="technician">{t("Technik")}</option>
+            <option value="dispatcher">{t("Disposition")}</option></select></label>
+          <button className="primary" type="submit" disabled={busy}>{t("Einladung erstellen")}</button>
         </form>
-        {team.data.invitations.length > 0 && <><h3>Offene Einladungen</h3><ul className="rows">
-          {team.data.invitations.map(x => <li key={x.id}><span><strong>{x.name}</strong><small>{x.email} · {roleNames[x.role]}</small></span>
-            <button type="button" className="text-button" disabled={busy} onClick={() => void revoke(x.id)}>Widerrufen</button></li>)}
+        {team.data.invitations.length > 0 && <><h3>{t("Offene Einladungen")}</h3><ul className="rows">
+          {team.data.invitations.map(x => <li key={x.id}><span><strong>{x.name}</strong><small>{x.email} · {t(roleNames[x.role])}</small></span>
+            <button type="button" className="text-button" disabled={busy} onClick={() => void revoke(x.id)}>{t("Widerrufen")}</button></li>)}
         </ul></>}
       </div>
     </div>}
@@ -81,6 +83,7 @@ export function Team({ api, session }: { api: string; session: Session }) {
 }
 
 function MemberEditor({ member, endpoint, session, onSave }: { member: Member; endpoint: string; session: Session; onSave: () => void }) {
+  const {t} = useOwnerLocale();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const key = useRef(crypto.randomUUID());
@@ -96,22 +99,23 @@ function MemberEditor({ member, endpoint, session, onSave }: { member: Member; e
     } catch (cause) { setError((cause as Error).message); }
     finally { setBusy(false); }
   }
-  return <details><summary>{member.name} · {roleNames[member.role]}{member.active ? '' : ' · Gesperrt'}</summary>
+  return <details><summary>{member.name} · {t(roleNames[member.role])}{member.active ? '' : ' · '+t('Gesperrt')}</summary>
     <form onSubmit={save} onInput={() => {key.current = crypto.randomUUID();}}>
-      {member.role !== 'admin' && <label className="choice-line"><input type="checkbox" name="active" defaultChecked={member.active}/> Mitgliedschaft aktiv</label>}
-      <fieldset className="role-permissions"><legend>Freigaben</legend>
+      {member.role !== 'admin' && <label className="choice-line"><input type="checkbox" name="active" defaultChecked={member.active}/> {t("Mitgliedschaft aktiv")}</label>}
+      <fieldset className="role-permissions"><legend>{t("Freigaben")}</legend>
         {member.allowedPermissions.map(permission => <label className="choice-line" key={permission}>
           <input type="checkbox" name="permission" value={permission} defaultChecked={member.permissions.includes(permission)}/>
-          {rights[permission]}
+          {t(rights[permission])}
         </label>)}
       </fieldset>
       {error && <p role="alert" className="notice">{error}</p>}
-      <button className="primary" disabled={busy}>Berechtigungen speichern</button>
+      <button className="primary" disabled={busy}>{t("Berechtigungen speichern")}</button>
     </form>
   </details>;
 }
 
 export function InitialAdminSetup({ companyUrl, session, onChange }: { companyUrl: string; session: Session; onChange: () => void }) {
+  const {t} = useOwnerLocale();
   const [show, setShow] = useState(false);
   const status = useLoad<{ state: 'active' | 'pending' | 'missing' | 'inactive' }>(show ? companyUrl + '/setup' : undefined);
   const [error, setError] = useState('');
@@ -127,19 +131,19 @@ export function InitialAdminSetup({ companyUrl, session, onChange }: { companyUr
   }
   return <div className="initial-admin">
     <button className="text-button" type="button" aria-expanded={show} onClick={() => setShow(!show)}>
-      {show ? 'Ersteinrichtung ausblenden' : 'Ersteinrichtung anzeigen'}
+      {show ? t("Ersteinrichtung ausblenden") : t("Ersteinrichtung anzeigen")}
     </button>
     {show && <>
       {status.error && <p className="notice" role="alert">{status.error}</p>}
-      {!status.data && !status.error && <p role="status">Ersteinrichtung wird geprüft …</p>}
-      {status.data?.state === 'active' && <p>Eine Unternehmensverwaltung ist aktiv.</p>}
-      {status.data?.state === 'pending' && <p>Die erste Einladung wartet auf Annahme.</p>}
-      {status.data?.state === 'inactive' && <p>Für die Ersteinrichtung muss das Portal aktiv sein.</p>}
+      {!status.data && !status.error && <p role="status">{t("Ersteinrichtung wird geprüft …")}</p>}
+      {status.data?.state === 'active' && <p>{t("Eine Unternehmensverwaltung ist aktiv.")}</p>}
+      {status.data?.state === 'pending' && <p>{t("Die erste Einladung wartet auf Annahme.")}</p>}
+      {status.data?.state === 'inactive' && <p>{t("Für die Ersteinrichtung muss das Portal aktiv sein.")}</p>}
       {status.data?.state === 'missing' && <form onSubmit={sendInvite} onInput={() => {key.current = crypto.randomUUID();}}>
-        <h3>Erste Administration einladen</h3>
-        <label>Name der Administration<input name="name" required maxLength={120}/></label>
-        <label>E-Mail-Adresse der Administration<input name="email" type="email" required maxLength={254}/></label>
-        <button className="primary" disabled={busy}>Erste Einladung erstellen</button>
+        <h3>{t("Erste Administration einladen")}</h3>
+        <label>{t("Name der Administration")}<input name="name" required maxLength={120}/></label>
+        <label>{t("E-Mail-Adresse der Administration")}<input name="email" type="email" required maxLength={254}/></label>
+        <button className="primary" disabled={busy}>{t("Erste Einladung erstellen")}</button>
       </form>}
       {error && <p className="notice" role="alert">{error}</p>}
     </>}
@@ -149,6 +153,7 @@ export function InitialAdminSetup({ companyUrl, session, onChange }: { companyUr
 export function AcceptInvitation({ endpoint, base, login, session, id }: {
   endpoint: string; base: string; login: string; session: Session; id: string;
 }) {
+  const {t} = useOwnerLocale();
   const cacheKey = 'taskservice-invitation:' + base + ':' + id;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -169,9 +174,9 @@ export function AcceptInvitation({ endpoint, base, login, session, id }: {
     finally { setBusy(false); }
   }
   return <section className="panel"><div className="account-empty"><ShieldCheck aria-hidden/>
-    <h1>Einladung zum Arbeitsbereich</h1><p>Melden Sie sich mit dem eingeladenen Konto an und bestätigen Sie die Einladung.</p>
-    {session.signedIn ? <button className="primary" type="button" onClick={accept} disabled={busy}>Einladung annehmen</button>
-      : <a className="primary" href={login}>Mit Arbeitskonto anmelden</a>}
+    <h1>{t("Einladung zum Arbeitsbereich")}</h1><p>{t("Melden Sie sich mit dem eingeladenen Konto an und bestätigen Sie die Einladung.")}</p>
+    {session.signedIn ? <button className="primary" type="button" onClick={accept} disabled={busy}>{t("Einladung annehmen")}</button>
+      : <a className="primary" href={login}>{t("Mit Arbeitskonto anmelden")}</a>}
     {error && <p className="notice" role="alert">{error}</p>}
   </div></section>;
 }

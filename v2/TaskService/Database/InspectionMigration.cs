@@ -53,6 +53,7 @@ public sealed record Inspection(Guid TenantId, Guid RequestId, Guid AssetId, str
     public string Status { get; set; } = "draft";
     public Guid AuthorId { get; set; } = AuthorId;
     public string Evidence { get; set; } = Evidence;
+    public string? FollowUp { get; set; }
     public DateTimeOffset UpdatedAt { get; set; } = UpdatedAt;
 }
 public sealed record InspectionHistory(Guid TenantId, Guid RequestId, int Revision, Guid MemberId,

@@ -5,6 +5,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from playwright.sync_api import expect, sync_playwright
+from contrast_checks import assert_contrast
 
 base = os.environ["TASKSERVICE_BROWSER_BASE"]
 if not base.startswith(("https://localhost:", "https://127.0.0.1:")):
@@ -49,7 +50,7 @@ with sync_playwright() as playwright:
         expect(page.get_by_role("heading", name="Elektroservice anfragen")).to_be_visible()
         hero = page.locator(".discovery-hero-image img")
         expect(hero).to_have_attribute("src", "/services/electric-hero-800.webp")
-        assert hero.evaluate("(el) => el.decode().then(() => el.naturalWidth >= 700)")
+        assert hero.evaluate("async el => (await createImageBitmap(await (await fetch(el.currentSrc)).blob())).width >= 800")
         tiles = page.locator(".service-tile")
         expect(tiles).to_have_count(4)
         page.evaluate("""async () => {
@@ -59,6 +60,7 @@ with sync_playwright() as playwright:
             }));
         }""")
         assert page.evaluate("document.documentElement.scrollWidth") <= width
+        assert_contrast(page, [".discovery-hero h1", ".discovery-hero-copy > p", ".discovery-hero-actions .primary", ".discovery-explore-link", ".discovery-trust span", ".service-tile span", ".customer-benefits p", ".customer-links a", ".theme-control select"])
         page.screenshot(path=output / f"v2-home-{width}.png", full_page=True)
         if width in (390, 1440):
             appearance = page.get_by_role("combobox", name="Darstellung", exact=True)
@@ -75,10 +77,12 @@ with sync_playwright() as playwright:
             expect(appearance).to_have_value("dark")
             expect(page.locator("html")).to_have_attribute("data-theme", "dark")
             assert page.evaluate("document.documentElement.scrollWidth") <= width
+            assert_contrast(page, [".discovery-hero h1", ".discovery-hero-copy > p", ".discovery-hero-actions .primary", ".discovery-explore-link", ".discovery-trust span", ".service-tile span", ".customer-benefits p", ".customer-links a", ".theme-control select"])
             page.screenshot(path=output / f"v3-dark-home-{width}.png", full_page=True)
             page.get_by_role("button", name="Elektroinstallation", exact=True).click()
             expect(page.get_by_role("dialog")).to_be_visible()
             assert page.get_by_role("dialog").evaluate("(el) => getComputedStyle(el).backgroundColor") != "rgb(255, 255, 255)"
+            assert_contrast(page, [".request-dialog h2", ".request-dialog label", ".request-dialog input:not([type=checkbox])", ".request-dialog button.primary"])
             page.screenshot(path=output / f"v3-dark-wizard-{width}.png")
             page.keyboard.press("Escape")
             expect(page.get_by_role("dialog")).to_have_count(0)

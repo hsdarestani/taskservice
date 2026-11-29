@@ -17,15 +17,14 @@ public static partial class Endpoints
         await ScopePlatformTenant(db, tenant.Id, ct);
         var branches = await db.Set<Branch>().AsNoTracking().Where(b => b.TenantId == tenant.Id)
             .OrderBy(b => b.Name).ThenBy(b => b.Id).ToListAsync(ct);
-        var staff = await FeatureStaff(db, tenant.Id, q?.Trim() ?? "", null, ct);
-        var ids = staff.Select(x => x.Id).ToArray();
-        var assignments = await db.Set<BranchAssignment>().AsNoTracking()
-            .Where(a => a.TenantId == tenant.Id && ids.Contains(a.MemberId)).ToListAsync(ct);
+        var term = q?.Trim() ?? "";
+        var staff = await db.Database.SqlQuery<BranchStaff>(
+            $"SELECT member_id AS \"Id\", display_name AS \"Name\", member_role AS \"Role\", member_active AS \"Active\", branch_id AS \"BranchId\" FROM ts.branch_staff({tenant.Id},{term})").ToListAsync(ct);
         var counts = await db.Set<BranchAssignment>().AsNoTracking().Where(a => a.TenantId == tenant.Id && a.BranchId != null)
             .GroupBy(a => a.BranchId).Select(g => new { BranchId = g.Key, Count = g.Count() }).ToListAsync(ct);
         return Results.Ok(new { tenant.Revision, Branches = branches.Select(b => new { b.Id, b.Name, b.Active,
             Assigned = counts.FirstOrDefault(c => c.BranchId == b.Id)?.Count ?? 0 }),
-            Staff = staff.Select(s => new { s.Id, s.Name, s.Role, BranchId = assignments.FirstOrDefault(a => a.MemberId == s.Id)?.BranchId }) });
+            Staff = staff });
     }
 
     private static Task ScopePlatformTenant(ServiceDb db, Guid tenant, CancellationToken ct) =>
@@ -90,3 +89,5 @@ public static partial class Endpoints
 
 public sealed record BranchChange(string Operation, Guid? Id = null, string? Name = null);
 public sealed record BranchAssignmentChange(Guid Member, Guid? Branch);
+
+public sealed record BranchStaff(Guid Id, string Name, string Role, bool Active, Guid? BranchId);

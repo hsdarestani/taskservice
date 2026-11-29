@@ -33,6 +33,15 @@ public static partial class Endpoints
         if (row.Status is "draft" or "returned" && request.State is not ("cancelled" or "completed") &&
             (actor.Membership?.Role == "admin" || actor.IsTechnician && actor.Membership!.Id == request.TechnicianId))
             return ["save", "submit"];
+        if (row.Status == "approved" && JsonSerializer.Deserialize<InspectionEvidence>(row.Evidence, Json) is { } evidence &&
+            !string.IsNullOrWhiteSpace(evidence.Defects))
+        {
+            var follow = ReadFollowUp(row);
+            if (follow?.Status is null or "returned" && (actor.Membership?.Role == "admin" || actor.IsTechnician && actor.Membership!.Id == request.TechnicianId))
+                return ["record_correction"];
+            if (follow is { Status: "recorded" } && follow.AuthorId != actor.Membership!.Id && await InspectionReviewer(db, tenant, actor, ct))
+                return ["review_correction", "return_correction"];
+        }
         if (row.Status == "submitted" && row.AuthorId != actor.Membership!.Id &&
             await InspectionReviewer(db, tenant, actor, ct))
             return ["approve", "return"];
@@ -57,6 +66,7 @@ public static partial class Endpoints
         http.Response.Headers.ETag = Tag(row?.Revision ?? 0);
         return Results.Ok(new { revision = row?.Revision ?? 0, status = row?.Status, template = row?.Template,
             asset, evidence = row is null ? null : JsonSerializer.Deserialize<InspectionEvidence>(row.Evidence, Json),
+            followUp = row is null ? null : ReadFollowUp(row),
             actions, history = history.Select(x => new { x.Revision, x.Action, x.At,
                 snapshot = JsonSerializer.Deserialize<JsonElement>(x.Snapshot, Json) }) });
     }
@@ -129,6 +139,19 @@ public static partial class Endpoints
                 row.AuthorId = member;
                 row.Status = body.Action == "submit" ? "submitted" : "draft";
             }
+            else if (body.Action == "record_correction")
+            {
+                if (!ValidMultilineText(body.Correction, 3000))
+                    return ApiProblem.Error(422, "invalid_correction", "Bitte dokumentieren Sie die Maßnahmen zur Mängelbeseitigung.");
+                row!.FollowUp = JsonSerializer.Serialize(new InspectionFollowUp("recorded", body.Correction!, member, now, null, null, null), Json);
+            }
+            else if (body.Action is "review_correction" or "return_correction")
+            {
+                if (!ValidMultilineText(body.Reason, 1000))
+                    return ApiProblem.Error(422, "invalid_inspection_reason", "Bitte dokumentieren Sie die fachliche Prüfentscheidung.");
+                var follow = ReadFollowUp(row!)!;
+                row!.FollowUp = JsonSerializer.Serialize(follow with { Status = body.Action == "review_correction" ? "reviewed" : "returned", ReviewNote = body.Reason, ReviewerId = member, ReviewedAt = now }, Json);
+            }
             else
             {
                 if (!ValidMultilineText(body.Reason, 1000))
@@ -139,7 +162,7 @@ public static partial class Endpoints
             row.UpdatedAt = now;
         }
         var snapshot = JsonSerializer.Serialize(new { row!.AssetId, row.Template, row.Status, row.AuthorId,
-            Evidence = JsonSerializer.Deserialize<InspectionEvidence>(row.Evidence, Json), body.Reason }, Json);
+            Evidence = JsonSerializer.Deserialize<InspectionEvidence>(row.Evidence, Json), FollowUp = ReadFollowUp(row), body.Reason }, Json);
         db.Add(new InspectionHistory(tenant.Id, id, row.Revision, member, body.Action, snapshot, now));
         db.Audit.Add(new(tenant.Id, Guid.NewGuid(), actor.Key, "inspection." + body.Action, id, now));
         var command = new Command(tenant.Id, actor.Key, operation, key, hash, id,
@@ -148,6 +171,8 @@ public static partial class Endpoints
         await db.SaveChangesAsync(ct); await tx.CommitAsync(ct);
         return Replay(http, command, hash);
     }
+
+    private static InspectionFollowUp? ReadFollowUp(Inspection row) => row.FollowUp is null ? null : JsonSerializer.Deserialize<InspectionFollowUp>(row.FollowUp, Json);
 
     internal static bool ValidInspectionEvidence(InspectionEvidence? value, bool submit)
     {
@@ -172,4 +197,7 @@ public sealed record InspectionMeasurement(string Label, decimal Value, string U
 public sealed record InspectionEvidence(string Basis, string Instrument, string InstrumentId, string Notes,
     string? Assessment, InspectionMeasurement?[] Measurements, string Defects);
 public sealed record InspectionCommand(string Action, Guid? AssetId = null, string? Template = null,
-    InspectionEvidence? Evidence = null, string? Reason = null);
+    InspectionEvidence? Evidence = null, string? Reason = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Correction = null);
+public sealed record InspectionFollowUp(string Status, string Correction, Guid AuthorId, DateTimeOffset RecordedAt,
+    string? ReviewNote, Guid? ReviewerId, DateTimeOffset? ReviewedAt);

@@ -45,7 +45,7 @@ function PolicyScope({ scope, csrfToken }: { scope: string; csrfToken: string })
     setBusy(true); setError('');
     try {
       await send(path, { withheld: draft }, csrfToken, crypto.randomUUID(), snapshot.data.revision);
-      setResult('Konfiguration gespeichert.');
+      setResult(t('Konfiguration gespeichert.'));
       setDraft(undefined); setRefresh(x => x + 1);
     } catch (cause) {
       setError((cause as Error).message);

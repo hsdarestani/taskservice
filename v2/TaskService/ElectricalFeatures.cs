@@ -16,6 +16,8 @@ public static class ElectricalFeatures
     public const string Register = "assets.register";
     public const string Search = "workspace.search";
     public const string Intake = "requests.intake";
+    public const string ReportProcessing = "reports.processing";
+    public const string InvoiceProcessing = "invoices.processing";
     public static IReadOnlyList<ElectricalService> Services { get; } = [
         new("installation", "Elektroinstallation", "Electrical installation", "Steckdose Leitung Neubau", true),
         new("fault", "Störungsbehebung", "Fault diagnosis", "Fehlersuche Stromausfall Sicherung", true),
@@ -38,6 +40,8 @@ public static class ElectricalFeatures
     ];
 
     public static IReadOnlyList<FeatureDefinition> Registry { get; } = [
+        new(ReportProcessing, "Arbeitsberichte bearbeiten", "Process work reports", true),
+        new(InvoiceProcessing, "Rechnungen bearbeiten", "Process invoices", true),
         new(IntegrationInbox, "Integrationseingang", "Integration inbox", true),
         new(Register, "Kunden- und Anlagenregister", "Customer and asset register", false),
         new(Search, "Arbeitsbereich durchsuchen", "Workspace search", true),

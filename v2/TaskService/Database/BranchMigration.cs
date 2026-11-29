@@ -35,6 +35,21 @@ public sealed class BranchMigration : Migration
         GRANT SELECT, INSERT ON ts.branches, ts.branch_assignments TO taskservice_platform;
         GRANT UPDATE(name,active) ON ts.branches TO taskservice_platform;
         GRANT UPDATE(branch_id) ON ts.branch_assignments TO taskservice_platform;
+        CREATE FUNCTION ts.branch_staff(target uuid, term text)
+        RETURNS TABLE(member_id uuid, display_name text, member_role text, member_active boolean, branch_id uuid)
+        LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+        AS $function$
+        BEGIN
+            PERFORM pg_catalog.set_config('taskservice.tenant',target::text,true);
+            RETURN QUERY SELECT m.id,m.name::text,m.role::text,m.active,a.branch_id FROM ts.members m
+                LEFT JOIN ts.branch_assignments a ON a.tenant_id=m.tenant_id AND a.member_id=m.id
+                WHERE m.tenant_id=target AND (m.active OR a.branch_id IS NOT NULL)
+                  AND (term='' OR strpos(lower(m.name),lower(term))>0 OR strpos(m.id::text,lower(term))>0)
+                ORDER BY m.name,m.id LIMIT 50;
+        END;
+        $function$;
+        REVOKE ALL ON FUNCTION ts.branch_staff(uuid,text) FROM PUBLIC;
+        GRANT EXECUTE ON FUNCTION ts.branch_staff(uuid,text) TO taskservice_platform;
         """);
 
     protected override void Down(MigrationBuilder migration) => migration.Sql("""
@@ -46,6 +61,7 @@ public sealed class BranchMigration : Migration
                 RAISE EXCEPTION 'Archive and clear branch configuration before reverting.';
             END IF;
         END $$;
+        DROP FUNCTION ts.branch_staff(uuid,text);
         DROP TABLE ts.branch_assignments, ts.branches;
         """);
 }

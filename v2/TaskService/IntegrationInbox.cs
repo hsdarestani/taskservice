@@ -70,6 +70,13 @@ public static partial class Endpoints
             return Results.Ok(new { id, state = "duplicate" });
         }
 
+        // Preserve idempotent acknowledgements. Serialize new events with policy and company changes.
+        await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock_shared(hashtextextended('electrical:policy',0))", ct);
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT pg_advisory_xact_lock_shared(hashtextextended({"platform:" + slug}, 0))", ct);
+        if (await FindTenant(db, slug, ct) is not { } current ||
+            !(await ElectricalFeatures.LoadPolicy(db, current, ct)).Available(ElectricalFeatures.IntegrationInbox, true))
+            return ApiProblem.NotFound();
         if (await db.IntegrationInbox.AnyAsync(x => x.TenantId == tenant.Id && x.ConnectionId == connectionId &&
             x.ResourceId == body.ResourceId && x.Revision >= body.Revision, ct))
             return ApiProblem.Error(409, "webhook_revision_old", "Eine gleiche oder neuere Revision wurde bereits erfasst.");
@@ -90,6 +97,8 @@ public static partial class Endpoints
         await using var tx = await db.ForTenant(tenant.Id, ct);
         if ((await Actor.Read(db, tenant, http, ct)).Membership?.Role != "admin")
             return ApiProblem.Denied();
+        if (!(await ElectricalFeatures.LoadPolicy(db, tenant, ct)).Available(ElectricalFeatures.IntegrationInbox, true))
+            return ApiProblem.NotFound();
         var events = await db.IntegrationInbox.AsNoTracking().Where(x => x.TenantId == tenant.Id)
             .OrderByDescending(x => x.ReceivedAt).ThenByDescending(x => x.EventId).Take(50)
             .Select(x => new { x.EventId, x.EventType, x.Revision, x.ReceivedAt }).ToArrayAsync(ct);

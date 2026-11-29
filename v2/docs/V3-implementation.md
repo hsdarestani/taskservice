@@ -1,0 +1,69 @@
+# TaskService V3 implementation tracker
+
+[PR #5](https://github.com/hsdarestani/taskservice/pull/5) targets `codex/taskservice-v2-core`.
+
+## Release candidate
+
+| Capability | Backend and persistence | Frontend | Feature and permission checks | Languages | Verification | Deployment and limits |
+| --- | --- | --- | --- | --- | --- | --- |
+| Platform account MFA | Native platform operators require TOTP even with demo password-only mode enabled. Existing password-only sessions fail the operator check. External identity continues using configured assurance. | Existing workforce login and dedicated platform workspace | Platform owner only, independent of configurable business features | German | Native TOTP, replay, revocation, workforce and tenant denial tests | PR only. Production identity-provider verification pending |
+| Feature registry and shutdown | Registered keys, parent dependency, platform exclusions, company overrides and policy history stored in PostgreSQL | Searchable company controls, platform filter, bulk selection, save and history | Server resolver applies global exclusion, plan exclusion, company override, then default. A disabled parent closes intake for its services. Owner controls require assurance, CSRF, expected revision and idempotency key. | German UI, English labels on registry definitions | Owner, ordinary admin, guest, stale write, replay and hierarchy tests | PR only. Branch, role and user overrides, scheduling, rollout percentages, usage and existing-module integration remain open |
+| Commercial entitlements | Per-company plan and a separate persisted list of exclusions per plan | Essential, Professional, Enterprise and custom plan selection | Platform owner can set limits on feature availability. A commercial grant cannot grant an identity permission. | German | Plan exclusion survives company enable and global changes | PR only. All four plans inherit the same baseline until configured. Metering, billing, seats and per-customer license terms remain open |
+| Electrical catalog | 18 stable service IDs. Four default offerings. Legacy category labels remain readable. | Company-specific catalog, search, request wizard and request detail | Every service depends on intake. New submissions recheck eligibility inside the write transaction. Completed request retries replay the original result. | German UI, English registry labels | Direct API, guest browser submission, historical-category migration and multiple tenants | PR only. Installation, fault diagnosis, inspection and lighting are default-on. Confirm the first customer's actual offerings before release. Emergency and other specialist offerings are opt-in |
+| Per-service forms | Each tenant can configure instructions, zero to three required photos and up to eight text or yes/no fields. Fields can depend on an earlier affirmative answer. The API validates the template version, fields and actual photo count, then records question labels with answers. | Platform company editor, customer wizard and authorized request detail | Scoped by company and registered service. Ineligible catalog entries stay unavailable. Historical answers remain on the original request. | German UI, tenant-authored labels | Server validation, photo threshold, stale template, hidden answer rejection, historical persistence, browser editing and required-field behavior | PR only. Qualification, pricing, duration, material and inspection rules remain open |
+| Dispatch calendar | Paginated interval-overlap query with Europe/Berlin day, week and month boundaries. Uses current assignment and excludes cancelled appointments. | Company dispatch agenda and technician calendar link to the actionable request | Calendar feature enforced in API and workspace navigation. Company and dispatcher see their tenant. Technicians see their assigned work. | German | Tests span midnight, roles, foreign tenant, disabled feature and calendar modes. Browser opens an actual scheduled job. | PR only. Drag-and-drop, staff availability, recurrence, maps and qualification-based assignment remain open |
+| Schema upgrade and downgrade | Migrations 010 and 011 are additive except for widening the allowed category identifiers. Downgrade checks protect configured policy, forms, recorded answers and new categories. | Existing requests retain their labels and details | Dedicated database roles and scoped request reads | Independent of locale | Disposable PostgreSQL upgrade/downgrade and historical category checks | Production backup, restore rehearsal and resource checks required |
+
+## Existing workflows and remaining development
+
+The V2 traceability document records inherited implementations and the checks behind them. Historical deployment statements there describe earlier releases. [V2 evidence](V2-traceability.md)
+
+| Work package | Existing behavior | Remaining acceptance work |
+| --- | --- | --- |
+| Operations and CRM | Requests, ownership claims, assignment, status transitions, appointments, request messages and reports | Customer organization and contact records, inquiry conversion, orders, projects, recurring scheduling, subcontractors, SLAs, task lists, quality, complaints, defects and warranty |
+| Buildings and assets | Requests can carry photographs | Customer locations, floors and rooms, installation register, QR lookup, digital equipment passports, technical documents, warranties, condition history and maintenance contracts |
+| Electrical inspections | Staff can submit and review versioned work reports and generate PDFs. Inspection services can be requested. | Inspection protocol editor, instrument and unit tracking, measurements, defect classification, signatures, corrective action, reinspection and qualified review |
+| Workforce | Tenant-scoped memberships, invitations and technician assignments | Branches, custom roles, skills, certificates, shifts, absence, travel, time, breaks, overtime, training and workload |
+| Inventory and fleet | Work reports can record materials | Inventory ledger, suppliers, purchasing, reservations, transfers, vehicle stores, scanning, reorder thresholds, fleet assignments, service and mileage |
+| Finance | Invoice upload, quarantine, review and release to authorized customers | Quotations and acceptance, prices, taxes, invoices and credit notes, payments, reminders, profitability, exports and structured invoice validation |
+| Customer portal and documents | Request intake, confirmation, messages, versioned reports and invoice downloads | Self-service booking and rescheduling, quotation approval, equipment, contracts, feedback, general document library, metadata, previews and permission-aware document search |
+| Mobile and offline | Technician views, daily calendar, reporting and public offline fallback | Protected offline drafts, retry queues, conflict resolution, QR/barcode capture, voice notes, field signatures and physical-device acceptance |
+| Search, design and localization | Catalog search, request title search, role-specific navigation and shared blue/navy styling | Cross-module authorized search, indexed German matching, keyboard palette, saved queries, whole-product English localization, dark theme and full accessibility review |
+| Workflow, AI and analytics | Explicit lifecycle transitions, mail/report/scan queues, signed integration inbox, selected operational counts | Workflow authoring, triggers, approvals, retry governance, provider configuration, AI quotas/costs, financial and workforce analytics and drill-down |
+| Platform, privacy and operations | Dedicated operator interface, company lifecycle, branding, audit, tenant isolation, readiness, backup and recovery utilities | Time-limited audited support, branch lifecycle, custom domains, storage quotas, operational dashboards, privacy requests, retention enforcement, external services and verified production recovery |
+
+Unimplemented work packages have no V3 backend, UI, feature registration, locale acceptance, automated acceptance or production release recorded. Inherited components require integration and verification under V3 before the corresponding work package can be closed.
+
+## German inspection and invoicing boundaries
+
+For the work-equipment inspections within §14 BetrSichV, the record must capture the inspection type, scope, outcome and qualified signatory. The retention requirement extends at least to the next inspection. Qualifying electronic transmission requires an electronic signature. Map the applicable inspection regime and qualified person's review before releasing a protocol. [BetrSichV §14(7)](https://www.gesetze-im-internet.de/betrsichv_2015/__14.html) · [DGUV guidance on recurring inspections](https://publikationen.dguv.de/widgets/pdf/download/article/2879)
+
+The German Finance Ministry identifies XRechnung and eligible ZUGFeRD profiles as structured invoice formats. A PDF or XML upload passing the scanner establishes file handling only. Financial release work still needs format/profile validation, retention of the structured original, auditable review and professional verification of scope and transition dates for each company. [BMF e-invoicing FAQ](https://www.bundesfinanzministerium.de/Content/DE/FAQ/e-rechnung.html)
+
+### Workforce search and dispatch
+
+Workforce search adds a tenant-scoped search endpoint, a platform/plan/company feature switch and a keyboard-accessible search dialog. Administrators and dispatchers can find requests and active technicians. Technicians can find their assigned requests. The endpoint limits each result group to 12 and supports German transliteration. Document, asset, and platform-wide search remain open.
+
+The integration inbox now respects global, plan and company settings at the webhook, admin API and navigation. Pausing intake preserves stored events and idempotent acknowledgements for previously accepted deliveries. New deliveries resume after re-enablement.
+
+The dispatch week view now accepts drag-and-drop between dates and provides a keyboard/touch rescheduling form. Both routes use the existing revision, role, conflict and notification rules. A move preserves the technician, elapsed duration and customer note. Dispatchers review the Berlin start time before saving, including ambiguous clock changes. Staff availability and qualification matching remain open.
+
+Staff assignment uses a searchable, keyboard-operable combobox. The submitted value is the selected technician ID. Typing a different name clears the previous ID. Free text cannot be submitted as a selection. Other entity pickers still require rollout.
+
+Local verification of search, integration control, technician selection and calendar moves passed 29 PostgreSQL/backend/integration tests and four frontend access tests. Playwright dragged a scheduled job to a different day and verified the submitted move, selected a technician by keyboard, searched at 390 and 1366 px, and followed the result into the directory.
+
+### Customer, building and electrical asset register
+
+Migration 012 adds a tenant-isolated hierarchy of customer records, buildings and assets. The opt-in register has create, edit, navigation, paginated lists, search and German/English record forms. A stable equipment-passport URL and locally generated downloadable QR code open the same access-controlled record. Administrators can maintain records and dispatchers can read them. Changing a label preserves the asset URL. Concurrent edits use record revisions and creation retries use idempotency keys. No destructive record operation is exposed. Platform, plan and tenant settings control both the register and its entries in workforce search. Inspections, CRM contact roles, document histories and customer-facing equipment access remain open.
+
+Local acceptance passed 30 backend/integration tests and four frontend access tests. Browser coverage includes creating a customer, building and asset, opening the QR passport at 390 px, revisiting its protected URL, and navigating back to the building. The register remains opt-in.
+
+The workforce and platform navigation, workforce search, asset register and dispatch calendar share a persistent German/English language preference. The calendar keeps Berlin wall-time semantics in both languages. Browser coverage includes switching the mobile register and calendar to English. Other workspaces, forms and API validation messages still require translation.
+
+Dispatchers can now check which active technicians have a conflicting booking in a proposed Berlin time window. The query handles adjacent bookings, overnight appointments and repeated hours. It is tenant-scoped, paginated and subject to the calendar feature switch. The result describes bookings. Working shifts, leave and qualification records are still separate requirements.
+
+Availability and shared locale verification passed 30 PostgreSQL/backend/integration tests and four frontend access tests. The Chromium workflow verified an occupied technician after a drag-and-drop reschedule, checked the mobile English calendar and followed a protected passport link.
+
+## Release status · 2026-11-29
+
+Application revision `20e2ce696ae1be7c6ddb7987604514c1883ed7a4` passed [CI](https://github.com/hsdarestani/taskservice/actions/runs/46191887698). PR #5 remains open. Production deployment, migrations 010–012, API and Worker revision verification, demo activation and live role acceptance are pending. A recovery rehearsal passed. The next action is to verify the remaining readiness and demo eligibility requirements before release. Additional product work remains deferred.

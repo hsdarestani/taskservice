@@ -27,7 +27,7 @@ export function ServiceFormEditor({ service, label, initial, companyPath, revisi
     updateFields(form.fields.map(f => f.key === key ? { ...f, ...values } : f));
   }
   async function save(e: FormEvent) {
-    e.preventDefault(); setError(''); setBusy(true);
+    e.preventDefault(); if (busy) return; setError(''); setBusy(true);
     try {
       await send(companyPath + '/commands', { action: 'form', form: {service, form} }, csrfToken, crypto.randomUUID(), revision);
       refresh();
@@ -38,11 +38,11 @@ export function ServiceFormEditor({ service, label, initial, companyPath, revisi
   }
   return <form className="service-form-editor" onSubmit={save}>
     <h4>{t('Anfrageformular')} · {label}</h4>
-    <label>{t("Hinweis für Kunden")}<textarea value={form.instructions} maxLength={500} rows={2}
+    <label>{t("Hinweis für Kunden")}<textarea disabled={busy} value={form.instructions} maxLength={500} rows={2}
       onChange={e => setForm({...form, instructions: e.target.value})}/></label>
-    <label>{t("Mindestanzahl Fotos")}<select value={form.minimumPhotos} onChange={e => setForm({...form, minimumPhotos: Number(e.target.value)})}>
+    <label>{t("Mindestanzahl Fotos")}<select disabled={busy} value={form.minimumPhotos} onChange={e => setForm({...form, minimumPhotos: Number(e.target.value)})}>
       {[0,1,2,3].map(n => <option key={n} value={n}>{n}</option>)}</select></label>
-    {form.fields.map((f, i) => <fieldset key={f.key}>
+    {form.fields.map((f, i) => <fieldset key={f.key} disabled={busy}>
       <legend>{t('Feld {count}',{count:i+1})}</legend>
       <label>{t("Frage")}<input value={f.label} required maxLength={100} onChange={e => patch(f.key, {label: e.target.value})}/></label>
       <label>{t("Antwortformat")}<select value={f.kind} onChange={e => patch(f.key, {kind: e.target.value as IntakeField['kind']})}>
@@ -58,6 +58,6 @@ export function ServiceFormEditor({ service, label, initial, companyPath, revisi
         {key: crypto.randomUUID(), label: '', kind: 'text', required: false, whenYes: null}])}>{t("Feld hinzufügen")}</button>
       <button className="primary" disabled={busy}>{busy ? t("Wird gespeichert …") : t("Formular speichern")}</button>
     </div>
-    {error && <p role="alert">{error}</p>}
+    {error && <p className="notice" role="alert">{error}</p>}
   </form>;
 }

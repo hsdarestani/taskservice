@@ -22,7 +22,7 @@ public static partial class Endpoints
         var history = await db.Set<FeaturePolicyHistory>().Where(h => h.Scope == scope)
             .OrderByDescending(h => h.Revision).Take(20).ToArrayAsync(ct);
         return Results.Ok(new { plan.Revision, plan.Withheld, History = history,
-            Features = ElectricalFeatures.Registry.Select(s => new { s.Key, s.Label }) });
+            Features = ElectricalFeatures.Registry.Select(s => new { s.Key, s.Label, s.English }) });
     }
 
     private static async Task<IResult> SavePolicy(string scope, PolicyUpdate body, HttpContext http, IConfiguration config, CancellationToken ct)

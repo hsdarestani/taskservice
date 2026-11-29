@@ -34,7 +34,7 @@ public static partial class Endpoints
         if (await FindRequest(db, tenant, id, ct) is not { } request || !actor.CanRead(request))
             return ApiProblem.NotFound();
         var permissions = await InvoiceAccess(db, tenant, actor, request, ct);
-        var processing = (await ElectricalFeatures.LoadPolicy(db, tenant, ct)).Available(ElectricalFeatures.InvoiceProcessing, true);
+        var processing = (await ElectricalFeatures.LoadPolicy(db, tenant, ct)).AvailableFor(actor, ElectricalFeatures.InvoiceProcessing, true);
         var internalView = permissions.Count > 0;
         var canRead = permissions.Contains("invoice.read") || permissions.Contains("invoice.approve");
         var query = db.Invoices.AsNoTracking().Where(x => x.TenantId == tenant.Id && x.RequestId == id);
@@ -129,7 +129,7 @@ public static partial class Endpoints
         var fingerprint = SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { id, tag, name, contentType, checksum }, Json));
         if (await db.Commands.FindAsync([tenant.Id, actor.Key, operation, key], ct) is { } previous)
             return Replay(http, previous, fingerprint);
-        if (!(await ElectricalFeatures.LoadPolicy(db, tenant, ct)).Available(ElectricalFeatures.InvoiceProcessing, true))
+        if (!(await ElectricalFeatures.LoadPolicy(db, tenant, ct)).AvailableFor(actor, ElectricalFeatures.InvoiceProcessing, true))
             return ApiProblem.NotFound();
 
         var invoice = invoiceId is Guid existing ? await FindInvoice(db, tenant, id, existing, ct) : null;
@@ -201,7 +201,7 @@ public static partial class Endpoints
         var fingerprint = SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { body, tag }, Json));
         if (await db.Commands.FindAsync([tenant.Id, actor.Key, operation, key], ct) is { } previous)
             return Replay(http, previous, fingerprint);
-        if (body.Action != "revoke" && !(await ElectricalFeatures.LoadPolicy(db, tenant, ct)).Available(ElectricalFeatures.InvoiceProcessing, true))
+        if (body.Action != "revoke" && !(await ElectricalFeatures.LoadPolicy(db, tenant, ct)).AvailableFor(actor, ElectricalFeatures.InvoiceProcessing, true))
             return ApiProblem.NotFound();
         if (tag != Tag(invoice.Revision))
             return ApiProblem.Error(412, "stale_revision", "Die Rechnung wurde inzwischen geändert.");

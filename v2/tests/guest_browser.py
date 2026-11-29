@@ -19,6 +19,30 @@ with sync_playwright() as playwright:
         executable_path=os.environ.get("TASKSERVICE_CHROMIUM"),
         args=["--no-sandbox", "--ignore-certificate-errors"],
     )
+    # Simulate demo metadata only; real session, API and authentication checks remain intact.
+    for width in (390, 1440):
+        nav_page = browser.new_page(viewport={"width": width, "height": 900}, ignore_https_errors=True)
+        def demo_metadata(route):
+            response = route.fetch()
+            body = response.json()
+            body.update({"demo": True, "demoTenant": tenant})
+            route.fulfill(response=response, json=body)
+        nav_page.route("**/api/v1/session", demo_metadata)
+        nav_page.goto(f"{base}/unternehmen/{tenant}", wait_until="domcontentloaded")
+        nav = nav_page.get_by_role("navigation", name="Demo · Arbeitsbereich wählen")
+        expect(nav).to_be_visible()
+        expect(nav.get_by_role("link")).to_have_count(4)
+        expect(nav.get_by_role("link", name="Kundenportal", exact=False)).to_have_attribute("aria-current", "page")
+        assert nav_page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        nav.get_by_role("link", name="Super-Admin", exact=False).click()
+        expect(nav_page.get_by_role("heading", name="Im Arbeitsbereich anmelden")).to_be_visible()
+        expect(nav_page.locator(".workspace-sidebar")).to_have_count(0)
+        expect(nav.get_by_role("link", name="Unternehmenspanel", exact=False)).to_have_attribute("href", f"/unternehmen/{tenant}/betrieb")
+        nav.get_by_role("link", name="Unternehmenspanel", exact=False).click()
+        expect(nav_page.get_by_role("heading", name="Im Arbeitsbereich anmelden")).to_be_visible()
+        expect(nav_page.locator(".workspace-sidebar")).to_have_count(0)
+        assert nav_page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        nav_page.close()
     for width, height in ((360, 780), (390, 844), (430, 932), (768, 1024), (1024, 768), (1440, 900), (1920, 1080)):
         page = browser.new_page(viewport={"width": width, "height": height}, ignore_https_errors=True)
         page.goto(f"{base}/unternehmen/{tenant}", wait_until="domcontentloaded")

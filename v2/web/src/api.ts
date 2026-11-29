@@ -26,6 +26,7 @@ export type Detail = RequestRow & {
   intakeAnswers?: {label: string; value: string}[];
   description: string;
   canReadInternal: boolean;
+  inspectionAvailable?: boolean;
   contactName?: string;
   contactPhone?: string;
   photos: { id: string; ordinal: number; scanStatus: 'pending' | 'clean' | 'quarantined' | 'failed' }[];

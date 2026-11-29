@@ -1087,6 +1087,8 @@ public sealed class PlatformTests(Lab lab) : IClassFixture<Lab>
         using var tech = lab.Client("tech-a");
         using var otherTech = lab.Client("tech-chat");
         using var reviewer = lab.Client("report-reviewer", mfa: true);
+        using var publisher = lab.Client("report-publisher", mfa: true);
+        using var unrelatedCustomer = lab.Client("customer-b");
         using var customer = lab.Client("customer-a");
         const string company = "/api/v1/platform/companies/lab";
         var featureRevision = (await owner.GetFromJsonAsync<JsonElement>(company + "/features")).GetProperty("revision").GetInt32();
@@ -1202,6 +1204,22 @@ public sealed class PlatformTests(Lab lab) : IClassFixture<Lab>
             var originalPdf = await tech.GetByteArrayAsync(originalPdfPath);
             Assert.StartsWith("%PDF-", System.Text.Encoding.ASCII.GetString(originalPdf[..5]));
             Assert.Equal(Convert.ToHexString(SHA256.HashData(originalPdf)).ToLowerInvariant(), result.GetProperty("protocols")[0].GetProperty("sha256").GetString());
+            var publication = lab.Base() + "/requests/" + request + "/inspection-publication";
+            string CustomerPdf(int revision) => publication + "/versions/" + revision + "/pdf";
+            object Publish(string action, int revision, bool attested = true) => new { action, revision, reason = "Synthetic publication", attested };
+            Assert.Equal(HttpStatusCode.NotFound, (await customer.GetAsync(CustomerPdf(6))).StatusCode);
+            var customerView = await customer.GetFromJsonAsync<JsonElement>(publication);
+            Assert.Equal(JsonValueKind.Null, customerView.GetProperty("published").ValueKind);
+            Assert.False(customerView.TryGetProperty("versions", out _));
+            Assert.Equal(HttpStatusCode.Forbidden, (await lab.Post(reviewer, publication + "/commands", Publish("publish", 6), revision: 0)).StatusCode);
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, (await lab.Post(publisher, publication + "/commands", Publish("publish", 6, false), revision: 0)).StatusCode);
+            var preview = await publisher.GetByteArrayAsync(CustomerPdf(6));
+            Assert.NotEqual(Convert.ToHexString(SHA256.HashData(originalPdf)), Convert.ToHexString(SHA256.HashData(preview)));
+            Assert.Equal(HttpStatusCode.OK, (await lab.Post(publisher, publication + "/commands", Publish("publish", 6), revision: 0)).StatusCode);
+            Assert.Equal(preview, await customer.GetByteArrayAsync(CustomerPdf(6)));
+            Assert.Equal(HttpStatusCode.NotFound, (await unrelatedCustomer.GetAsync(CustomerPdf(6))).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await customer.GetAsync(originalPdfPath)).StatusCode);
+
             Assert.Equal("fail", result.GetProperty("evidence").GetProperty("assessment").GetString());
             Assert.Equal("Registered QA meter", result.GetProperty("instrument").GetProperty("name").GetString());
             Assert.Equal(2, result.GetProperty("instrument").GetProperty("revision").GetInt32());
@@ -1229,6 +1247,16 @@ public sealed class PlatformTests(Lab lab) : IClassFixture<Lab>
             var correctionPdf = await reviewer.GetByteArrayAsync(path + "/protocols/10/pdf");
             Assert.NotEqual(Convert.ToHexString(SHA256.HashData(originalPdf)), Convert.ToHexString(SHA256.HashData(correctionPdf)));
             Assert.Equal(Convert.ToHexString(SHA256.HashData(correctionPdf)).ToLowerInvariant(), corrected.GetProperty("protocols")[0].GetProperty("sha256").GetString());
+            Assert.Equal(HttpStatusCode.NotFound, (await customer.GetAsync(CustomerPdf(10))).StatusCode);
+            Assert.Equal(HttpStatusCode.Conflict, (await lab.Post(publisher, publication + "/commands", Publish("publish", 6), revision: 1)).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await lab.Post(publisher, publication + "/commands", Publish("publish", 10), revision: 1)).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await customer.GetAsync(CustomerPdf(6))).StatusCode);
+            Assert.Equal(await publisher.GetByteArrayAsync(CustomerPdf(10)), await customer.GetByteArrayAsync(CustomerPdf(10)));
+            Assert.Equal(HttpStatusCode.PreconditionFailed, (await lab.Post(publisher, publication + "/commands", Publish("revoke", 10), revision: 1)).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await lab.Post(publisher, publication + "/commands", Publish("revoke", 10), revision: 2)).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await customer.GetAsync(CustomerPdf(10))).StatusCode);
+            Assert.Equal(JsonValueKind.Null, (await customer.GetFromJsonAsync<JsonElement>(publication)).GetProperty("published").ValueKind);
+
             Assert.Equal("approved", corrected.GetProperty("status").GetString());
             Assert.Equal("fail", corrected.GetProperty("evidence").GetProperty("assessment").GetString());
             Assert.Equal(10, corrected.GetProperty("history").GetArrayLength());

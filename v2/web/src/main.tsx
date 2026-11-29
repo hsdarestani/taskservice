@@ -10,8 +10,9 @@ import type { ServiceCategory } from './CustomerPortal';
 import { useLoad } from './useLoad';
 import { navigationForRole, resolveWorkspaceAccess } from './workspaceAccess';
 import { SearchableSelect } from './SearchableSelect';
-import { chooseLocale, useLocale, textFor, initializeLocale } from './locale';
+import { useLocale, textFor, initializeLocale, currentLocale } from './locale';
 import { ThemeControl } from './ThemeControl';
+import { LanguageControl } from './LanguageControl';
 import { useOwnerLocale } from './ownerLocale';
 import { initializeTheme } from './theme';
 import { AssetRegister } from './AssetRegister';
@@ -42,7 +43,7 @@ const actions: Record<string, string> = {
   cancel: 'Stornieren', reopen: 'Wieder öffnen', resume: 'Vorgang fortsetzen', arrival: 'Anfahrt melden',
   confirm_appointment: 'Termin bestätigen', appointment_note: 'Terminhinweis ändern',
 };
-const date = (value: string) => new Intl.DateTimeFormat('de-DE', {
+const date = (value: string) => new Intl.DateTimeFormat(currentLocale() === 'en' ? 'en-GB' : 'de-DE', {
   dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/Berlin',
 }).format(new Date(value));
 const path = location.pathname.split('/').filter(Boolean);
@@ -68,6 +69,7 @@ function Badge({ state }: { state: string }) {
 type Portal = 'customer' | 'company' | 'technician' | 'platform';
 
 function App() {
+  const {t} = useOwnerLocale();
   const session = useLoad<Session>('/api/v1/session');
   const company = useLoad<Company>(slug ? api : undefined, session.data?.signedIn ? 1 : 0);
   // Authorization is checked with the real platform API before any platform UI is mounted.
@@ -90,30 +92,30 @@ function App() {
   }, [company.data?.accent]);
 
   if (!session.data || slug && !company.data) return <main id="inhalt"><Notice text={session.error || company.error}/>
-    {!session.error && !company.error && <p role="status">TaskService wird geladen …</p>}</main>;
+    {!session.error && !company.error && <p role="status">{t("TaskService wird geladen …")}</p>}</main>;
   const loginLink = '/api/v1/login?returnTo=' + encodeURIComponent(
     atCustomerHome ? base + '/konto' : location.pathname);
   async function logout() {
     try { await send('/api/v1/logout', {}, session.data!.csrfToken); location.assign(base || '/'); }
     catch { location.reload(); }
   }
-  const demoBanner = session.data.demo && <aside className="demo-bar" aria-label="Demoversion">
-    <strong>DEMO</strong><span>Nur Testdaten verwenden.{session.data.mailEnabled === false && ' E-Mail-Versand ist deaktiviert.'}</span>
+  const demoBanner = session.data.demo && <aside className="demo-bar" aria-label={t("Demoversion")}>
+    <strong>DEMO</strong><span>{t('Nur Testdaten verwenden.')}{session.data.mailEnabled === false && ' '+t('E-Mail-Versand ist deaktiviert.')}</span>
   </aside>;
   if (path[0] === 'anmelden' && session.data.native) return <>{demoBanner}
-    <header className="bar"><Wordmark href="/"/><ThemeControl/></header>
+    <header className="bar"><Wordmark href="/"/><ThemeControl/><LanguageControl/></header>
     <main id="inhalt" className="account-main"><NativeLogin session={session.data}/></main></>;
   if (path[0] === 'demo-datenschutz' && session.data.demo) return <>{demoBanner}
-    <header className="bar"><Wordmark href="/"/><ThemeControl/></header>
-    <main id="inhalt" className="account-main"><Panel><h1>Datenschutzhinweis zur Demo</h1>
-      <p>Verwende ausschließlich Testdaten. Gib keine echten Kundendaten, vertraulichen Informationen oder privaten Dokumente ein.</p>
-      <p>Die Demo speichert die Anmeldedaten deines Testkontos, geschützte Sitzungsschlüssel sowie die von dir erstellten Testanfragen.</p>
+    <header className="bar"><Wordmark href="/"/><ThemeControl/><LanguageControl/></header>
+    <main id="inhalt" className="account-main"><Panel><h1>{t("Datenschutzhinweis zur Demo")}</h1>
+      <p>{t("Verwende ausschließlich Testdaten. Gib keine echten Kundendaten, vertraulichen Informationen oder privaten Dokumente ein.")}</p>
+      <p>{t("Die Demo speichert die Anmeldedaten deines Testkontos, geschützte Sitzungsschlüssel sowie die von dir erstellten Testanfragen.")}</p>
     </Panel></main></>;
   if (portal !== 'customer' && workspaceAccess !== 'allowed') return <>{demoBanner}
     <WorkspaceGate portal={portal} access={workspaceAccess} companyName={company.data?.name} accountEmail={session.data.email}/>
   </>;
   if (atCustomerHome && company.data) return <>{demoBanner}
-    <a className="skip" href="#inhalt">Zum Inhalt</a>
+    <a className="skip" href="#inhalt">{t("Zum Inhalt")}</a>
     <CustomerHome base={base} api={api} company={company.data} session={session.data}
       categories={catalog.data} catalogError={catalog.error}/>
   </>;
@@ -126,12 +128,12 @@ function App() {
     : company.data && portal !== 'customer'
       ? <Dashboard company={company.data} session={session.data} portal={portal}/>
       : company.data ? <Account intakeAvailable={company.data.intakeAvailable} session={session.data} loginLink={loginLink} logout={logout}/>
-      : <Panel><h1>Ihr Kontakt zum Servicebetrieb</h1><p>Öffnen Sie das Portal Ihres Servicebetriebs über dessen persönlichen Link.</p></Panel>;
+      : <Panel><h1>{t("Ihr Kontakt zum Servicebetrieb")}</h1><p>{t("Öffnen Sie das Portal Ihres Servicebetriebs über dessen persönlichen Link.")}</p></Panel>;
 
   return <>{demoBanner}
-    <a className="skip" href="#inhalt">Zum Inhalt</a>
+    <a className="skip" href="#inhalt">{t("Zum Inhalt")}</a>
     {portal === 'customer' ? <div className="consumer-account">
-      {company.data ? <CustomerHeader base={base} company={company.data}/> : <header className="bar"><Wordmark href="/"/><ThemeControl/></header>}
+      {company.data ? <CustomerHeader base={base} company={company.data}/> : <header className="bar"><Wordmark href="/"/><ThemeControl/><LanguageControl/></header>}
       <main id="inhalt" className="account-main">{body}</main>
       {company.data && <CustomerNav base={base} allowRequest={company.data.intakeAvailable} account/>}
     </div> : <Workspace portal={portal} company={company.data} signedIn={session.data.signedIn} logout={logout}>{body}</Workspace>}
@@ -140,7 +142,7 @@ function App() {
 
 // The active workspace section is a real view, not a scroll target in an endless page.
 const WorkspaceSectionContext = createContext('overview');
-const workspaceLabels = { platform: 'Plattformverwaltung', company: 'Servicebetrieb', technician: 'Technik' };
+const workspaceLabels = { platform: 'Plattformverwaltung', company: 'Servicebetrieb', technician: t("Technik") };
 const workspaceMenus = {
   platform: [{ name: 'Übersicht', id: 'overview', icon: LayoutDashboard },
     { name: 'Unternehmen', id: 'companies', icon: Building2 }, { name: 'Funktionsverwaltung', id: 'features', icon: Plug }, { name: 'Änderungsprotokoll', id: 'audit', icon: ShieldCheck }],
@@ -155,23 +157,24 @@ const workspaceMenus = {
 function WorkspaceGate({ portal, access, companyName, accountEmail }: {
   portal: Exclude<Portal, 'customer'>; access: 'sign-in' | 'checking' | 'denied' | 'unavailable'; companyName?: string; accountEmail?: string;
 }) {
-  const heading = access === 'sign-in' ? 'Im Arbeitsbereich anmelden'
-    : access === 'checking' ? 'Zugriff wird geprüft'
-    : access === 'unavailable' ? 'Zugriff konnte nicht geprüft werden'
-    : 'Kein Zugriff auf diesen Bereich';
+  const {t} = useOwnerLocale();
+  const heading = access === 'sign-in' ? t("Im Arbeitsbereich anmelden")
+    : access === 'checking' ? t("Zugriff wird geprüft")
+    : access === 'unavailable' ? t("Zugriff konnte nicht geprüft werden")
+    : t("Kein Zugriff auf diesen Bereich");
   const destination = '/anmelden?mode=workforce&returnTo=' + encodeURIComponent(location.pathname);
-  const message = access === 'sign-in' ? 'Melde dich mit deinem Arbeitskonto an, um den Bereich zu öffnen.'
-    : access === 'checking' ? 'Deine Berechtigungen werden sicher überprüft.'
-    : access === 'unavailable' ? 'Die Berechtigungsprüfung ist derzeit nicht erreichbar. Dies bedeutet nicht, dass dein Konto gesperrt ist.'
-    : 'Die aktuelle Anmeldung hat keine Berechtigung für diesen Arbeitsbereich. Melde dich bei Bedarf mit dem richtigen Arbeitskonto an.';
+  const message = access === 'sign-in' ? t("Melde dich mit deinem Arbeitskonto an, um den Bereich zu öffnen.")
+    : access === 'checking' ? t("Deine Berechtigungen werden sicher überprüft.")
+    : access === 'unavailable' ? t("Die Berechtigungsprüfung ist derzeit nicht erreichbar. Dies bedeutet nicht, dass dein Konto gesperrt ist.")
+    : t("Die aktuelle Anmeldung hat keine Berechtigung für diesen Arbeitsbereich. Melde dich bei Bedarf mit dem richtigen Arbeitskonto an.");
   return <div className="workspace-gate">
-    <header className="workspace-gate-top"><Wordmark href={base || '/'}/><span>{companyName || workspaceLabels[portal]}</span><ThemeControl/></header>
+    <header className="workspace-gate-top"><Wordmark href={base || '/'}/><span>{companyName || t(workspaceLabels[portal])}</span><ThemeControl/><LanguageControl/></header>
     <main id="inhalt" className="workspace-gate-main"><div className="workspace-gate-card">
       <div className="workspace-gate-icon"><LockKeyhole size={25} aria-hidden/></div>
-      <p className="eyebrow">Sicherer Arbeitsbereich</p><h1>{heading}</h1><p>{message}</p>
-      {access === 'denied' && accountEmail && <p className="muted">Aktuelles Arbeitskonto: <strong>{accountEmail}</strong></p>}
+      <p className="eyebrow">{t("Sicherer Arbeitsbereich")}</p><h1>{heading}</h1><p>{message}</p>
+      {access === 'denied' && accountEmail && <p className="muted">{t('Aktuelles Arbeitskonto:')} <strong>{accountEmail}</strong></p>}
       {(access === 'sign-in' || access === 'denied') && <a className="primary" href={destination}>
-        {access === 'sign-in' ? 'Zur Anmeldung' : 'Anderes Arbeitskonto verwenden'}</a>}
+        {access === 'sign-in' ? t("Zur Anmeldung") : t("Anderes Arbeitskonto verwenden")}</a>}
       {access === 'unavailable' && <button className="primary" type="button" onClick={() => location.reload()}>
         Erneut versuchen</button>}
     </div></main>
@@ -217,8 +220,7 @@ function Workspace({ portal, company, signedIn, logout, children }: {
       <header className="workspace-top">
         <div className="workspace-breadcrumb"><span>TaskService</span><ChevronRight size={14} aria-hidden/>
           <strong>{company?.name || t(workspaceLabels[portal])}</strong></div>
-        <div className="workspace-top-actions"><ThemeControl/>{portal !== 'platform' && company?.searchAvailable && <WorkspaceSearch api={api} root={root}/>}<label className="workspace-language"><select aria-label={lang === 'de' ? 'Sprache' : 'Language'} value={lang} onChange={e => chooseLocale(e.target.value)}>
-            <option value="de" lang="de">DE</option><option value="en" lang="en">EN</option></select></label><span className="workspace-role-tag">{t(portal === 'platform' ? 'Plattformadmin' : company?.role === 'dispatcher' ? 'Prüfung' : portal === 'technician' ? 'Technik' : 'Administration')}</span>
+        <div className="workspace-top-actions"><ThemeControl/>{portal !== 'platform' && company?.searchAvailable && <WorkspaceSearch api={api} root={root}/>}<LanguageControl/><span className="workspace-role-tag">{t(portal === 'platform' ? 'Plattformadmin' : company?.role === 'dispatcher' ? 'Prüfung' : portal === 'technician' ? 'Technik' : 'Administration')}</span>
           {signedIn && <button className="workspace-signout" onClick={logout}><LogOut size={16} aria-hidden/><span>{t('Abmelden')}</span></button>}
         </div>
       </header>
@@ -411,7 +413,7 @@ function Account({ session, loginLink, logout, intakeAvailable }: { intakeAvaila
           <a href={base + '#services'} className="primary">{t("Services entdecken")}</a></div>}
         {requests.data && <ul className="request-cards">{requests.data.items.map(row =>
           <li key={row.id}><a className="request-card" href={base + '/anfragen/' + row.id + '?ansicht=konto'}>
-            <div><small>{row.serviceCategory && row.serviceLabel}</small><strong>{row.title}</strong>
+            <div><small>{row.serviceCategory && t(row.serviceLabel ?? row.serviceCategory)}</small><strong>{row.title}</strong>
               <small>{row.appointment ? t('Termin:') + ' ' + date(row.appointment.startsAt) : date(row.createdAt)}</small></div>
             <Badge state={row.state}/>
           </a></li>)}</ul>}
@@ -489,7 +491,7 @@ function Dashboard({ company, session, portal }: { company: Company; session: Se
       {isCompany ? visible.length > 0 && <div className="request-table-wrap"><table className="request-table">
         <thead><tr><th scope="col">{t("Anfrage")}</th><th scope="col">{t("Status")}</th><th scope="col">{t("Termin")}</th></tr></thead>
         <tbody>{visible.map(row => <tr key={row.id}><th scope="row"><a href={detailPath(row)}>{row.title}</a>
-          <small>{row.serviceCategory ? row.serviceLabel : date(row.createdAt)}</small></th>
+          <small>{row.serviceCategory ? t(row.serviceLabel ?? row.serviceCategory) : date(row.createdAt)}</small></th>
           <td><Badge state={row.state}/></td><td>{row.appointment ? date(row.appointment.startsAt) : t("Offen")}</td></tr>)}</tbody>
       </table></div> : <ul className="request-cards technician-cards">{visible.map(row => <li key={row.id}>
         <a className="request-card" href={detailPath(row)}><div><strong>{row.title}</strong>
@@ -588,7 +590,7 @@ function RequestDetail({ session, id, portal }: { session: Session; id: string; 
         <div className="request-workspace-title">
           <p className="request-workspace-kicker">{t("Servicevorgang")} <span aria-hidden>·</span> {id.slice(0, 8)}</p>
           <h1>{row.title}</h1>
-          <p>{t('Erstellt am')} {date(row.createdAt)} <span aria-hidden>·</span> {row.serviceCategory ? row.serviceLabel || row.serviceCategory : t("Serviceanfrage")}</p>
+          <p>{t('Erstellt am')} {date(row.createdAt)} <span aria-hidden>·</span> {row.serviceCategory ? t(row.serviceLabel || row.serviceCategory) : t("Serviceanfrage")}</p>
         </div>
         <Badge state={row.state}/>
       </div>

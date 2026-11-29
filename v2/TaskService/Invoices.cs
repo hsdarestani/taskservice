@@ -34,6 +34,7 @@ public static partial class Endpoints
         if (await FindRequest(db, tenant, id, ct) is not { } request || !actor.CanRead(request))
             return ApiProblem.NotFound();
         var permissions = await InvoiceAccess(db, tenant, actor, request, ct);
+        var processing = (await ElectricalFeatures.LoadPolicy(db, tenant, ct)).Available(ElectricalFeatures.InvoiceProcessing, true);
         var internalView = permissions.Count > 0;
         var canRead = permissions.Contains("invoice.read") || permissions.Contains("invoice.approve");
         var query = db.Invoices.AsNoTracking().Where(x => x.TenantId == tenant.Id && x.RequestId == id);
@@ -53,13 +54,14 @@ public static partial class Endpoints
             }).Take(41).ToArrayAsync(ct);
         return Results.Ok(new
         {
-            canUpload = permissions.Contains("invoice.upload"),
+            processingAvailable = processing,
+            canUpload = processing && permissions.Contains("invoice.upload"),
             items = rows.Take(40).Select(x => new
             {
                 x.Id, revision = internalView ? (int?)x.Revision : null, x.PublishedVersion, x.Version,
                 x.OriginalName, x.PublishedAt, x.UploadedAt, x.Status, x.ScanStatus, x.Size,
                 canDownload = x.ScanStatus == "clean" && (!internalView || canRead),
-                actions = InvoiceActions(permissions, actor, request, x.Status, x.ScanStatus, x.UploaderId, x.PublishedVersion)
+                actions = InvoiceActions(permissions, actor, request, x.Status, x.ScanStatus, x.UploaderId, x.PublishedVersion).Where(action => processing || action == "revoke")
             }),
             nextCursor = rows.Length == 41 ? rows[39].Id : (Guid?)null
         });
@@ -104,6 +106,8 @@ public static partial class Endpoints
         var key = http.Request.Headers["Idempotency-Key"].ToString();
         if (InvoicePreconditions(tag, key) is { } error)
             return error;
+        if (!(await ElectricalFeatures.LoadPolicy(db, tenant, ct)).Available(ElectricalFeatures.InvoiceProcessing, true))
+            return ApiProblem.NotFound();
 
         if (!MediaTypeHeaderValue.TryParse(http.Request.ContentType, out var mediaType))
             return ApiProblem.Error(415, "unsupported_invoice", "Bitte laden Sie eine PDF- oder XML-Rechnung hoch.");
@@ -188,6 +192,8 @@ public static partial class Endpoints
         };
         if (!permissions.Contains(required))
             return ApiProblem.Denied();
+        if (body.Action != "revoke" && !(await ElectricalFeatures.LoadPolicy(db, tenant, ct)).Available(ElectricalFeatures.InvoiceProcessing, true))
+            return ApiProblem.NotFound();
 
         var tag = http.Request.Headers.IfMatch.ToString();
         var key = http.Request.Headers["Idempotency-Key"].ToString();

@@ -1124,6 +1124,60 @@ public sealed class PlatformTests(Lab lab) : IClassFixture<Lab>
     }
 
     [Fact]
+    public async Task ScopedFeaturesRestrictRolesAndMembersWithoutGrantingAccess()
+    {
+        using var owner = lab.Client("platform-admin", mfa: true);
+        using var weak = lab.Client("platform-admin");
+        using var admin = lab.Client("admin-a", mfa: true);
+        using var tech = lab.Client("tech-a");
+        using var customer = lab.Client("customer-a");
+        const string company = "/api/v1/platform/companies/lab";
+        var path = lab.Base() + "/search?q=qa";
+        var endpoint = company + "/scoped-features";
+        Assert.Equal(HttpStatusCode.Forbidden, (await admin.GetAsync(endpoint)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await weak.GetAsync(endpoint)).StatusCode);
+        var snapshot = await owner.GetFromJsonAsync<JsonElement>(endpoint + "?member=" + lab.TechA);
+        Assert.Single(snapshot.GetProperty("staff").EnumerateArray());
+        Assert.Equal(lab.TechA, snapshot.GetProperty("staff")[0].GetProperty("id").GetGuid());
+        var rev = snapshot.GetProperty("revision").GetInt32();
+        object Role(string state) => new { action = "scoped_feature",
+            scopedFeature = new { scope = "role", role = "technician", key = ElectricalFeatures.Search, state } };
+        object Member(Guid id, string state) => new { action = "scoped_feature",
+            scopedFeature = new { scope = "member", member = id, key = ElectricalFeatures.Search, state } };
+        Task<HttpResponseMessage> Set(object body, int revision, string? key = null) =>
+            lab.Post(owner, company + "/commands", body, key, revision);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await Set(Role("enabled"), rev)).StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await Set(Member(Guid.NewGuid(), "disabled"), rev)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await lab.Post(admin, company + "/commands", Role("disabled"), revision: rev)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await tech.GetAsync(path)).StatusCode);
+        try
+        {
+            var key = Guid.NewGuid().ToString();
+            Assert.Equal(HttpStatusCode.OK, (await Set(Member(lab.TechA, "disabled"), rev, key)).StatusCode);
+            rev++;
+            Assert.Equal(HttpStatusCode.OK, (await Set(Member(lab.TechA, "disabled"), rev - 1, key)).StatusCode);
+            Assert.Equal(HttpStatusCode.PreconditionFailed, (await Set(Role("disabled"), rev - 1)).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await tech.GetAsync(path)).StatusCode);
+            Assert.False((await tech.GetFromJsonAsync<JsonElement>(lab.Base())).GetProperty("searchAvailable").GetBoolean());
+            Assert.Equal(HttpStatusCode.OK, (await admin.GetAsync(path)).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await Set(Role("disabled"), rev)).StatusCode);
+            rev++;
+            Assert.Equal(HttpStatusCode.OK, (await Set(Member(lab.TechA, "default"), rev)).StatusCode);
+            rev++;
+            Assert.Equal(HttpStatusCode.NotFound, (await tech.GetAsync(path)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await customer.GetAsync(path)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await tech.GetAsync(Lab.TenantUrl("other") + "/search?q=qa")).StatusCode);
+        }
+        finally
+        {
+            Assert.Equal(HttpStatusCode.OK, (await Set(Member(lab.TechA, "default"), rev)).StatusCode);
+            rev++;
+            Assert.Equal(HttpStatusCode.OK, (await Set(Role("default"), rev)).StatusCode);
+        }
+        Assert.Equal(HttpStatusCode.OK, (await tech.GetAsync(path)).StatusCode);
+    }
+
+    [Fact]
     public async Task DispatchUsesBerlinBoundariesAndOnlyReturnsAuthorizedAssignments()
     {
         using var company = lab.Client("admin-a", mfa: true);

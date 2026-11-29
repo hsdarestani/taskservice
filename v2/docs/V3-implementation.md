@@ -87,3 +87,10 @@ The first increment now also registers default-on report and invoice processing 
 - Record verified releases and operational capacity; do not enable unfinished modules.
 
 V3.2 electrical inspections, measurements, instruments, qualified review, defects, reinspection and validated report generation follow this foundation. Later work packages remain as listed above.
+
+
+### Second increment — role and individual workforce feature restrictions
+
+Migration 013 adds independent company-owned restriction records (a bounded array of stable scope/key identifiers). The owner can restrict six workforce features — dispatch calendar, asset register, workspace search, integration inbox administration, report processing and invoice processing — for an entire staff role or an individual active tenant member. Removing an individual restriction never grants identity permissions or overrides a role, company, plan or global exclusion. Public service catalog and machine webhook policy remain company-level. The owner-only staff lookup exposes only a bounded directory of IDs, names and roles, not login subjects or credentials. Existing revision checks, idempotency, MFA and platform audit apply. UI and server entry points use the scoped resolver; retained documents and authorized revocation stay available. Integration tests for invalid targets, owner access, replay, role precedence and navigation have been added; the latest CI and deployment are pending.
+
+Branch lifecycle and assignment, branch-level feature policy, customer-level policy and wider module coverage are not implemented by this increment. Rollback of migration 013 refuses to erase configured restrictions.

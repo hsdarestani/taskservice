@@ -228,3 +228,11 @@ button.primary:disabled{background:var(--ui-subtle);color:var(--ui-muted)!import
 :root[data-theme=dark] .workspace-sidebar select option{color:#f0f4fa;background:#24374e;}
 @media(max-width:1000px){.consumer .discovery-hero{grid-template-columns:1fr 1fr;}.consumer .service-grid{grid-template-columns:repeat(2,minmax(0,1fr));}}
 @media(max-width:760px){.consumer .discovery-hero{grid-template-columns:1fr;}.discovery-hero-image{height:235px;min-height:0;}.discovery-hero-image>img{min-height:0;}.discovery-hero-copy>p{font-size:14px;}.consumer .service-tile{min-height:76px;padding:10px;grid-template-columns:38px minmax(0,1fr);gap:9px;}.consumer .service-tile .electrical-symbol{width:38px;height:38px;padding:9px;}.consumer .service-tile-arrow{display:none;}.consumer .service-tile span{font-size:13px;}.workspace-technician .workspace-sidebar{background:var(--ui-surface);color:var(--ui-text);border-color:var(--ui-line);}.workspace-technician .workspace-sidebar nav a{color:var(--ui-secondary);}.workspace-technician .workspace-sidebar nav a[aria-current]{background:var(--ui-blue-bg);color:var(--ui-blue-text);}.workspace-technician .workspace-sidebar nav a:hover{background:var(--ui-blue-bg);color:var(--ui-blue-text);}}
+
+/* Theme switches must not animate foreground and surface colors independently. */
+:root[data-theme-switching],:root[data-theme-switching] *,:root[data-theme-switching] *::before,:root[data-theme-switching] *::after{transition:none!important;}
+@media(max-width:760px){
+ .workspace.workspace-technician .workspace-sidebar{background:var(--ui-surface);color:var(--ui-text);}
+ .workspace.workspace-technician .workspace-sidebar nav a{color:var(--ui-secondary);background:transparent;transition-property:box-shadow,transform;}
+ .workspace.workspace-technician .workspace-sidebar nav a[aria-current],.workspace.workspace-technician .workspace-sidebar nav a:hover{color:var(--ui-blue-text);background:var(--ui-blue-bg);}
+}

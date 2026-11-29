@@ -3,7 +3,9 @@ import { useSyncExternalStore } from 'react';
 export type Locale = 'de' | 'en';
 const preference = 'taskservice.language';
 const changed = 'taskservice-language-change';
+let temporary: Locale | undefined;
 function read(): Locale {
+  if (temporary) return temporary;
   try { return localStorage.getItem(preference) === 'en' ? 'en' : 'de'; }
   catch { return 'de'; }
 }
@@ -13,8 +15,20 @@ function subscribe(listener: () => void) {
   return () => { window.removeEventListener('storage', listener); window.removeEventListener(changed, listener); };
 }
 export function useLocale() { return useSyncExternalStore(subscribe, read); }
+export function initializeLocale() {
+  document.documentElement.lang = read();
+  window.addEventListener('storage', event => {
+    if (event.key === preference || event.key === null) {
+      temporary = undefined;
+      document.documentElement.lang = read();
+    }
+  });
+}
 export function chooseLocale(value: string) {
-  localStorage.setItem(preference, value === 'en' ? 'en' : 'de');
+  const next = value === 'en' ? 'en' : 'de';
+  try { localStorage.setItem(preference, next); temporary = undefined; }
+  catch { temporary = next; }
+  document.documentElement.lang = next;
   window.dispatchEvent(new Event(changed));
 }
 

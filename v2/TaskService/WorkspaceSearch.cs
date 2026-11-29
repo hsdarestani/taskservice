@@ -23,7 +23,15 @@ public static partial class Endpoints
         var requests = db.Requests.AsNoTracking().Where(r => r.TenantId == tenant.Id);
         if (!actor.IsCompany)
             requests = requests.Where(r => r.TechnicianId == actor.Membership!.Id);
-        var jobs = await requests.Where(r => r.Title.ToLower().Replace("ä", "ae").Replace("ö", "oe")
+        // Search only fields visible to the current role in the corresponding detail view.
+        // Contact fields are company-only; a technician must not infer them from search hits.
+        var company = actor.IsCompany;
+        var exactId = Guid.TryParse(q.Trim(), out var parsed) ? parsed : (Guid?)null;
+        var jobs = await requests.Where(r =>
+                (exactId != null && r.Id == exactId) ||
+                (r.Title + " " + r.Description + " " + (r.ServiceCategory ?? "") +
+                 (company ? " " + (r.ContactName ?? "") + " " + (r.ContactPhone ?? "") : ""))
+                .ToLower().Replace("ä", "ae").Replace("ö", "oe")
                 .Replace("ü", "ue").Replace("ß", "ss").Contains(term))
             .OrderBy(r => r.Title).ThenBy(r => r.Id).Take(12).Select(r => new { r.Id, r.Title }).ToListAsync(ct);
         var staff = actor.IsCompany ? await db.Members.AsNoTracking()
@@ -31,7 +39,7 @@ public static partial class Endpoints
                 .Replace("ä", "ae").Replace("ö", "oe").Replace("ü", "ue").Replace("ß", "ss").Contains(term))
             .OrderBy(m => m.Name).ThenBy(m => m.Id).Take(12).Select(m => new { m.Id, m.Name }).ToListAsync(ct) : [];
         var records = actor.IsCompany && policy.Available(ElectricalFeatures.Register, false) ? await db.Set<RegisterEntry>().AsNoTracking()
-            .Where(r => r.TenantId == tenant.Id && (r.Label + " " + r.Reference).ToLower().Replace("ä", "ae")
+            .Where(r => r.TenantId == tenant.Id && (r.Label + " " + r.Reference + " " + r.Details).ToLower().Replace("ä", "ae")
                 .Replace("ö", "oe").Replace("ü", "ue").Replace("ß", "ss").Contains(term))
             .OrderBy(r => r.Label).ThenBy(r => r.Id).Take(12).Select(r => new { r.Id, r.Label, r.Kind }).ToListAsync(ct) : [];
         return Results.Ok(new { Requests = jobs, Technicians = staff, Records = records });

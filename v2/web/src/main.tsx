@@ -13,6 +13,11 @@ import { SearchableSelect } from './SearchableSelect';
 import { useLocale, textFor, initializeLocale, currentLocale } from './locale';
 import { ThemeControl } from './ThemeControl';
 import { DemoNavigation } from './DemoNavigation';
+import { InspectionPanel } from './InspectionPanel';
+import { InspectionPublicationPanel } from './InspectionPublicationPanel';
+import { InstrumentRegister } from './InstrumentRegister';
+import { QualificationRegister } from './QualificationRegister';
+import { InspectionSchedules } from './InspectionSchedules';
 import { LanguageControl } from './LanguageControl';
 import { useOwnerLocale } from './ownerLocale';
 import { initializeTheme } from './theme';
@@ -148,7 +153,7 @@ const workspaceMenus = {
   platform: [{ name: 'Übersicht', id: 'overview', icon: LayoutDashboard },
     { name: 'Unternehmen', id: 'companies', icon: Building2 }, { name: 'Funktionsverwaltung', id: 'features', icon: Plug }, { name: 'Änderungsprotokoll', id: 'audit', icon: ShieldCheck }],
   company: [{ name: 'Übersicht', id: 'overview', icon: LayoutDashboard }, { name: 'Disposition', id: 'dispatch', icon: CalendarDays }, { name: 'Servicevorgänge', id: 'requests', icon: ClipboardList },
-    { name: 'Kunden und Anlagen', id: 'register', icon: Building2 }, { name: 'Techniker', id: 'technicians', icon: UsersRound }, { name: 'Team und Rechte', id: 'team', icon: ShieldCheck },
+    { name: 'Kunden und Anlagen', id: 'register', icon: Building2 }, { name: 'Prüfplanung', id: 'inspection-schedules', icon: CalendarDays }, { name: 'Messgeräte', id: 'instruments', icon: Activity }, { name: 'Qualifikationen', id: 'qualifications', icon: ShieldCheck }, { name: 'Techniker', id: 'technicians', icon: UsersRound }, { name: 'Team und Rechte', id: 'team', icon: ShieldCheck },
     { name: 'Integrationen', id: 'integrations', icon: Plug },
     { name: 'Unternehmenschat', id: 'conversations', icon: MessagesSquare }],
   technician: [{ name: 'Einsätze', id: 'requests', icon: ClipboardList }, { name: 'Tagesplan', id: 'schedule', icon: CalendarDays },
@@ -189,7 +194,7 @@ function Workspace({ portal, company, signedIn, logout, children }: {
   const t = (de: string) => textFor(lang,de);
   const root = portal === 'platform' ? '/plattform' : base + (portal === 'technician' ? '/technik' : '/betrieb');
   const permitted = navigationForRole(portal, company?.role);
-  const menu = workspaceMenus[portal].filter(item => permitted.includes(item.id) && (item.id !== 'register' || company?.registerAvailable) && (item.id !== 'integrations' || company?.integrationsAvailable) &&
+  const menu = workspaceMenus[portal].filter(item => permitted.includes(item.id) && (item.id !== 'register' || company?.registerAvailable) && (item.id !== 'inspection-schedules' || company?.inspectionSchedulesAvailable) && (item.id !== 'instruments' || company?.instrumentsAvailable) && (item.id !== 'qualifications' || company?.qualificationsAvailable) && (item.id !== 'integrations' || company?.integrationsAvailable) &&
     (!['dispatch', 'schedule'].includes(item.id) || company?.dispatchAvailable));
   const defaultSection = menu[0].id;
   const [hash, setHash] = useState(location.hash.slice(1) || defaultSection);
@@ -508,6 +513,9 @@ function Dashboard({ company, session, portal }: { company: Company; session: Se
       {directory?.length === 0 && <p className="muted">{t("Aktuell sind keine Techniker zuweisbar.")}</p>}
       {directory && <ul className="staff-directory">{directory.map(tech => <li key={tech.id}><UserRound aria-hidden/>{tech.name}</li>)}</ul>}
     </section>}
+    {isCompany && company.inspectionSchedulesAvailable && section === 'inspection-schedules' && <InspectionSchedules api={api} token={session.csrfToken} base={base}/>}
+    {isCompany && company.qualificationsAvailable && section === 'qualifications' && <QualificationRegister api={api} token={session.csrfToken}/>}
+    {isCompany && company.instrumentsAvailable && section === 'instruments' && <InstrumentRegister api={api} token={session.csrfToken}/>}
     {isCompany && company.registerAvailable && section === 'register' && <AssetRegister api={api} token={session.csrfToken}/>}
     {isCompany && company.role === 'admin' && section === 'team' && <Team api={api} session={session}/>}
     {isCompany && company.integrationsAvailable && section === 'integrations' && <IntegrationInbox/>}
@@ -560,7 +568,7 @@ function ClaimRequest({ session, id }: { session: Session; id: string }) {
   </Panel>;
 }
 
-type RequestDetailTab = 'overview' | 'actions' | 'report' | 'invoices' | 'messages' | 'internal' | 'timeline';
+type RequestDetailTab = 'overview' | 'actions' | 'inspection' | 'inspection-publication' | 'report' | 'invoices' | 'messages' | 'internal' | 'timeline';
 
 function RequestDetail({ session, id, portal }: { session: Session; id: string; portal: Portal }) {
   const {t} = useOwnerLocale();
@@ -576,6 +584,8 @@ function RequestDetail({ session, id, portal }: { session: Session; id: string; 
   const options: { id: RequestDetailTab; label: string; icon: typeof ClipboardList }[] = [
     { id: 'overview', label: 'Überblick', icon: ClipboardList },
     ...(row.actions.length > 0 ? [{ id: 'actions' as const, label: 'Bearbeiten', icon: Activity }] : []),
+    ...(row.inspectionAvailable ? [{ id: 'inspection' as const, label: 'Elektroprüfung', icon: ClipboardList }] : []),
+    ...(row.inspectionPublicationAvailable ? [{ id: 'inspection-publication' as const, label: 'Kundenprotokoll', icon: FileText }] : []),
     { id: 'report', label: 'Arbeitsbericht', icon: FileText },
     ...(portal !== 'technician' ? [{ id: 'invoices' as const, label: 'Rechnungen', icon: Receipt }] : []),
     { id: 'messages', label: 'Nachrichten', icon: MessagesSquare },
@@ -678,6 +688,8 @@ function RequestDetail({ session, id, portal }: { session: Session; id: string; 
       {selected === 'actions' && row.actions.length > 0 && <div className="ticket-focus-view ticket-actions-view">
         <Commands key={row.revision} row={row} session={session} refresh={() => setRevision(value => value + 1)}/>
       </div>}
+      {selected === 'inspection' && row.inspectionAvailable && <div className="ticket-focus-view"><InspectionPanel api={api} id={id} token={session.csrfToken}/></div>}
+      {selected === 'inspection-publication' && row.inspectionPublicationAvailable && <div className="ticket-focus-view"><InspectionPublicationPanel api={api} id={id} token={session.csrfToken}/></div>}
       {selected === 'report' && <div className="ticket-focus-view">
         <ReportPanel id={id} session={session}/></div>}
       {selected === 'invoices' && <div className="ticket-focus-view">

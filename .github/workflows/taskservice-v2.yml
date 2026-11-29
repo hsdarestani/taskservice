@@ -42,12 +42,14 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install 'playwright==1.62.0'
+      - run: sudo apt-get update && sudo apt-get install -y poppler-utils
       - run: python -m playwright install --with-deps chromium
       - run: dotnet test v2/tests/TaskService.Tests.csproj --configuration Release
         env:
           TASKSERVICE_GUEST_BROWSER: ${{ github.workspace }}/v2/tests/guest_browser.py
           TASKSERVICE_REPORT_BROWSER: ${{ github.workspace }}/v2/tests/report_browser.py
           TASKSERVICE_INVOICE_BROWSER: ${{ github.workspace }}/v2/tests/invoice_browser.py
+          TASKSERVICE_INSPECTION_BROWSER: ${{ github.workspace }}/v2/tests/inspection_browser.py
           TASKSERVICE_BROWSER_WEBROOT: ${{ github.workspace }}/v2/web/dist
           TASKSERVICE_BROWSER_OUTPUT: ${{ runner.temp }}/taskservice-browser
       - name: Save browser QA screenshots for visual approval

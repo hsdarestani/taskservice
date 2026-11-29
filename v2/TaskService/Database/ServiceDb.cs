@@ -59,6 +59,18 @@ public sealed partial class ServiceDb(DbContextOptions<ServiceDb> options) : DbC
         ConfigureTeam(model);
         ConfigureIntegration(model);
         model.Entity<RegisterEntry>().ToTable("register_entries").HasKey(x => new { x.TenantId, x.Id });
+        model.Entity<InspectionScheduleVersion>().ToTable("inspection_schedule_versions").HasKey(x => new { x.TenantId, x.Id, x.Revision });
+        model.Entity<QualificationVersion>().ToTable("qualification_versions").HasKey(x => new { x.TenantId, x.MemberId, x.Revision });
+        model.Entity<InstrumentVersion>().ToTable("instrument_versions").HasKey(x => new { x.TenantId, x.Id, x.Revision });
+        model.Entity<Inspection>().ToTable("inspections").HasKey(x => new { x.TenantId, x.RequestId });
+        model.Entity<Inspection>().Property(x => x.Revision).IsConcurrencyToken();
+        model.Entity<InspectionHistory>().ToTable("inspection_history").HasKey(x => new { x.TenantId, x.RequestId, x.Revision });
+        model.Entity<InspectionHistory>().HasOne<Inspection>().WithMany().HasForeignKey(x => new { x.TenantId, x.RequestId });
+        model.Entity<InspectionProtocolFile>().ToTable("inspection_protocol_files").HasKey(x => new { x.TenantId, x.RequestId, x.Revision });
+        model.Entity<InspectionProtocolFile>().HasOne<InspectionHistory>().WithMany().HasForeignKey(x => new { x.TenantId, x.RequestId, x.Revision });
+        model.Entity<InspectionCustomerFile>().ToTable("inspection_customer_files").HasKey(x => new { x.TenantId, x.RequestId, x.Revision });
+        model.Entity<InspectionCustomerFile>().HasOne<InspectionProtocolFile>().WithMany().HasForeignKey(x => new { x.TenantId, x.RequestId, x.Revision });
+        model.Entity<InspectionPublication>().ToTable("inspection_publications").HasKey(x => new { x.TenantId, x.RequestId, x.Sequence });
         ConfigureNativeIdentity(model);
         foreach (var entity in model.Model.GetEntityTypes())
         foreach (var property in entity.GetProperties())

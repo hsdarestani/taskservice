@@ -35,6 +35,7 @@ public static partial class Endpoints
         group.MapGet("/technicians", Technicians);
         group.MapGet("/rooms/{channel}", Messages);
         group.MapPost("/rooms/{channel}", PostMessage);
+        MapInspections(group);
         MapReports(group);
         MapInvoices(group);
         MapPlatform(app);
@@ -79,6 +80,9 @@ public static partial class Endpoints
         var policy = await ElectricalFeatures.LoadPolicy(db, tenant, ct);
         return Results.Ok(new { tenant.Slug, tenant.Name, tenant.Accent, IntakeAvailable = policy.CanSubmit(null),
             IntegrationsAvailable = actor.Membership?.Role == "admin" && policy.AvailableFor(actor, ElectricalFeatures.IntegrationInbox, true),
+            InspectionSchedulesAvailable = actor.IsCompany && policy.AvailableFor(actor, ElectricalFeatures.Inspections, false),
+            QualificationsAvailable = actor.Membership?.Role == "admin" && policy.AvailableFor(actor, ElectricalFeatures.Inspections, false),
+            InstrumentsAvailable = actor.IsCompany && policy.AvailableFor(actor, ElectricalFeatures.Inspections, false),
             RegisterAvailable = actor.IsCompany && policy.AvailableFor(actor, ElectricalFeatures.Register, false),
             SearchAvailable = (actor.IsCompany || actor.IsTechnician) && policy.AvailableFor(actor, ElectricalFeatures.Search, true),
             DispatchAvailable = (actor.IsCompany || actor.IsTechnician) && policy.AvailableFor(actor, ElectricalFeatures.Dispatch, true), Role = actor.Membership?.Role, PrivacyNoticeUrl = ReleaseGate.PrivacyNotice(config) });
@@ -151,6 +155,9 @@ public static partial class Endpoints
             State = staff ? request.State : Workflow.CustomerState(request.State),
             TechnicianId = staff ? request.TechnicianId : null,
             CanReadInternal = staff,
+            InspectionAvailable = staff && (await ElectricalFeatures.LoadPolicy(db, tenant, ct)).AvailableFor(actor, ElectricalFeatures.Inspections, false),
+            InspectionPublicationAvailable = staff ? await CanPublishInspection(db, tenant, actor, ct) :
+                request.CustomerKey == actor.Key && (await ElectricalFeatures.LoadPolicy(db, tenant, ct)).AvailableFor(actor, ElectricalFeatures.Inspections, false),
             request.ServiceCategory, ServiceLabel = ElectricalFeatures.CategoryLabel(request.ServiceCategory),
             IntakeAnswers = JsonSerializer.Deserialize<RecordedAnswer[]>(request.IntakeAnswersJson, Json),
             ContactName = actor.IsCompany ? request.ContactName : null,

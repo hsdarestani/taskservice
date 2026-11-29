@@ -16,6 +16,7 @@ public static class ElectricalFeatures
     public const string Register = "assets.register";
     public const string Search = "workspace.search";
     public const string Intake = "requests.intake";
+    public const string Inspections = "electrical.inspections";
     public const string ReportProcessing = "reports.processing";
     public const string InvoiceProcessing = "invoices.processing";
     public static IReadOnlyList<ElectricalService> Services { get; } = [
@@ -40,6 +41,7 @@ public static class ElectricalFeatures
     ];
 
     public static IReadOnlyList<FeatureDefinition> Registry { get; } = [
+        new(Inspections, "Elektroprüfungen dokumentieren", "Document electrical inspections", false),
         new(ReportProcessing, "Arbeitsberichte bearbeiten", "Process work reports", true),
         new(InvoiceProcessing, "Rechnungen bearbeiten", "Process invoices", true),
         new(IntegrationInbox, "Integrationseingang", "Integration inbox", true),
@@ -50,7 +52,7 @@ public static class ElectricalFeatures
         .. Services.Select(s => new FeatureDefinition(s.Key, s.Label, s.English, s.DefaultEnabled, Intake))
     ];
 
-    public static bool IsWorkforceScoped(string key) => key is Dispatch or Register or Search or IntegrationInbox or ReportProcessing or InvoiceProcessing;
+    public static bool IsWorkforceScoped(string key) => key is Inspections or Dispatch or Register or Search or IntegrationInbox or ReportProcessing or InvoiceProcessing;
     public static bool IsWorkforceRole(string role) => role is "admin" or "dispatcher" or "technician";
     public static string RoleDenial(string role, string key) => $"role:{role}:{key}";
     public static string MemberDenial(Guid member, string key) => $"member:{member:D}:{key}";

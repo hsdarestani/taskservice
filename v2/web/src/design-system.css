@@ -236,3 +236,22 @@ button.primary:disabled{background:var(--ui-subtle);color:var(--ui-muted)!import
  .workspace.workspace-technician .workspace-sidebar nav a{color:var(--ui-secondary);background:transparent;transition-property:box-shadow,transform;}
  .workspace.workspace-technician .workspace-sidebar nav a[aria-current],.workspace.workspace-technician .workspace-sidebar nav a:hover{color:var(--ui-blue-text);background:var(--ui-blue-bg);}
 }
+
+.inspection-fields {border:0;padding:0;margin:0;min-width:0;}
+.inspection-measurement {display:grid;grid-template-columns:2fr 1fr 1fr 2fr auto;gap:12px;align-items:end;padding:12px 0;border-bottom:1px solid var(--ts-border);}
+.inspection-measurement > label {min-width:0;}
+.inspection-measurement input {width:100%;min-width:0;}
+.inspection-actions {display:flex;flex-wrap:wrap;gap:8px;margin-top:16px;}
+@media(max-width:760px){.inspection-measurement {grid-template-columns:repeat(2,minmax(0,1fr));}.inspection-measurement > button {grid-column:1/-1;}}
+
+.inspection-follow-up{margin-block:20px;padding:16px;border:1px solid var(--ui-line);background:var(--ui-surface);border-radius:12px;color:var(--ui-text);}
+.inspection-follow-up form{display:grid;gap:12px;min-width:0;}
+.inspection-follow-up textarea{width:100%;min-width:0;}
+
+.instrument-register .instrument-row {display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;}.instrument-row>div{min-width:0;overflow-wrap:anywhere;}.instrument-row small{display:block;}.instrument-picker{padding:12px;border:1px solid var(--ui-line);border-radius:10px;background:var(--ui-surface);}.instrument-picker select{max-width:100%;}.instrument-register fieldset label{display:block;margin-block:8px;}
+
+.qualification-register .instrument-row{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;}.qualification-register fieldset label{display:block;margin-block:8px;}.qualification-register fieldset legend{font-weight:650;color:var(--ui-text);}.qualification-register input[type=checkbox]{margin-inline-end:8px;}
+
+.inspection-schedules .instrument-row{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;}.inspection-schedules .schedule-filters{display:flex;flex-wrap:wrap;gap:12px;margin-block:12px;}.inspection-schedules .schedule-filters label{flex:1;min-width:min(100%,190px);}.inspection-schedules fieldset label{display:block;margin-block:8px;}.inspection-schedules select,.inspection-schedules textarea{width:100%;max-width:100%;}
+
+.inspection-attestation{display:flex!important;gap:8px;align-items:flex-start;margin-block:12px;}.inspection-attestation input{flex:none;width:auto;}.protocol-checksum{overflow-wrap:anywhere;word-break:break-all;display:block;max-width:100%;}.inspection-follow-up .rows li{flex-wrap:wrap;gap:8px;}.inspection-follow-up .rows li>div{min-width:0;}

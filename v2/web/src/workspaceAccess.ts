@@ -23,7 +23,7 @@ export function resolveWorkspaceAccess(
 export function navigationForRole(kind: Exclude<WorkspaceKind, 'customer'>, tenantRole?: string) {
   if (kind === 'platform') return ['overview', 'companies', 'features', 'audit'];
   if (kind === 'technician') return ['requests', 'schedule', 'conversations'];
-  const common = ['overview', 'dispatch', 'requests', 'technicians', 'register', 'instruments'];
+  const common = ['overview', 'dispatch', 'requests', 'technicians', 'register', 'instruments', 'inspection-schedules'];
   return tenantRole === 'admin'
     ? [...common, 'qualifications', 'team', 'integrations', 'conversations']
     : [...common, 'conversations'];

@@ -10,7 +10,8 @@ import { useOwnerLocale } from './ownerLocale';
 type Measurement={label:string;value:number;unit:string;note:string};
 type Evidence={basis:string;instrument:string;instrumentId:string;notes:string;assessment:string|null;measurements:Measurement[];defects:string};
 type FollowUp={status:string;correction:string;reviewNote?:string};
-type Snapshot={instrument?:RegisteredInstrument;followUp?:FollowUp;revision:number;status?:string;template?:string;asset?:{id:string;label:string;reference:string};evidence?:Evidence;actions:string[];history:{revision:number;action:string;at:string;snapshot:{reason?:string;status:string;evidence:Evidence;instrument?:RegisteredInstrument;followUp?:FollowUp}}[]};
+type QualificationProof={title:string;evidenceReference:string;revision:number;validFrom:string;validUntil:string};
+type Snapshot={qualification?:{required:boolean;mayInspect:boolean;mayReview:boolean};instrument?:RegisteredInstrument;followUp?:FollowUp;revision:number;status?:string;template?:string;asset?:{id:string;label:string;reference:string};evidence?:Evidence;actions:string[];history:{revision:number;action:string;at:string;snapshot:{reason?:string;status:string;evidence:Evidence;qualification?:QualificationProof;instrument?:RegisteredInstrument;followUp?:FollowUp}}[]};
 type Assets={items:{id:string;label:string;reference:string}[];next?:string};
 const copy={
  de:{heading:'Elektroprüfung',intro:'Dokumentation der fachlichen Prüfung. Keine automatische Normkonformität oder Sicherheitsfreigabe.',loading:'Prüfung wird geladen …',asset:'Anlage',search:'Anlage suchen',choose:'Bitte auswählen',more:'Weitere Anlagen',first:'Erste Seite',template:'Prüfart',initial:'Erstprüfung',periodic:'Wiederholungsprüfung',repair:'Prüfung nach Instandsetzung',other:'Sonstige Prüfung',create:'Prüfung anlegen',none:'Keine Prüfung angelegt. Eine Administration muss zuerst eine Anlage zuordnen.',basis:'Prüfgrundlage / angewandte Vorgaben',instrument:'Messgerät',instrumentId:'Gerätekennung / Seriennummer',notes:'Fachliche Beurteilung und Prüfbedingungen',assessment:'Beurteilung durch die prüfende Person',pass:'Bestanden (fachliche Angabe)',fail:'Nicht bestanden',inconclusive:'Nicht abschließend beurteilbar',measurements:'Messwerte',label:'Messgröße / Messpunkt',value:'Messwert',unit:'Einheit',note:'Bemerkung',add:'Messwert hinzufügen',remove:'Entfernen',defects:'Mängel und Feststellungen',save:'Entwurf speichern',submit:'Zur Prüfung einreichen',approve:'Dokumentation freigeben',return:'Zur Überarbeitung zurückgeben',reason:'Begründung der Prüfentscheidung',history:'Änderungsverlauf',draft:'Entwurf',submitted:'Eingereicht',returned:'Zurückgegeben',approved:'Dokumentation geprüft',busy:'Wird gespeichert …',reload:'Neu laden',readonly:'Keine Bearbeitungsaktion verfügbar.',invalid:'Bitte vervollständigen Sie die Messwertzeilen.',confirm:'Prüfentscheidung verbindlich dokumentieren?',followUp:'Mängelbeseitigung',correction:'Durchgeführte Maßnahmen und Nachweise',record_correction:'Maßnahmen dokumentieren',review_correction:'Maßnahmen geprüft',return_correction:'Maßnahmen zur Überarbeitung zurückgeben',recorded:'Maßnahmen dokumentiert',reviewed:'Maßnahmen geprüft',open:'Offen',followHint:'Die ursprüngliche Prüfbeurteilung bleibt unverändert. Dies ersetzt keine erneute Prüfung oder Sicherheitsfreigabe.'},
@@ -80,6 +81,8 @@ function Editor({data,endpoint,token,onChange}:{data:Snapshot;endpoint:string;to
    <button className="primary" disabled={busy||searching||!asset}>{t.create}</button>
   </form>:<p>{t.none}</p>:<>
    <p><strong>{data.asset?.label}</strong> · {data.asset?.reference} · {label(data.template??'')} · {label(data.status)}</p>
+   {editable&&data.qualification?.required&&!data.qualification.mayInspect&&<p className="notice" role="status">{translate("Qualifikation fehlt oder deckt diesen Prüfbereich nicht ab. Ein Entwurf kann gespeichert werden.")}</p>}
+   {data.qualification?.required&&!data.qualification.mayReview&&(reviewing||data.actions.includes("review_correction"))&&<p className="notice" role="status">{translate("Für die Freigabe ist eine gültige dokumentierte Prüfberechtigung erforderlich.")}</p>}
    <form onSubmit={submit}>
     <fieldset disabled={!editable||busy} className="inspection-fields">
      <label>{t.basis}<input maxLength={300} value={evidence.basis} onChange={e=>setEvidence({...evidence,basis:e.target.value})}/></label>
@@ -98,11 +101,11 @@ function Editor({data,endpoint,token,onChange}:{data:Snapshot;endpoint:string;to
      </select></label>
      <label>{t.defects}<textarea rows={3} maxLength={3000} value={evidence.defects} onChange={e=>setEvidence({...evidence,defects:e.target.value})}/></label>
     </fieldset>
-    {editable&&<div className="inspection-actions"><button value="save" disabled={busy}>{t.save}</button><button className="primary" value="submit" disabled={busy}>{t.submit}</button></div>}
+    {editable&&<div className="inspection-actions"><button value="save" disabled={busy}>{t.save}</button><button className="primary" value="submit" disabled={busy||!!data.qualification?.required&&!data.qualification.mayInspect}>{t.submit}</button></div>}
    </form>
    {reviewing&&<form onSubmit={e=>{e.preventDefault();const action=(e.nativeEvent as SubmitEvent).submitter?.getAttribute('value');if(action&&window.confirm(t.confirm))void command({action,reason});}}>
     <label>{t.reason}<textarea required maxLength={1000} value={reason} disabled={busy} onChange={e=>setReason(e.target.value)}/></label>
-    <button value="return" disabled={busy}>{t.return}</button><button className="primary" value="approve" disabled={busy}>{t.approve}</button>
+    <button value="return" disabled={busy}>{t.return}</button><button className="primary" value="approve" disabled={busy||!!data.qualification?.required&&!data.qualification.mayReview}>{t.approve}</button>
    </form>}
    {!editable&&!reviewing&&<p className="muted">{t.readonly}</p>}
    {data.status==='approved'&&evidence.defects.trim()&&<section className="inspection-follow-up">
@@ -115,13 +118,14 @@ function Editor({data,endpoint,token,onChange}:{data:Snapshot;endpoint:string;to
     </form>:data.followUp&&<p className="preserve">{data.followUp.correction}</p>}
     {data.actions.includes('review_correction')&&<form onSubmit={e=>{e.preventDefault();const action=(e.nativeEvent as SubmitEvent).submitter?.getAttribute('value');if(action&&window.confirm(t.confirm))void command({action,reason:correctionReason});}}>
      <label>{t.reason}<textarea required maxLength={1000} value={correctionReason} onChange={e=>setCorrectionReason(e.target.value)} disabled={busy}/></label>
-     <div className="inspection-actions"><button value="return_correction" disabled={busy}>{t.return_correction}</button><button className="primary" value="review_correction" disabled={busy}>{t.review_correction}</button></div>
+     <div className="inspection-actions"><button value="return_correction" disabled={busy}>{t.return_correction}</button><button className="primary" value="review_correction" disabled={busy||!!data.qualification?.required&&!data.qualification.mayReview}>{t.review_correction}</button></div>
     </form>}
    </section>}
    <h3>{t.history}</h3><div className="report-history">{data.history.map(h=><details key={h.revision}>
     <summary>#{h.revision} · {label(h.action)} · <time dateTime={h.at}>{new Intl.DateTimeFormat(lang==='de'?'de-DE':'en-GB',{dateStyle:'medium',timeStyle:'short',timeZone:'Europe/Berlin'}).format(new Date(h.at))}</time></summary>
     <p>{label(h.snapshot.status)}</p>{h.snapshot.reason&&<p className="notice">{t.reason}: {h.snapshot.reason}</p>}
     {h.snapshot.followUp&&<p className="preserve">{t.followUp}: {h.snapshot.followUp.correction} · {label(h.snapshot.followUp.status)}</p>}
+    {h.snapshot.qualification&&<p>{translate("Qualifikationsnachweis")}: {h.snapshot.qualification.title} · {h.snapshot.qualification.evidenceReference} · #{h.snapshot.qualification.revision}</p>}
     {h.snapshot.instrument&&<p>{translate('Kalibriernachweis / Referenz')}: {h.snapshot.instrument.certificateReference} · {h.snapshot.instrument.measuredOn}</p>}
     <p className="preserve">{h.snapshot.evidence.notes}</p><p className="preserve">{h.snapshot.evidence.defects}</p>
     <ul>{h.snapshot.evidence.measurements.map((m,i)=><li key={i}>{m.label}: {m.value} {m.unit} · {m.note}</li>)}</ul>

@@ -249,3 +249,5 @@ button.primary:disabled{background:var(--ui-subtle);color:var(--ui-muted)!import
 .inspection-follow-up textarea{width:100%;min-width:0;}
 
 .instrument-register .instrument-row {display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;}.instrument-row>div{min-width:0;overflow-wrap:anywhere;}.instrument-row small{display:block;}.instrument-picker{padding:12px;border:1px solid var(--ui-line);border-radius:10px;background:var(--ui-surface);}.instrument-picker select{max-width:100%;}.instrument-register fieldset label{display:block;margin-block:8px;}
+
+.qualification-register .instrument-row{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;}.qualification-register fieldset label{display:block;margin-block:8px;}.qualification-register fieldset legend{font-weight:650;color:var(--ui-text);}.qualification-register input[type=checkbox]{margin-inline-end:8px;}

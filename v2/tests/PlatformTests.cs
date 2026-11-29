@@ -1141,6 +1141,31 @@ public sealed class PlatformTests(Lab lab) : IClassFixture<Lab>
                 notes = "Synthetic observation", assessment, defects,
                 measurements = new[] { new { label = "Test quantity", value = 1.25m, unit = "V", note = "Synthetic" } }
             }};
+            var qualifications = lab.Base() + "/inspection-qualifications";
+            Assert.Equal(HttpStatusCode.Forbidden, (await tech.GetAsync(qualifications)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await reviewer.GetAsync(qualifications)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await customer.GetAsync(qualifications)).StatusCode);
+            var directory = await admin.GetFromJsonAsync<JsonElement>(qualifications);
+            var reviewerId = directory.GetProperty("items").EnumerateArray().Single(x => x.GetProperty("name").GetString() == "report-reviewer").GetProperty("id").GetGuid();
+            object Qualification(Guid memberId, string scope, bool mayInspect, bool mayReview, DateOnly until) => new
+            {
+                memberId, title = "Synthetic qualification", evidenceReference = "QUAL-QA-018",
+                validFrom = day.AddDays(-30), validUntil = until, scopes = new[] { scope }, mayInspect, mayReview, active = true
+            };
+            Assert.Equal(HttpStatusCode.Forbidden, (await lab.Post(tech, path + "/commands", Evidence("submit", "fail", "Synthetic defect"), revision: 1)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await lab.Post(tech, qualifications,
+                Qualification(lab.TechA, "periodic", true, false, day.AddDays(60)), revision: 0)).StatusCode);
+            Assert.Equal(HttpStatusCode.Created, (await lab.Post(admin, qualifications,
+                Qualification(lab.TechA, "initial", true, false, day.AddDays(60)), revision: 0)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await lab.Post(tech, path + "/commands", Evidence("submit", "fail", "Synthetic defect"), revision: 1)).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await lab.Post(admin, qualifications,
+                Qualification(lab.TechA, "periodic", true, false, day.AddDays(60)), revision: 1)).StatusCode);
+            Assert.Equal(HttpStatusCode.PreconditionFailed, (await lab.Post(admin, qualifications,
+                Qualification(lab.TechA, "periodic", true, false, day.AddDays(60)), revision: 1)).StatusCode);
+            Assert.Equal(HttpStatusCode.Created, (await lab.Post(admin, qualifications,
+                Qualification(reviewerId, "periodic", false, true, day), revision: 0)).StatusCode);
+            var qHistory = await admin.GetFromJsonAsync<JsonElement>(qualifications + "/" + lab.TechA + "/history");
+            Assert.Equal(2, qHistory.GetProperty("items").GetArrayLength());
             Assert.Equal(HttpStatusCode.UnprocessableEntity, (await lab.Post(tech, path + "/commands", Evidence("submit", null, ""), revision: 1)).StatusCode);
             Assert.Equal(HttpStatusCode.UnprocessableEntity, (await lab.Post(tech, path + "/commands", Evidence("submit", "fail", ""), revision: 1)).StatusCode);
             Assert.Equal(HttpStatusCode.OK, (await lab.Post(tech, path + "/commands", Evidence("save", null, ""), revision: 1)).StatusCode);
@@ -1163,6 +1188,9 @@ public sealed class PlatformTests(Lab lab) : IClassFixture<Lab>
             Assert.DoesNotContain(toolId.ToString(), await tech.GetStringAsync(instruments + "?q=QA-REG-001"));
             var instrumentHistory = await admin.GetFromJsonAsync<JsonElement>(instruments + "/" + toolId + "/history");
             Assert.Equal(3, instrumentHistory.GetProperty("items").GetArrayLength());
+            Assert.Equal(HttpStatusCode.Forbidden, (await lab.Post(reviewer, path + "/commands", new { action = "approve", reason = "Documentation reviewed" }, revision: 5)).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await lab.Post(admin, qualifications,
+                Qualification(reviewerId, "periodic", false, true, day.AddDays(60)), revision: 1)).StatusCode);
             Assert.Equal(HttpStatusCode.OK, (await lab.Post(reviewer, path + "/commands", new { action = "approve", reason = "Documentation reviewed" }, revision: 5)).StatusCode);
             var result = await tech.GetFromJsonAsync<JsonElement>(path);
             Assert.Equal("approved", result.GetProperty("status").GetString());
@@ -1171,6 +1199,7 @@ public sealed class PlatformTests(Lab lab) : IClassFixture<Lab>
             Assert.Equal(2, result.GetProperty("instrument").GetProperty("revision").GetInt32());
             Assert.Equal("QA-REG-001", result.GetProperty("evidence").GetProperty("instrumentId").GetString());
             Assert.Equal(6, result.GetProperty("history").GetArrayLength());
+            Assert.Equal("QUAL-QA-018", result.GetProperty("history")[0].GetProperty("snapshot").GetProperty("qualification").GetProperty("evidenceReference").GetString());
             Assert.Contains("record_correction", result.GetProperty("actions").EnumerateArray().Select(x => x.GetString()));
             Assert.Equal(HttpStatusCode.Conflict, (await lab.Post(tech, path + "/commands", Evidence("save", "pass", ""), revision: 6)).StatusCode);
             Assert.Equal(HttpStatusCode.UnprocessableEntity, (await lab.Post(tech, path + "/commands",

@@ -217,7 +217,8 @@ button.primary:disabled{background:var(--ui-subtle);color:var(--ui-muted)!import
 .consumer .service-tile:hover{border-color:var(--ui-link);background:var(--ui-raised);box-shadow:none;}
 .consumer .service-tile:hover span,.consumer .service-tile:hover .service-tile-arrow{color:var(--ui-link);}
 .customer-benefits{margin-top:30px;padding-top:24px;}
-.customer-benefits p{color:var(--ui-secondary);}
+.consumer .customer-benefits p{color:var(--ui-secondary);}
+.workspace-heading .eyebrow{color:var(--ui-link);}
 .customer-footer,.consumer-nav{background:var(--ui-surface);color:var(--ui-text);}
 .consumer-nav a,.consumer-nav button{color:var(--ui-secondary);}
 .consumer-nav a[aria-current]{color:var(--ui-link);}

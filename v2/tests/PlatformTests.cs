@@ -1080,6 +1080,72 @@ public sealed class PlatformTests(Lab lab) : IClassFixture<Lab>
     }
 
     [Fact]
+    public async Task InspectionRecordsRequireScopeEvidenceAndIndependentReview()
+    {
+        using var owner = lab.Client("platform-admin", mfa: true);
+        using var admin = lab.Client("admin-a", mfa: true);
+        using var tech = lab.Client("tech-a");
+        using var otherTech = lab.Client("tech-chat");
+        using var reviewer = lab.Client("report-reviewer", mfa: true);
+        using var customer = lab.Client("customer-a");
+        const string company = "/api/v1/platform/companies/lab";
+        var featureRevision = (await owner.GetFromJsonAsync<JsonElement>(company + "/features")).GetProperty("revision").GetInt32();
+        Task<HttpResponseMessage> Set(string state, int rev) => lab.Post(owner, company + "/commands",
+            new { action = "features", features = new[] {
+                new { key = ElectricalFeatures.Register, state }, new { key = ElectricalFeatures.Inspections, state } } }, revision: rev);
+        var request = await lab.Insert("in_progress", lab.TechA);
+        var path = lab.Base() + "/requests/" + request + "/inspection";
+        Assert.Equal(HttpStatusCode.NotFound, (await admin.GetAsync(path)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Set("enabled", featureRevision)).StatusCode);
+        try
+        {
+            async Task<Guid> CreateAsset(string kind, Guid? parent)
+            {
+                var response = await lab.Post(admin, lab.Base() + "/register",
+                    new { kind, parentId = parent, label = "Inspection QA " + kind, reference = "TEST-015", details = "Synthetic" }, revision: 0);
+                Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+                return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+            }
+            var root = await CreateAsset("customer", null);
+            var building = await CreateAsset("building", root);
+            var asset = await CreateAsset("asset", building);
+            Assert.Contains(asset.ToString(), await admin.GetStringAsync(path + "/assets?q=TEST-015"));
+            Assert.Equal(HttpStatusCode.Forbidden, (await tech.GetAsync(path + "/assets")).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await customer.GetAsync(path)).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await otherTech.GetAsync(path)).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await admin.GetAsync(Lab.TenantUrl("other") + "/requests/" + request + "/inspection")).StatusCode);
+            object Create(Guid target) => new { action = "create", assetId = target, template = "periodic" };
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, (await lab.Post(admin, path + "/commands", Create(building), revision: 0)).StatusCode);
+            var key = Guid.NewGuid().ToString();
+            var first = await lab.Post(admin, path + "/commands", Create(asset), key, revision: 0);
+            Assert.Equal(HttpStatusCode.Created, first.StatusCode);
+            Assert.Equal(await first.Content.ReadAsStringAsync(), await (await lab.Post(admin, path + "/commands", Create(asset), key, revision: 0)).Content.ReadAsStringAsync());
+            Assert.Equal(HttpStatusCode.PreconditionFailed, (await lab.Post(admin, path + "/commands", Create(asset), revision: 0)).StatusCode);
+            object Evidence(string action, string? assessment, string defects) => new { action, evidence = new {
+                basis = "Synthetic test plan", instrument = "QA instrument", instrumentId = "QA-001",
+                notes = "Synthetic observation", assessment, defects,
+                measurements = new[] { new { label = "Test quantity", value = 1.25m, unit = "V", note = "Synthetic" } }
+            }};
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, (await lab.Post(tech, path + "/commands", Evidence("submit", null, ""), revision: 1)).StatusCode);
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, (await lab.Post(tech, path + "/commands", Evidence("submit", "fail", ""), revision: 1)).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await lab.Post(tech, path + "/commands", Evidence("save", null, ""), revision: 1)).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await lab.Post(tech, path + "/commands", Evidence("submit", "fail", "Synthetic defect"), revision: 2)).StatusCode);
+            Assert.Equal(HttpStatusCode.Conflict, (await lab.Post(tech, path + "/commands", new { action = "approve", reason = "QA" }, revision: 3)).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await lab.Post(reviewer, path + "/commands", new { action = "return", reason = "Clarify test" }, revision: 3)).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await lab.Post(tech, path + "/commands", Evidence("submit", "fail", "Synthetic defect clarified"), revision: 4)).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await lab.Post(reviewer, path + "/commands", new { action = "approve", reason = "Documentation reviewed" }, revision: 5)).StatusCode);
+            var result = await tech.GetFromJsonAsync<JsonElement>(path);
+            Assert.Equal("approved", result.GetProperty("status").GetString());
+            Assert.Equal("fail", result.GetProperty("evidence").GetProperty("assessment").GetString());
+            Assert.Equal(6, result.GetProperty("history").GetArrayLength());
+            Assert.Empty(result.GetProperty("actions").EnumerateArray());
+            Assert.Equal(HttpStatusCode.Conflict, (await lab.Post(tech, path + "/commands", Evidence("save", "pass", ""), revision: 6)).StatusCode);
+        }
+        finally { Assert.Equal(HttpStatusCode.OK, (await Set("default", featureRevision + 1)).StatusCode); }
+        Assert.Equal(HttpStatusCode.NotFound, (await tech.GetAsync(path)).StatusCode);
+    }
+
+    [Fact]
     public async Task WorkspaceSearchEnforcesRoleAndCompanyPolicy()
     {
         var id = await lab.Insert("assigned", lab.TechA);

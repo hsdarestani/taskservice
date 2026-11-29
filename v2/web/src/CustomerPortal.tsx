@@ -1,3 +1,4 @@
+import { ThemeControl } from './ThemeControl';
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { ArrowRight, Camera, Check, CheckCircle2, ClipboardList, Grid2X2, Home, MapPin, Search, ShieldCheck, Zap, Plug, Lightbulb, Cable, ScanLine, Network, Sun, Wrench, UserRound, X } from 'lucide-react';
@@ -45,6 +46,7 @@ export function CustomerHeader({ base, company, onRequest, query, onQuery }: {
           <input type="search" value={query} onChange={event => onQuery(event.target.value)}
             placeholder="Service suchen, z. B. Steckdose" aria-controls="service-results"/>
         </label>}
+        <ThemeControl/>
         <nav aria-label="Kundenmenü" className="customer-links">
           <a href={base + '#services'}>Services</a><a href={base + '/konto'}>Mein Konto</a>
           {onRequest && <button type="button" className="primary" onClick={onRequest}>Anfrage stellen</button>}

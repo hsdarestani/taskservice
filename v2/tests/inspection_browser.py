@@ -1,5 +1,7 @@
 """Exercise real inspection UI against the disposable test tenant only."""
 import os
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
 from contrast_checks import assert_contrast
@@ -27,6 +29,26 @@ with sync_playwright() as p:
         expect(panel.get_by_role("heading", name="Elektroprüfung")).to_be_visible()
         return context, page, panel
 
+    register = browser.new_context(viewport={"width":1366,"height":900}, ignore_https_errors=True,
+        extra_http_headers={"X-Test-Subject":"admin-a","X-Test-Mfa":"1"})
+    rp = register.new_page()
+    rp.goto(origin + "/unternehmen/lab/betrieb#instruments", wait_until="domcontentloaded")
+    area = rp.locator(".instrument-register")
+    expect(area.get_by_role("heading", name="Messgeräte und Kalibrierung")).to_be_visible()
+    rp.get_by_role("combobox", name="Sprache").select_option("en")
+    area.get_by_role("button", name="Register instrument").click()
+    area.get_by_label("Test instrument", exact=True).fill("Browser QA meter")
+    area.get_by_label("Serial number", exact=True).fill("QA-BROWSER-017")
+    area.get_by_label("Calibration evidence / reference").fill("CAL-BROWSER-017")
+    today = datetime.now(ZoneInfo("Europe/Berlin")).date()
+    area.get_by_label("Calibrated on").fill(str(today - timedelta(days=5)))
+    area.get_by_label("Valid until").fill(str(today + timedelta(days=30)))
+    area.get_by_role("button", name="Save", exact=True).click()
+    expect(area.get_by_text("Browser QA meter", exact=True)).to_be_visible()
+    area.locator(".instrument-row").filter(has_text="Browser QA meter").get_by_role("button", name="Calibration history").click()
+    expect(area.get_by_role("heading", name="Calibration history · QA-BROWSER-017")).to_be_visible()
+    register.close()
+
     admin, page, panel = open_as("admin-a", "betrieb")
     panel.get_by_label("Anlage suchen").fill("Inspection QA asset")
     panel.get_by_label("Anlage", exact=True).select_option(label="Inspection QA asset · TEST-015")
@@ -41,8 +63,10 @@ with sync_playwright() as p:
     page.get_by_role("combobox", name="Sprache").select_option("en")
     expect(panel.get_by_role("heading", name="Electrical inspection")).to_be_visible()
     panel.get_by_label("Inspection basis / applicable requirements").fill("Synthetic browser test")
-    panel.get_by_label("Test instrument", exact=True).fill("QA instrument")
-    panel.get_by_label("Instrument identifier / serial number").fill("QA-015")
+    panel.get_by_label("Search instruments").fill("QA-BROWSER-017")
+    panel.get_by_label("Registered test instrument").select_option(label="Browser QA meter · QA-BROWSER-017")
+    expect(panel.get_by_label("Test instrument", exact=True)).to_have_value("Browser QA meter")
+    expect(panel.get_by_label("Instrument identifier / serial number")).to_have_value("QA-BROWSER-017")
     panel.get_by_role("button", name="Add measurement").click()
     panel.get_by_label("Quantity / measurement point").fill("Synthetic quantity")
     panel.get_by_label("Measured value").fill("1.25")
@@ -61,6 +85,7 @@ with sync_playwright() as p:
 
     reviewer, page, panel = open_as("report-reviewer", "betrieb")
     expect(panel.get_by_label("Beurteilung durch die prüfende Person")).to_have_value("fail")
+    expect(panel.get_by_text("CAL-BROWSER-017", exact=False).first).to_be_visible()
     panel.get_by_label("Begründung der Prüfentscheidung").fill("Synthetic independent review")
     page.once("dialog", lambda dialog: dialog.accept())
     panel.get_by_role("button", name="Dokumentation freigeben").click()

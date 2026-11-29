@@ -10,6 +10,7 @@ public static partial class Endpoints
 {
     private static void MapInspections(RouteGroupBuilder group)
     {
+        MapInstruments(group);
         group.MapGet("/requests/{id:guid}/inspection", ReadInspection);
         group.MapPost("/requests/{id:guid}/inspection/commands", ChangeInspection)
             .WithMetadata(new RequestSizeLimitAttribute(65536));
@@ -66,6 +67,7 @@ public static partial class Endpoints
         http.Response.Headers.ETag = Tag(row?.Revision ?? 0);
         return Results.Ok(new { revision = row?.Revision ?? 0, status = row?.Status, template = row?.Template,
             asset, evidence = row is null ? null : JsonSerializer.Deserialize<InspectionEvidence>(row.Evidence, Json),
+            instrument = row?.InstrumentSnapshot is { } instrumentJson ? JsonSerializer.Deserialize<InstrumentSnapshot>(instrumentJson, Json) : null,
             followUp = row is null ? null : ReadFollowUp(row),
             actions, history = history.Select(x => new { x.Revision, x.Action, x.At,
                 snapshot = JsonSerializer.Deserialize<JsonElement>(x.Snapshot, Json) }) });
@@ -135,7 +137,22 @@ public static partial class Endpoints
             {
                 if (!ValidInspectionEvidence(body.Evidence, body.Action == "submit"))
                     return ApiProblem.Error(422, "invalid_inspection_evidence", "Bitte prüfen Sie Messwerte, Prüfmittel und fachliche Beurteilung.");
-                row!.Evidence = JsonSerializer.Serialize(body.Evidence, Json);
+                var evidence = body.Evidence!;
+                InstrumentSnapshot? snapshotInstrument = null;
+                if (body.RegisteredInstrument is { } link)
+                {
+                    await Lock(db, $"{tenant.Id}:instruments", ct);
+                    var tool = await LatestInstruments(db, tenant.Id).SingleOrDefaultAsync(x => x.Id == link.Id, ct);
+                    if (tool is null || tool.Revision != link.Revision)
+                        return ApiProblem.Error(409, "instrument_changed", "Das Messgerät wurde inzwischen geändert. Bitte wählen Sie es erneut.");
+                    if (!tool.Active || link.MeasuredOn > InspectionToday() || link.MeasuredOn < tool.CalibratedOn || link.MeasuredOn > tool.ValidUntil)
+                        return ApiProblem.Error(422, "instrument_calibration", "Das Messgerät ist für das angegebene Messdatum nicht freigegeben.");
+                    snapshotInstrument = new(tool.Id, tool.Revision, tool.Name, tool.Serial, tool.CertificateReference,
+                        tool.CalibratedOn, tool.ValidUntil, link.MeasuredOn);
+                    evidence = evidence with { Instrument = tool.Name, InstrumentId = tool.Serial };
+                }
+                row!.InstrumentSnapshot = snapshotInstrument is null ? null : JsonSerializer.Serialize(snapshotInstrument, Json);
+                row.Evidence = JsonSerializer.Serialize(evidence, Json);
                 row.AuthorId = member;
                 row.Status = body.Action == "submit" ? "submitted" : "draft";
             }
@@ -162,7 +179,7 @@ public static partial class Endpoints
             row.UpdatedAt = now;
         }
         var snapshot = JsonSerializer.Serialize(new { row!.AssetId, row.Template, row.Status, row.AuthorId,
-            Evidence = JsonSerializer.Deserialize<InspectionEvidence>(row.Evidence, Json), FollowUp = ReadFollowUp(row), body.Reason }, Json);
+            Evidence = JsonSerializer.Deserialize<InspectionEvidence>(row.Evidence, Json), FollowUp = ReadFollowUp(row), Instrument = row.InstrumentSnapshot is { } savedInstrument ? JsonSerializer.Deserialize<InstrumentSnapshot>(savedInstrument, Json) : null, body.Reason }, Json);
         db.Add(new InspectionHistory(tenant.Id, id, row.Revision, member, body.Action, snapshot, now));
         db.Audit.Add(new(tenant.Id, Guid.NewGuid(), actor.Key, "inspection." + body.Action, id, now));
         var command = new Command(tenant.Id, actor.Key, operation, key, hash, id,
@@ -198,6 +215,8 @@ public sealed record InspectionEvidence(string Basis, string Instrument, string 
     string? Assessment, InspectionMeasurement?[] Measurements, string Defects);
 public sealed record InspectionCommand(string Action, Guid? AssetId = null, string? Template = null,
     InspectionEvidence? Evidence = null, string? Reason = null,
-    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Correction = null);
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Correction = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] InstrumentLink? RegisteredInstrument = null);
+public sealed record InstrumentLink(Guid Id, int Revision, DateOnly MeasuredOn);
 public sealed record InspectionFollowUp(string Status, string Correction, Guid AuthorId, DateTimeOffset RecordedAt,
     string? ReviewNote, Guid? ReviewerId, DateTimeOffset? ReviewedAt);

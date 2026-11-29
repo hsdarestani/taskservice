@@ -6,7 +6,7 @@ import { send } from './api';
 import type { Session } from './api';
 import { useLoad } from './useLoad';
 
-const roleNames: Record<string, string> = { admin: 'Unternehmensverwaltung', dispatcher: 'Disposition', technician: t("Technik") };
+const roleNames: Record<string, string> = { admin: 'Unternehmensverwaltung', dispatcher: 'Disposition', technician: 'Technik' };
 const rights: Record<string, string> = {
   'report.create': 'Arbeitsbericht erstellen', 'report.approve': 'Arbeitsbericht prüfen',
   'report.publish': 'Arbeitsbericht veröffentlichen', 'invoice.upload': 'Rechnung hochladen',

@@ -74,4 +74,4 @@ const english: Record<string,string> = {
   'Gib mindestens zwei Zeichen ein.':'Enter at least two characters.','Suche läuft …':'Searching…',
   'Vorgänge':'Requests','Fachkräfte':'Technicians','Kunden- und Anlagenregister':'Customer and asset register',
 };
-export function textFor(locale: Locale, german: string) { return locale === 'en' ? english[german] ?? german : german; }
+export function textFor(locale: Locale, german: string) { return locale === 'en' ? Object.hasOwn(english,german) ? english[german] : german : german; }

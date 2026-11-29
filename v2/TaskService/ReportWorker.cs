@@ -89,6 +89,8 @@ internal static class ReportPdf
 
     static ReportPdf() => GlobalFontSettings.FontResolver = new ReportFonts();
 
+    internal static void EnsureFonts() { }
+
     internal static byte[] Render(ReportVersion version, string company)
     {
         var report = new Document();

@@ -14,6 +14,7 @@ public static partial class Endpoints
         MapQualifications(group);
         MapInspectionSchedules(group);
         group.MapGet("/requests/{id:guid}/inspection", ReadInspection);
+        group.MapGet("/requests/{id:guid}/inspection/protocols/{revision:int}/pdf", DownloadInspectionProtocol);
         group.MapPost("/requests/{id:guid}/inspection/commands", ChangeInspection)
             .WithMetadata(new RequestSizeLimitAttribute(65536));
         group.MapGet("/requests/{id:guid}/inspection/assets", InspectionAssets);
@@ -68,12 +69,16 @@ public static partial class Endpoints
             .Select(x => new { x.Id, x.Label, x.Reference }).SingleAsync(ct);
         var qualification = await LatestQualifications(db, tenant.Id).SingleOrDefaultAsync(x => x.MemberId == actor.Membership!.Id, ct);
         var today = InspectionToday();
+        var protocols = await db.Set<InspectionProtocolFile>().AsNoTracking()
+            .Where(x => x.TenantId == tenant.Id && x.RequestId == id)
+            .OrderByDescending(x => x.Revision).Take(30).Select(x => new { x.Revision, x.CreatedAt, x.Checksum }).ToListAsync(ct);
         http.Response.Headers.ETag = Tag(row?.Revision ?? 0);
         return Results.Ok(new { revision = row?.Revision ?? 0, status = row?.Status, template = row?.Template,
             asset, evidence = row is null ? null : JsonSerializer.Deserialize<InspectionEvidence>(row.Evidence, Json),
             instrument = row?.InstrumentSnapshot is { } instrumentJson ? JsonSerializer.Deserialize<InstrumentSnapshot>(instrumentJson, Json) : null,
             followUp = row is null ? null : ReadFollowUp(row),
             qualification = new { required = true, mayInspect = row is not null && Covers(qualification, row.Template, false, today), mayReview = row is not null && Covers(qualification, row.Template, true, today) },
+            protocols = protocols.Select(x => new { x.Revision, x.CreatedAt, sha256 = Convert.ToHexString(x.Checksum).ToLowerInvariant() }),
             actions, history = history.Select(x => new { x.Revision, x.Action, x.At,
                 snapshot = JsonSerializer.Deserialize<JsonElement>(x.Snapshot, Json) }) });
     }
@@ -137,6 +142,11 @@ public static partial class Endpoints
                 (!review && body.RegisteredInstrument is { } measured && !Covers(qualificationEvidence, row.Template, false, measured.MeasuredOn)))
                 return ApiProblem.Error(403, "qualification_required", "Eine gültige dokumentierte Qualifikation für diesen Prüfbereich ist erforderlich.");
         }
+        if (body.Action is "approve" or "review_correction" && body.Attested != true)
+            return ApiProblem.Error(422, "inspection_attestation_required", "Bitte bestätigen Sie die Freigabe ausdrücklich.");
+        ProtocolAttestation? attestation = qualificationEvidence is null ? null : new(
+            actor.Membership!.Name, now, body.Reason ?? "", qualificationEvidence.Title, qualificationEvidence.EvidenceReference,
+            qualificationEvidence.Revision, qualificationEvidence.ValidFrom, qualificationEvidence.ValidUntil);
         if (body.Action == "create")
         {
             if (body.AssetId is not Guid asset || body.Template is not ("initial" or "periodic" or "repair" or "other") ||
@@ -194,14 +204,53 @@ public static partial class Endpoints
             row.UpdatedAt = now;
         }
         var snapshot = JsonSerializer.Serialize(new { row!.AssetId, row.Template, row.Status, row.AuthorId,
-            Evidence = JsonSerializer.Deserialize<InspectionEvidence>(row.Evidence, Json), FollowUp = ReadFollowUp(row), Instrument = row.InstrumentSnapshot is { } savedInstrument ? JsonSerializer.Deserialize<InstrumentSnapshot>(savedInstrument, Json) : null, Qualification = qualificationEvidence is null ? null : QualificationView(qualificationEvidence), body.Reason }, Json);
+            Evidence = JsonSerializer.Deserialize<InspectionEvidence>(row.Evidence, Json), FollowUp = ReadFollowUp(row), Instrument = row.InstrumentSnapshot is { } savedInstrument ? JsonSerializer.Deserialize<InstrumentSnapshot>(savedInstrument, Json) : null, Qualification = qualificationEvidence is null ? null : QualificationView(qualificationEvidence), Attestation = attestation, body.Reason }, Json);
         db.Add(new InspectionHistory(tenant.Id, id, row.Revision, member, body.Action, snapshot, now));
+        if (body.Action is "approve" or "review_correction")
+        {
+            var submitted = await db.Set<InspectionHistory>().AsNoTracking()
+                .Where(x => x.TenantId == tenant.Id && x.RequestId == id && x.Action == "submit")
+                .OrderByDescending(x => x.Revision).FirstAsync(ct);
+            var author = InspectionProtocolPdf.ReadAttestation(submitted);
+            var approval = body.Action == "approve" ? attestation! : InspectionProtocolPdf.ReadAttestation(
+                await db.Set<InspectionHistory>().AsNoTracking().SingleAsync(x => x.TenantId == tenant.Id && x.RequestId == id && x.Action == "approve", ct));
+            var asset = await db.Set<RegisterEntry>().AsNoTracking().SingleAsync(x => x.TenantId == tenant.Id && x.Id == row.AssetId, ct);
+            var follow = ReadFollowUp(row);
+            var correctionAuthor = follow is null ? null : await db.Members.AsNoTracking()
+                .Where(x => x.TenantId == tenant.Id && x.Id == follow.AuthorId).Select(x => x.Name).SingleAsync(ct);
+            var pdf = InspectionProtocolPdf.Render(id, row.Revision, current.Name, asset.Label, asset.Reference,
+                row.Template, JsonSerializer.Deserialize<InspectionEvidence>(row.Evidence, Json)!,
+                row.InstrumentSnapshot is { } instrumentJson ? JsonSerializer.Deserialize<InstrumentSnapshot>(instrumentJson, Json) : null,
+                follow, author, approval, body.Action == "review_correction" ? attestation : null, correctionAuthor);
+            if (pdf.Length is < 1 or > 1048576)
+                return ApiProblem.Error(503, "document_unavailable", "Der Beleg ist vorübergehend nicht verfügbar.");
+            db.Add(new InspectionProtocolFile(tenant.Id, id, row.Revision, SHA256.HashData(pdf), pdf, now));
+        }
         db.Audit.Add(new(tenant.Id, Guid.NewGuid(), actor.Key, "inspection." + body.Action, id, now));
         var command = new Command(tenant.Id, actor.Key, operation, key, hash, id,
             JsonSerializer.Serialize(new { row.Revision, row.Status }, Json), null, row.Revision, created ? 201 : 200);
         db.Commands.Add(command);
         await db.SaveChangesAsync(ct); await tx.CommitAsync(ct);
         return Replay(http, command, hash);
+    }
+
+    private static async Task<IResult> DownloadInspectionProtocol(ServiceDb db, string slug, Guid id, int revision, HttpContext http, CancellationToken ct)
+    {
+        if (await FindTenant(db, slug, ct) is not { } tenant) return ApiProblem.NotFound();
+        await using var tx = await db.ForTenant(tenant.Id, ct);
+        var actor = await Actor.Read(db, tenant, http, ct);
+        if (await FindRequest(db, tenant, id, ct) is not { } request || !InspectionStaff(actor, request) ||
+            !(await ElectricalFeatures.LoadPolicy(db, tenant, ct)).AvailableFor(actor, ElectricalFeatures.Inspections, false))
+            return ApiProblem.NotFound();
+        var file = await db.Set<InspectionProtocolFile>().AsNoTracking().SingleOrDefaultAsync(
+            x => x.TenantId == tenant.Id && x.RequestId == id && x.Revision == revision, ct);
+        if (file is null) return ApiProblem.NotFound();
+        if (!CryptographicOperations.FixedTimeEquals(file.Checksum, SHA256.HashData(file.Content)))
+            return ApiProblem.Error(503, "document_unavailable", "Der Beleg ist vorübergehend nicht verfügbar.");
+        http.Response.Headers.CacheControl = "private, no-store";
+        db.Audit.Add(new(tenant.Id, Guid.NewGuid(), actor.Key, $"inspection.protocol.download.v{revision}", id, DateTimeOffset.UtcNow));
+        await db.SaveChangesAsync(ct); await tx.CommitAsync(ct);
+        return Results.File(file.Content, "application/pdf", $"Elektropruefprotokoll-{id:N}-V{revision}.pdf");
     }
 
     private static InspectionFollowUp? ReadFollowUp(Inspection row) => row.FollowUp is null ? null : JsonSerializer.Deserialize<InspectionFollowUp>(row.FollowUp, Json);
@@ -231,7 +280,8 @@ public sealed record InspectionEvidence(string Basis, string Instrument, string 
 public sealed record InspectionCommand(string Action, Guid? AssetId = null, string? Template = null,
     InspectionEvidence? Evidence = null, string? Reason = null,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Correction = null,
-    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] InstrumentLink? RegisteredInstrument = null);
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] InstrumentLink? RegisteredInstrument = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] bool? Attested = null);
 public sealed record InstrumentLink(Guid Id, int Revision, DateOnly MeasuredOn);
 public sealed record InspectionFollowUp(string Status, string Correction, Guid AuthorId, DateTimeOffset RecordedAt,
     string? ReviewNote, Guid? ReviewerId, DateTimeOffset? ReviewedAt);

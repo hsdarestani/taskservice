@@ -28,6 +28,41 @@ public static partial class Endpoints
         return Results.Ok(new { tenant.Revision, Items = items, Forms = ServiceForms.Read(tenant) });
     }
 
+    private static async Task<IResult> ScopedFeatures(string slug, string? q, Guid? member, HttpContext http,
+        IConfiguration config, CancellationToken ct)
+    {
+        if (Operator(http, config) is null) return ApiProblem.Denied();
+        if (q?.Length > 120) return ApiProblem.Error(422, "invalid_search", "Der Suchbegriff ist zu lang.");
+        await using var db = OpenPlatform(config);
+        if (db is null) return PlatformUnavailable();
+        if (await db.Tenants.AsNoTracking().SingleOrDefaultAsync(t => t.Slug == slug, ct) is not { } tenant)
+            return ApiProblem.NotFound();
+        var staff = await FeatureStaff(db, tenant.Id, q?.Trim() ?? "", member, ct);
+        return Results.Ok(new { tenant.Revision, Denials = tenant.ScopedFeatureDenials, Staff = staff,
+            Features = ElectricalFeatures.Registry.Where(f => ElectricalFeatures.IsWorkforceScoped(f.Key)) });
+    }
+
+    private static Task<List<ScopedFeatureStaff>> FeatureStaff(ServiceDb db, Guid tenant, string term, Guid? member, CancellationToken ct) =>
+        db.Database.SqlQuery<ScopedFeatureStaff>(
+            $"SELECT member_id AS \"Id\", display_name AS \"Name\", member_role AS \"Role\" FROM ts.feature_staff({tenant},{term},{member})").ToListAsync(ct);
+
+    private static bool ValidScopedFeature(ScopedFeatureChange change) =>
+        ElectricalFeatures.IsWorkforceScoped(change.Key) && change.State is "disabled" or "default" &&
+        (change.Scope == "role" && change.Member is null && change.Role is not null && ElectricalFeatures.IsWorkforceRole(change.Role) ||
+         change.Scope == "member" && change.Role is null && change.Member is Guid id && id != Guid.Empty);
+
+    private static string ScopedFeatureKey(ScopedFeatureChange change) =>
+        change.Scope == "role" ? ElectricalFeatures.RoleDenial(change.Role!, change.Key) :
+            ElectricalFeatures.MemberDenial(change.Member!.Value, change.Key);
+
+    private static void SetScopedFeature(Tenant tenant, ScopedFeatureChange change)
+    {
+        var key = ScopedFeatureKey(change);
+        var next = tenant.ScopedFeatureDenials.Where(value => value != key);
+        if (change.State == "disabled") next = next.Append(key);
+        tenant.ScopedFeatureDenials = next.Order(StringComparer.Ordinal).ToArray();
+    }
+
     private static bool ValidFeatureChange(FeatureChange change) =>
         change is { Key: { Length: > 0 and <= 64 }, State: "enabled" or "disabled" or "default" } &&
         ElectricalFeatures.IsKnown(change.Key);
@@ -44,3 +79,6 @@ public static partial class Endpoints
 public sealed record FeatureView(string Key, string Label, string English, bool DefaultEnabled,
     string State, bool Effective, string? Parent, bool GloballyDisabled, bool Unlicensed);
 public sealed record FeatureChange(string Key, string State);
+
+public sealed record ScopedFeatureChange(string Scope, string Key, string State, string? Role = null, Guid? Member = null);
+public sealed record ScopedFeatureStaff(Guid Id, string Name, string Role);

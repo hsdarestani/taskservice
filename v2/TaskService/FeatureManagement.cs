@@ -28,6 +28,10 @@ public static partial class Endpoints
         return Results.Ok(new { tenant.Revision, Items = items, Forms = ServiceForms.Read(tenant) });
     }
 
+    private static bool ValidFeatureChange(FeatureChange change) =>
+        change is { Key: { Length: > 0 and <= 64 }, State: "enabled" or "disabled" or "default" } &&
+        ElectricalFeatures.IsKnown(change.Key);
+
     private static void SetFeatureOverride(Tenant tenant, FeatureChange change)
     {
         var next = tenant.FeatureOverrides.Where(value => value[1..] != change.Key);

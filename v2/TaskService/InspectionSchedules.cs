@@ -38,7 +38,7 @@ public static partial class Endpoints
         await db.Set<InspectionHistory>().AsNoTracking().Where(x => x.TenantId == tenant && x.RequestId == request && x.Action == "approve")
             .Select(x => (DateTimeOffset?)x.At).SingleOrDefaultAsync(ct);
 
-    private static DateOnly BerlinDay(DateTimeOffset at) => DateOnly.FromDateTime(
+    private static DateOnly ScheduleBerlinDay(DateTimeOffset at) => DateOnly.FromDateTime(
         TimeZoneInfo.ConvertTime(at, TimeZoneInfo.FindSystemTimeZoneById("Europe/Berlin")).DateTime);
 
     private static async Task<IResult> ListInspectionSchedules(ServiceDb db, string slug, string? status, string? q, Guid? cursor, HttpContext http, CancellationToken ct)
@@ -129,7 +129,6 @@ public static partial class Endpoints
         var old = body.Id is Guid id ? await latest.SingleOrDefaultAsync(x => x.Id == id, ct) : null;
         if (body.Id.HasValue && old is null) return ApiProblem.NotFound();
         if (tag != Tag(old?.Revision ?? 0)) return ApiProblem.Error(412, "stale_revision", "Der Eintrag wurde inzwischen geändert.");
-        var today = InspectionToday();
         var now = DateTimeOffset.UtcNow;
         var member = actor.Membership!.Id;
         InspectionScheduleVersion row;
@@ -169,7 +168,7 @@ public static partial class Endpoints
                 priorAt is null || completedAt is null || completedAt <= priorAt ||
                 await db.Set<InspectionScheduleVersion>().AnyAsync(x => x.TenantId == tenant.Id && x.CompletedRequestId == completed, ct))
                 return ApiProblem.Error(422, "schedule_completion", "Eine neue, passende, mängelfreie und geprüfte Prüfung derselben Anlage ist erforderlich.");
-            var day = BerlinDay(completedAt.Value);
+            var day = ScheduleBerlinDay(completedAt.Value);
             row = old with { Revision = old.Revision + 1, CompletedRequestId = completed,
                 DueOn = old.Kind == "periodic" ? day.AddMonths(old.IntervalMonths) : old.DueOn,
                 Status = old.Kind == "periodic" ? "open" : "closed", Note = body.Note.Trim(), MemberId = member, At = now };

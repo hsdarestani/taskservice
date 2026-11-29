@@ -12,6 +12,7 @@ public static partial class Endpoints
     {
         MapInstruments(group);
         MapQualifications(group);
+        MapInspectionSchedules(group);
         group.MapGet("/requests/{id:guid}/inspection", ReadInspection);
         group.MapPost("/requests/{id:guid}/inspection/commands", ChangeInspection)
             .WithMetadata(new RequestSizeLimitAttribute(65536));

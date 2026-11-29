@@ -157,6 +157,50 @@ with sync_playwright() as p:
     expect(panel.get_by_label("Beurteilung durch die prüfende Person")).to_have_value("fail")
     reviewer.close()
 
+    publisher = browser.new_context(viewport={"width":1366,"height":900}, ignore_https_errors=True,
+        extra_http_headers={"X-Test-Subject":"report-publisher","X-Test-Mfa":"1"})
+    publish_page = publisher.new_page()
+    publish_page.goto(f"{origin}/unternehmen/lab/betrieb/anfragen/{request_id}", wait_until="domcontentloaded")
+    publish_page.get_by_role("tab", name="Kundenprotokoll", exact=True).click()
+    pub = publish_page.locator(".inspection-publication")
+    expect(pub.get_by_role("heading", name="Prüfprotokolle für Kunden")).to_be_visible()
+    with publish_page.expect_download() as download:
+        pub.get_by_role("link", name="Kundenfassung zur Prüfung herunterladen").first.click()
+    customer_pdf = output / "inspection-customer-preview.pdf"
+    download.value.save_as(customer_pdf)
+    extracted = subprocess.check_output(["pdftotext", str(customer_pdf), "-"], text=True)
+    for term in ("Kundenfassung", "NICHT BESTANDEN", "QA-BROWSER-017", "Synthetic correction evidence"):
+        assert term in extracted, term
+    for private in ("QUAL-BROWSER-018", "CAL-BROWSER-017", "report-reviewer", "Synthetic independent review", "Synthetic review of corrective documentation"):
+        assert private not in extracted, private
+    pub.get_by_label("Begründung der Veröffentlichung / des Widerrufs").fill("Synthetic browser publication")
+    pub.get_by_label("Ich habe die aktuelle Kundenfassung geprüft und bestätige die Weitergabe an das zugeordnete Kundenkonto.").check()
+    publish_page.once("dialog", lambda dialog: dialog.accept())
+    pub.get_by_role("button", name="Kundenfassung veröffentlichen").click()
+    expect(pub.get_by_text("Veröffentlichte Kundenfassung", exact=False)).to_be_visible()
+
+    cust = browser.new_context(viewport={"width":1366,"height":900}, ignore_https_errors=True,
+        extra_http_headers={"X-Test-Subject":"customer-a"})
+    cp = cust.new_page()
+    cp.goto(f"{origin}/unternehmen/lab/anfragen/{request_id}", wait_until="domcontentloaded")
+    cp.get_by_role("tab", name="Kundenprotokoll", exact=True).click()
+    customer_area = cp.locator(".inspection-publication")
+    expect(cp.get_by_role("tab", name="Elektroprüfung", exact=True)).to_have_count(0)
+    with cp.expect_download() as download:
+        customer_area.get_by_role("link", name="Kundenprotokoll herunterladen").click()
+    delivered = output / "inspection-customer-delivered.pdf"
+    download.value.save_as(delivered)
+    assert delivered.read_bytes() == customer_pdf.read_bytes()
+    pub.get_by_label("Begründung der Veröffentlichung / des Widerrufs").fill("Synthetic revocation")
+    publish_page.once("dialog", lambda dialog: dialog.accept())
+    pub.get_by_role("button", name="Kundenzugriff widerrufen").click()
+    expect(pub.get_by_text("Keine Kundenfassung veröffentlicht.", exact=True)).to_be_visible()
+    customer_area.get_by_role("button", name="Aktualisieren").click()
+    expect(customer_area.get_by_role("link", name="Kundenprotokoll herunterladen")).to_have_count(0)
+    expect(customer_area.get_by_text("Hier erscheint Ihr Prüfprotokoll, sobald es veröffentlicht wurde.")).to_be_visible()
+    cust.close()
+    publisher.close()
+
     planner = browser.new_context(viewport={"width":390,"height":844}, ignore_https_errors=True,
         extra_http_headers={"X-Test-Subject":"admin-a","X-Test-Mfa":"1"})
     plan_page = planner.new_page()

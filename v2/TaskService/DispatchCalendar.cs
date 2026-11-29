@@ -10,8 +10,9 @@ public static partial class Endpoints
     {
         if (await FindTenant(db, slug, ct) is not { } tenant) return ApiProblem.NotFound();
         await using var tx = await db.ForTenant(tenant.Id, ct);
-        if (!(await Actor.Read(db, tenant, http, ct)).IsCompany) return ApiProblem.Denied();
-        if (!(await ElectricalFeatures.LoadPolicy(db, tenant, ct)).Available(ElectricalFeatures.Dispatch, true))
+        var actor = await Actor.Read(db, tenant, http, ct);
+        if (!actor.IsCompany) return ApiProblem.Denied();
+        if (!(await ElectricalFeatures.LoadPolicy(db, tenant, ct)).AvailableFor(actor, ElectricalFeatures.Dispatch, true))
             return ApiProblem.NotFound();
         if (Workflow.ResolveBerlinSlot(start, startFold) is not { } localStart ||
             Workflow.ResolveBerlinSlot(end, endFold) is not { } localEnd || localEnd <= localStart ||
@@ -36,7 +37,7 @@ public static partial class Endpoints
         var actor = await Actor.Read(db, tenant, http, ct);
         if (!actor.IsCompany && !actor.IsTechnician)
             return ApiProblem.Denied();
-        if (!(await ElectricalFeatures.LoadPolicy(db, tenant, ct)).Available(ElectricalFeatures.Dispatch, true))
+        if (!(await ElectricalFeatures.LoadPolicy(db, tenant, ct)).AvailableFor(actor, ElectricalFeatures.Dispatch, true))
             return ApiProblem.NotFound();
         if (view is not (null or "day" or "week" or "month") || date.Year is < 1900 or > 2100 ||
             (after is null) != (cursor is null))

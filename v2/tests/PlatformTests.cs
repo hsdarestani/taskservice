@@ -1124,6 +1124,58 @@ public sealed class PlatformTests(Lab lab) : IClassFixture<Lab>
     }
 
     [Fact]
+    public async Task BranchAssignmentsApplyRestrictionsAndProtectTenantBoundaries()
+    {
+        using var owner = lab.Client("platform-admin", mfa: true);
+        using var admin = lab.Client("admin-a", mfa: true);
+        using var tech = lab.Client("tech-a");
+        const string company = "/api/v1/platform/companies/lab";
+        const string otherCompany = "/api/v1/platform/companies/other";
+        var endpoint = company + "/branches";
+        var search = lab.Base() + "/search?q=qa";
+        Assert.Equal(HttpStatusCode.Forbidden, (await admin.GetAsync(endpoint)).StatusCode);
+        var snapshot = await owner.GetFromJsonAsync<JsonElement>(endpoint);
+        var revision = snapshot.GetProperty("revision").GetInt32();
+        object Branch(string operation, Guid? id = null, string? name = null) => new { action = "branch", branch = new { operation, id, name } };
+        object Assignment(Guid? id) => new { action = "branch_assignment", branchAssignment = new { member = lab.TechA, branch = id } };
+        object Denial(Guid id, string state) => new { action = "scoped_feature",
+            scopedFeature = new { scope = "branch", branch = id, key = ElectricalFeatures.Search, state } };
+        Task<HttpResponseMessage> Set(object body, int rev) => lab.Post(owner, company + "/commands", body, revision: rev);
+        Assert.Equal(HttpStatusCode.OK, (await Set(Branch("create", name: "QA Nord"), revision)).StatusCode);
+        revision++;
+        snapshot = await owner.GetFromJsonAsync<JsonElement>(endpoint);
+        var id = snapshot.GetProperty("branches").EnumerateArray().Single(x => x.GetProperty("name").GetString() == "QA Nord").GetProperty("id").GetGuid();
+        Assert.Equal(HttpStatusCode.Conflict, (await Set(Branch("create", name: "qa nord"), revision)).StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await Set(Assignment(Guid.NewGuid()), revision)).StatusCode);
+        var other = await owner.GetFromJsonAsync<JsonElement>(otherCompany + "/branches");
+        Assert.Equal(HttpStatusCode.NotFound, (await lab.Post(owner, otherCompany + "/commands", Branch("archive", id),
+            revision: other.GetProperty("revision").GetInt32())).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Set(Assignment(id), revision)).StatusCode);
+        revision++;
+        try
+        {
+            Assert.Equal(HttpStatusCode.Conflict, (await Set(Branch("archive", id), revision)).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await Set(Denial(id, "disabled"), revision)).StatusCode);
+            revision++;
+            Assert.Equal(HttpStatusCode.NotFound, (await tech.GetAsync(search)).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await admin.GetAsync(search)).StatusCode);
+            Assert.False((await tech.GetFromJsonAsync<JsonElement>(lab.Base())).GetProperty("searchAvailable").GetBoolean());
+            Assert.Equal(HttpStatusCode.OK, (await Set(Branch("rename", id, "QA Nord Neu"), revision)).StatusCode);
+            revision++;
+        }
+        finally
+        {
+            Assert.Equal(HttpStatusCode.OK, (await Set(Assignment(null), revision)).StatusCode);
+            revision++;
+            Assert.Equal(HttpStatusCode.OK, (await Set(Denial(id, "default"), revision)).StatusCode);
+            revision++;
+            Assert.Equal(HttpStatusCode.OK, (await Set(Branch("archive", id), revision)).StatusCode);
+        }
+        Assert.Equal(HttpStatusCode.OK, (await tech.GetAsync(search)).StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await Set(Assignment(id), revision + 1)).StatusCode);
+    }
+
+    [Fact]
     public async Task ScopedFeaturesRestrictRolesAndMembersWithoutGrantingAccess()
     {
         using var owner = lab.Client("platform-admin", mfa: true);

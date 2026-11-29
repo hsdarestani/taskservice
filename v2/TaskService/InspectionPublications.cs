@@ -55,6 +55,7 @@ public static partial class Endpoints
             revision = latest?.Sequence ?? 0,
             canPublish = available && permitted && request.CustomerKey is not null,
             canRevoke = permitted && latest?.Action == "publish",
+            recipientChanged = latest?.Action == "publish" && latest.RecipientKey != request.CustomerKey,
             publishedRevision = latest?.Action == "publish" ? (int?)latest.Revision : null,
             processingAvailable = available,
             versions = docs.Select(x => new { x.Revision, x.CreatedAt, sha256 = Convert.ToHexString(x.Checksum).ToLowerInvariant() })

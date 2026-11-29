@@ -4,7 +4,7 @@ import {useLoad} from './useLoad';
 import {send,sessionUrl,ApiError} from './api';
 
 type Version={revision:number;createdAt:string;sha256:string};
-type Publication={revision?:number;canPublish?:boolean;canRevoke?:boolean;publishedRevision?:number;processingAvailable?:boolean;versions?:Version[];published?:{revision:number;publishedAt:string}};
+type Publication={revision?:number;canPublish?:boolean;canRevoke?:boolean;recipientChanged?:boolean;publishedRevision?:number;processingAvailable?:boolean;versions?:Version[];published?:{revision:number;publishedAt:string}};
 export function InspectionPublicationPanel({api,id,token}:{api:string;id:string;token:string}){
  const {t}=useOwnerLocale();const url=api+'/requests/'+id+'/inspection-publication';
  const [refresh,setRefresh]=useState(0);const result=useLoad<Publication>(url,refresh);const data=result.data;
@@ -34,11 +34,11 @@ function Publisher({data,url,token,download,refresh}:{data:Publication;url:strin
   <p className="muted">{t('Kundenfassungen enthalten fachliche Angaben, aber keine internen Freigabebegründungen oder Qualifikationsnachweise. Prüfen Sie auch alle Freitexte vor Veröffentlichung.')}</p>
   <ul className="rows">{data.versions?.map(v=><li key={v.revision}><div><strong>{t('Dokumentversion')} {v.revision}</strong><small className="protocol-checksum">SHA-256: {v.sha256}</small></div><a href={download(v.revision)} onClick={()=>{if(v.revision===latest?.revision)setPreviewed(true);}}>{t('Kundenfassung zur Prüfung herunterladen')}</a></li>)}</ul>
   {error&&<p role="alert" className="notice">{error}</p>}
-  {(data.canPublish&&latest&&latest.revision!==data.publishedRevision||data.canRevoke)&&<form className="inspection-follow-up" onSubmit={e=>e.preventDefault()}>
+  {(data.canPublish&&latest&&(latest.revision!==data.publishedRevision||data.recipientChanged)||data.canRevoke)&&<form className="inspection-follow-up" onSubmit={e=>e.preventDefault()}>
    <label>{t('Begründung der Veröffentlichung / des Widerrufs')}<textarea required maxLength={1000} rows={3} value={reason} onChange={e=>setReason(e.target.value)} disabled={busy}/></label>
-   {data.canPublish&&latest&&latest.revision!==data.publishedRevision&&<label className="inspection-attestation"><input type="checkbox" checked={attested} disabled={busy||!previewed} onChange={e=>setAttested(e.target.checked)}/>{t('Ich habe die aktuelle Kundenfassung geprüft und bestätige die Weitergabe an das zugeordnete Kundenkonto.')}</label>}
+   {data.canPublish&&latest&&(latest.revision!==data.publishedRevision||data.recipientChanged)&&<label className="inspection-attestation"><input type="checkbox" checked={attested} disabled={busy||!previewed} onChange={e=>setAttested(e.target.checked)}/>{t('Ich habe die aktuelle Kundenfassung geprüft und bestätige die Weitergabe an das zugeordnete Kundenkonto.')}</label>}
    <div className="inspection-actions">
-    {data.canPublish&&latest&&latest.revision!==data.publishedRevision&&<button className="primary" type="button" disabled={busy||!reason.trim()||!attested} onClick={()=>void command('publish')}>{t('Kundenfassung veröffentlichen')}</button>}
+    {data.canPublish&&latest&&(latest.revision!==data.publishedRevision||data.recipientChanged)&&<button className="primary" type="button" disabled={busy||!reason.trim()||!attested} onClick={()=>void command('publish')}>{t('Kundenfassung veröffentlichen')}</button>}
     {data.canRevoke&&<button type="button" disabled={busy||!reason.trim()} onClick={()=>void command('revoke')}>{t('Kundenzugriff widerrufen')}</button>}
    </div>
    {data.canRevoke&&<small>{t('Der Widerruf sperrt zukünftige Downloads, nicht bereits heruntergeladene Dateien.')}</small>}

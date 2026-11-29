@@ -73,6 +73,7 @@ public sealed record Tenant(Guid Id, string Slug, string Name, string Accent, bo
     public string ServiceFormsJson { get; set; } = "{}";
     public string PlanCode { get; set; } = "custom";
     public string[] FeatureOverrides { get; set; } = [];
+    public string[] ScopedFeatureDenials { get; set; } = [];
     public string Lifecycle { get; set; } = "active";
     public string Name { get; set; } = Name;
     public string Accent { get; set; } = Accent;

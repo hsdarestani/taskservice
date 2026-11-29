@@ -78,10 +78,10 @@ public static partial class Endpoints
         var actor = await Actor.Read(db, tenant, http, ct);
         var policy = await ElectricalFeatures.LoadPolicy(db, tenant, ct);
         return Results.Ok(new { tenant.Slug, tenant.Name, tenant.Accent, IntakeAvailable = policy.CanSubmit(null),
-            IntegrationsAvailable = actor.Membership?.Role == "admin" && policy.Available(ElectricalFeatures.IntegrationInbox, true),
-            RegisterAvailable = actor.IsCompany && policy.Available(ElectricalFeatures.Register, false),
-            SearchAvailable = (actor.IsCompany || actor.IsTechnician) && policy.Available(ElectricalFeatures.Search, true),
-            DispatchAvailable = (actor.IsCompany || actor.IsTechnician) && policy.Available(ElectricalFeatures.Dispatch, true), Role = actor.Membership?.Role, PrivacyNoticeUrl = ReleaseGate.PrivacyNotice(config) });
+            IntegrationsAvailable = actor.Membership?.Role == "admin" && policy.AvailableFor(actor, ElectricalFeatures.IntegrationInbox, true),
+            RegisterAvailable = actor.IsCompany && policy.AvailableFor(actor, ElectricalFeatures.Register, false),
+            SearchAvailable = (actor.IsCompany || actor.IsTechnician) && policy.AvailableFor(actor, ElectricalFeatures.Search, true),
+            DispatchAvailable = (actor.IsCompany || actor.IsTechnician) && policy.AvailableFor(actor, ElectricalFeatures.Dispatch, true), Role = actor.Membership?.Role, PrivacyNoticeUrl = ReleaseGate.PrivacyNotice(config) });
     }
 
     private static async Task<IResult> Requests(ServiceDb db, string slug, Guid? cursor, string? view, string? q, HttpContext http, CancellationToken ct)
@@ -346,7 +346,7 @@ public static partial class Endpoints
                 {
                     if (appointment is null || appointment.TechnicianId != request.TechnicianId || request.State != "scheduled")
                         return ApiProblem.Error(409, "appointment_changed", "Bitte laden Sie den Kalender erneut.");
-                    if (!(await ElectricalFeatures.LoadPolicy(db, tenant, ct)).Available(ElectricalFeatures.Dispatch, true))
+                    if (!(await ElectricalFeatures.LoadPolicy(db, tenant, ct)).AvailableFor(actor, ElectricalFeatures.Dispatch, true))
                         return ApiProblem.NotFound();
                     endSlot = startSlot + (appointment.EndsAt - appointment.StartsAt);
                 }

@@ -3,11 +3,14 @@ import type { FormEvent } from 'react';
 import { useLocale } from './locale';
 import { useLoad } from './useLoad';
 import { ApiError, send } from './api';
+import { InstrumentPicker } from './InstrumentRegister';
+import type { RegisteredInstrument } from './InstrumentRegister';
+import { useOwnerLocale } from './ownerLocale';
 
 type Measurement={label:string;value:number;unit:string;note:string};
 type Evidence={basis:string;instrument:string;instrumentId:string;notes:string;assessment:string|null;measurements:Measurement[];defects:string};
 type FollowUp={status:string;correction:string;reviewNote?:string};
-type Snapshot={followUp?:FollowUp;revision:number;status?:string;template?:string;asset?:{id:string;label:string;reference:string};evidence?:Evidence;actions:string[];history:{revision:number;action:string;at:string;snapshot:{reason?:string;status:string;evidence:Evidence;followUp?:FollowUp}}[]};
+type Snapshot={instrument?:RegisteredInstrument;followUp?:FollowUp;revision:number;status?:string;template?:string;asset?:{id:string;label:string;reference:string};evidence?:Evidence;actions:string[];history:{revision:number;action:string;at:string;snapshot:{reason?:string;status:string;evidence:Evidence;instrument?:RegisteredInstrument;followUp?:FollowUp}}[]};
 type Assets={items:{id:string;label:string;reference:string}[];next?:string};
 const copy={
  de:{heading:'Elektroprüfung',intro:'Dokumentation der fachlichen Prüfung. Keine automatische Normkonformität oder Sicherheitsfreigabe.',loading:'Prüfung wird geladen …',asset:'Anlage',search:'Anlage suchen',choose:'Bitte auswählen',more:'Weitere Anlagen',first:'Erste Seite',template:'Prüfart',initial:'Erstprüfung',periodic:'Wiederholungsprüfung',repair:'Prüfung nach Instandsetzung',other:'Sonstige Prüfung',create:'Prüfung anlegen',none:'Keine Prüfung angelegt. Eine Administration muss zuerst eine Anlage zuordnen.',basis:'Prüfgrundlage / angewandte Vorgaben',instrument:'Messgerät',instrumentId:'Gerätekennung / Seriennummer',notes:'Fachliche Beurteilung und Prüfbedingungen',assessment:'Beurteilung durch die prüfende Person',pass:'Bestanden (fachliche Angabe)',fail:'Nicht bestanden',inconclusive:'Nicht abschließend beurteilbar',measurements:'Messwerte',label:'Messgröße / Messpunkt',value:'Messwert',unit:'Einheit',note:'Bemerkung',add:'Messwert hinzufügen',remove:'Entfernen',defects:'Mängel und Feststellungen',save:'Entwurf speichern',submit:'Zur Prüfung einreichen',approve:'Dokumentation freigeben',return:'Zur Überarbeitung zurückgeben',reason:'Begründung der Prüfentscheidung',history:'Änderungsverlauf',draft:'Entwurf',submitted:'Eingereicht',returned:'Zurückgegeben',approved:'Dokumentation geprüft',busy:'Wird gespeichert …',reload:'Neu laden',readonly:'Keine Bearbeitungsaktion verfügbar.',invalid:'Bitte vervollständigen Sie die Messwertzeilen.',confirm:'Prüfentscheidung verbindlich dokumentieren?',followUp:'Mängelbeseitigung',correction:'Durchgeführte Maßnahmen und Nachweise',record_correction:'Maßnahmen dokumentieren',review_correction:'Maßnahmen geprüft',return_correction:'Maßnahmen zur Überarbeitung zurückgeben',recorded:'Maßnahmen dokumentiert',reviewed:'Maßnahmen geprüft',open:'Offen',followHint:'Die ursprüngliche Prüfbeurteilung bleibt unverändert. Dies ersetzt keine erneute Prüfung oder Sicherheitsfreigabe.'},
@@ -38,6 +41,8 @@ function Editor({data,endpoint,token,onChange}:{data:Snapshot;endpoint:string;to
  const retry=useRef({fingerprint:'',key:crypto.randomUUID()});
  const initial=data.evidence??{basis:'',instrument:'',instrumentId:'',notes:'',assessment:null,measurements:[],defects:''};
  const [evidence,setEvidence]=useState(initial);
+ const [instrument,setInstrument]=useState<RegisteredInstrument|null>(data.instrument??null);
+ const {t:translate}=useOwnerLocale();
  const [rows,setRows]=useState(()=>initial.measurements.map(m=>({...m,value:String(m.value),id:crypto.randomUUID()})));
  const [reason,setReason]=useState('');
  const [correction,setCorrection]=useState(data.followUp?.correction??'');
@@ -57,7 +62,7 @@ function Editor({data,endpoint,token,onChange}:{data:Snapshot;endpoint:string;to
   e.preventDefault();
   const action=(e.nativeEvent as SubmitEvent).submitter?.getAttribute('value')??'save';
   if(rows.some(m=>!m.label.trim()||!m.unit.trim()||!m.value.trim()||!Number.isFinite(Number(m.value)))){setError(t.invalid);return;}
-  void command({action,evidence:{...evidence,measurements:rows.map(({id,...m})=>({...m,value:Number(m.value)}))}});
+  void command({action,registeredInstrument:instrument?{id:instrument.id,revision:instrument.revision,measuredOn:instrument.measuredOn}:null,evidence:{...evidence,measurements:rows.map(({id,...m})=>({...m,value:Number(m.value)}))}});
  }
  return <>
   {error&&<p role="alert" className="notice">{error}</p>}
@@ -77,7 +82,10 @@ function Editor({data,endpoint,token,onChange}:{data:Snapshot;endpoint:string;to
    <p><strong>{data.asset?.label}</strong> · {data.asset?.reference} · {label(data.template??'')} · {label(data.status)}</p>
    <form onSubmit={submit}>
     <fieldset disabled={!editable||busy} className="inspection-fields">
-     {(['basis','instrument','instrumentId'] as const).map(k=><label key={k}>{t[k]}<input maxLength={k==='basis'?300:k==='instrument'?160:120} value={evidence[k]} onChange={e=>setEvidence({...evidence,[k]:e.target.value})}/></label>)}
+     <label>{t.basis}<input maxLength={300} value={evidence.basis} onChange={e=>setEvidence({...evidence,basis:e.target.value})}/></label>
+     {editable&&<InstrumentPicker api={endpoint.split('/requests/')[0]} selected={instrument} disabled={busy} onSelect={value=>{setInstrument(value);if(value)setEvidence(current=>({...current,instrument:value.name,instrumentId:value.serial}));}}/>}
+     {(['instrument','instrumentId'] as const).map(k=><label key={k}>{t[k]}<input readOnly={!!instrument} maxLength={k==='instrument'?160:120} value={evidence[k]} onChange={e=>setEvidence({...evidence,[k]:e.target.value})}/></label>)}
+     {!editable&&<p className="muted">{instrument?translate('Kalibriernachweis / Referenz')+': '+instrument.certificateReference+' · '+instrument.calibratedOn+' — '+instrument.validUntil+' · '+translate('Messdatum')+': '+instrument.measuredOn:translate('Manuelle Angabe (nicht abgeglichen)')}</p>
      <h3>{t.measurements}</h3>
      {rows.map((m,i)=><div className="inspection-measurement" key={m.id}>
        {(['label','value','unit','note'] as const).map(k=><label key={k}>{t[k]}<input type={k==='value'?'number':'text'} step={k==='value'?'any':undefined} maxLength={k==='label'?160:k==='unit'?24:300} value={m[k]} onChange={e=>setRows(v=>v.map((r,j)=>j===i?{...r,[k]:e.target.value}:r))}/></label>)}
@@ -114,6 +122,7 @@ function Editor({data,endpoint,token,onChange}:{data:Snapshot;endpoint:string;to
     <summary>#{h.revision} · {label(h.action)} · <time dateTime={h.at}>{new Intl.DateTimeFormat(lang==='de'?'de-DE':'en-GB',{dateStyle:'medium',timeStyle:'short',timeZone:'Europe/Berlin'}).format(new Date(h.at))}</time></summary>
     <p>{label(h.snapshot.status)}</p>{h.snapshot.reason&&<p className="notice">{t.reason}: {h.snapshot.reason}</p>}
     {h.snapshot.followUp&&<p className="preserve">{t.followUp}: {h.snapshot.followUp.correction} · {label(h.snapshot.followUp.status)}</p>}
+    {h.snapshot.instrument&&<p>{translate('Kalibriernachweis / Referenz')}: {h.snapshot.instrument.certificateReference} · {h.snapshot.instrument.measuredOn}</p>}
     <p className="preserve">{h.snapshot.evidence.notes}</p><p className="preserve">{h.snapshot.evidence.defects}</p>
     <ul>{h.snapshot.evidence.measurements.map((m,i)=><li key={i}>{m.label}: {m.value} {m.unit} · {m.note}</li>)}</ul>
    </details>)}</div>

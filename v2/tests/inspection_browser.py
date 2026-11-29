@@ -1,5 +1,7 @@
 """Exercise real inspection UI against the disposable test tenant only."""
 import os
+import hashlib
+import subprocess
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 from pathlib import Path
@@ -103,12 +105,22 @@ with sync_playwright() as p:
     expect(panel.get_by_label("Beurteilung durch die prüfende Person")).to_have_value("fail")
     expect(panel.get_by_text("CAL-BROWSER-017", exact=False).first).to_be_visible()
     panel.get_by_label("Begründung der Prüfentscheidung").fill("Synthetic independent review")
+    expect(panel.get_by_role("button", name="Dokumentation freigeben")).to_be_disabled()
+    panel.get_by_label("Ich bestätige die fachliche Prüfung der Dokumentation.").check()
     page.once("dialog", lambda dialog: dialog.accept())
     panel.get_by_role("button", name="Dokumentation freigeben").click()
     expect(panel.get_by_text("Dokumentation geprüft", exact=False).first).to_be_visible()
     expect(panel.get_by_label("Beurteilung durch die prüfende Person")).to_have_value("fail")
     expect(panel.get_by_label("Beurteilung durch die prüfende Person")).to_be_disabled()
     assert_contrast(page, [".inspection-panel h2", ".inspection-panel h3", ".inspection-panel label"])
+    archive = panel.get_by_role("link", name="Prüfprotokoll herunterladen")
+    expect(archive).to_have_count(1)
+    with page.expect_download() as download:
+        archive.click()
+    first_pdf = output / "inspection-original.pdf"
+    download.value.save_as(first_pdf)
+    original_hash = hashlib.sha256(first_pdf.read_bytes()).hexdigest()
+    expect(panel.get_by_text("SHA-256: " + original_hash, exact=True)).to_be_visible()
     page.screenshot(path=output / "inspection-reviewed-desktop.png")
     reviewer.close()
 
@@ -120,9 +132,28 @@ with sync_playwright() as p:
 
     reviewer, page, panel = open_as("report-reviewer", "betrieb")
     panel.get_by_label("Begründung der Prüfentscheidung").fill("Synthetic review of corrective documentation")
+    panel.get_by_label("Ich bestätige die fachliche Prüfung der Dokumentation.").check()
     page.once("dialog", lambda dialog: dialog.accept())
     panel.get_by_role("button", name="Maßnahmen geprüft", exact=True).click()
     expect(panel.get_by_role("heading", name="Mängelbeseitigung · Maßnahmen geprüft")).to_be_visible()
+    archive = panel.get_by_role("link", name="Prüfprotokoll herunterladen")
+    expect(archive).to_have_count(2)
+    with page.expect_download() as download:
+        archive.first.click()
+    corrected_pdf = output / "inspection-corrective-actions.pdf"
+    download.value.save_as(corrected_pdf)
+    with page.expect_download() as download:
+        archive.last.click()
+    unchanged = output / "inspection-original-retrieved.pdf"
+    download.value.save_as(unchanged)
+    assert hashlib.sha256(unchanged.read_bytes()).hexdigest() == original_hash
+    for file in (first_pdf, corrected_pdf):
+        extracted = subprocess.check_output(["pdftotext", str(file), "-"], text=True)
+        for term in ("Elektroprüfprotokoll", "NICHT BESTANDEN", "QA-BROWSER-017", "QUAL-BROWSER-018", "report-reviewer"):
+            assert term in extracted, (term, file.name)
+        if file == corrected_pdf:
+            assert "Synthetic correction evidence" in extracted
+        subprocess.run(["pdftoppm", "-f", "1", "-l", "1", "-scale-to", "1200", "-png", str(file), str(file.with_suffix(""))], check=True)
     expect(panel.get_by_label("Beurteilung durch die prüfende Person")).to_have_value("fail")
     reviewer.close()
 

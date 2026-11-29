@@ -7,7 +7,7 @@ export const plans: Record<string, string> = {
   essential: 'Essential', professional: 'Professional', enterprise: 'Enterprise', custom: 'Individuell',
 };
 type Snapshot = {
-  revision: number; withheld: string[]; features: { key: string; label: string }[];
+  revision: number; withheld: string[]; features: { key: string; label: string; english: string }[];
   history: { revision: number; recordedAt: string; withheld: string[] }[];
 };
 export function PolicyCenter({ csrfToken }: { csrfToken: string }) {
@@ -30,7 +30,8 @@ function PolicyScope({ scope, csrfToken }: { scope: string; csrfToken: string })
   const [result, setResult] = useState('');
   const [error, setError] = useState('');
   const withheld = draft ?? snapshot.data?.withheld ?? [];
-  const visible = snapshot.data?.features.filter(f => f.label.toLocaleLowerCase('de').includes(query.trim().toLocaleLowerCase('de'))) ?? [];
+  const normalize = (value: string) => value.toLocaleLowerCase('de').replaceAll('ä', 'ae').replaceAll('ö', 'oe').replaceAll('ü', 'ue').replaceAll('ß', 'ss');
+  const visible = snapshot.data?.features.filter(f => normalize(f.label + ' ' + f.english + ' ' + f.key).includes(normalize(query.trim()))) ?? [];
   function change(keys: string[], block: boolean) {
     setResult('');
     setDraft(block ? [...new Set([...withheld, ...keys])] : withheld.filter(key => !keys.includes(key)));

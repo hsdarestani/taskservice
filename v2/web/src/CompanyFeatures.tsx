@@ -5,6 +5,7 @@ import { ServiceFormEditor, emptyForm } from './ServiceFormEditor';
 import type { ServiceForm } from './ServiceFormEditor';
 import { useLoad } from './useLoad';
 import { ScopedFeatures } from './ScopedFeatures';
+import { Branches } from './Branches';
 
 type State = 'default' | 'enabled' | 'disabled';
 type Feature = { key: string; label: string; english: string; effective: boolean; defaultEnabled: boolean; globallyDisabled: boolean; unlicensed: boolean; parent?: string; state: State };
@@ -86,6 +87,7 @@ export function CompanyFeatures({ companyPath, revision, csrfToken, onChange }: 
         companyPath={companyPath} csrfToken={csrfToken} revision={registry.data.revision} refresh={onChange}
         service={item.key.slice(8)} label={item.label} initial={registry.data.forms[item.key.slice(8)] ?? emptyForm}/>}
     </div>)}
+    <Branches companyPath={companyPath} revision={revision} csrfToken={csrfToken} onChange={onChange}/>
     <ScopedFeatures companyPath={companyPath} revision={revision} csrfToken={csrfToken} onChange={onChange}/>
   </section>;
 }

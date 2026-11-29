@@ -85,7 +85,7 @@ function Editor({data,endpoint,token,onChange}:{data:Snapshot;endpoint:string;to
      <label>{t.basis}<input maxLength={300} value={evidence.basis} onChange={e=>setEvidence({...evidence,basis:e.target.value})}/></label>
      {editable&&<InstrumentPicker api={endpoint.split('/requests/')[0]} selected={instrument} disabled={busy} onSelect={value=>{setInstrument(value);if(value)setEvidence(current=>({...current,instrument:value.name,instrumentId:value.serial}));}}/>}
      {(['instrument','instrumentId'] as const).map(k=><label key={k}>{t[k]}<input readOnly={!!instrument} maxLength={k==='instrument'?160:120} value={evidence[k]} onChange={e=>setEvidence({...evidence,[k]:e.target.value})}/></label>)}
-     {!editable&&<p className="muted">{instrument?translate('Kalibriernachweis / Referenz')+': '+instrument.certificateReference+' · '+instrument.calibratedOn+' — '+instrument.validUntil+' · '+translate('Messdatum')+': '+instrument.measuredOn:translate('Manuelle Angabe (nicht abgeglichen)')}</p>
+     {!editable&&<p className="muted">{instrument?translate('Kalibriernachweis / Referenz')+': '+instrument.certificateReference+' · '+instrument.calibratedOn+' — '+instrument.validUntil+' · '+translate('Messdatum')+': '+instrument.measuredOn:translate('Manuelle Angabe (nicht abgeglichen)')}</p>}
      <h3>{t.measurements}</h3>
      {rows.map((m,i)=><div className="inspection-measurement" key={m.id}>
        {(['label','value','unit','note'] as const).map(k=><label key={k}>{t[k]}<input type={k==='value'?'number':'text'} step={k==='value'?'any':undefined} maxLength={k==='label'?160:k==='unit'?24:300} value={m[k]} onChange={e=>setRows(v=>v.map((r,j)=>j===i?{...r,[k]:e.target.value}:r))}/></label>)}

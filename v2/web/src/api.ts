@@ -27,6 +27,7 @@ export type Detail = RequestRow & {
   description: string;
   canReadInternal: boolean;
   inspectionAvailable?: boolean;
+  inspectionPublicationAvailable?: boolean;
   contactName?: string;
   contactPhone?: string;
   photos: { id: string; ordinal: number; scanStatus: 'pending' | 'clean' | 'quarantined' | 'failed' }[];

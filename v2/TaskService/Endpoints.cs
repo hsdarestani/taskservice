@@ -156,6 +156,8 @@ public static partial class Endpoints
             TechnicianId = staff ? request.TechnicianId : null,
             CanReadInternal = staff,
             InspectionAvailable = staff && (await ElectricalFeatures.LoadPolicy(db, tenant, ct)).AvailableFor(actor, ElectricalFeatures.Inspections, false),
+            InspectionPublicationAvailable = staff ? await CanPublishInspection(db, tenant, actor, ct) :
+                request.CustomerKey == actor.Key && (await ElectricalFeatures.LoadPolicy(db, tenant, ct)).AvailableFor(actor, ElectricalFeatures.Inspections, false),
             request.ServiceCategory, ServiceLabel = ElectricalFeatures.CategoryLabel(request.ServiceCategory),
             IntakeAnswers = JsonSerializer.Deserialize<RecordedAnswer[]>(request.IntakeAnswersJson, Json),
             ContactName = actor.IsCompany ? request.ContactName : null,

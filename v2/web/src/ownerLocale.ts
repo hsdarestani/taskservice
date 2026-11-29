@@ -710,7 +710,24 @@ const english: Record<string,string> = {
   "Archivierte Prüfprotokolle": "Archived inspection protocols",
   "Unveränderliche PDF-Versionen mit dokumentierter Freigabe; keine qualifizierte elektronische Signatur.": "Immutable PDF versions with recorded approval; not a qualified electronic signature.",
   "Dokumentversion": "Document version",
-  "Prüfprotokoll herunterladen": "Download inspection protocol"
+  "Prüfprotokoll herunterladen": "Download inspection protocol",
+  "Prüfprotokolle für Kunden": "Customer inspection protocols",
+  "Kundenprotokoll herunterladen": "Download customer protocol",
+  "Hier erscheint Ihr Prüfprotokoll, sobald es veröffentlicht wurde.": "Your inspection protocol will appear here once it has been published.",
+  "Veröffentlichte Kundenfassung": "Published customer version",
+  "Keine Kundenfassung veröffentlicht.": "No customer version published.",
+  "Veröffentlichung deaktiviert. Ein Widerruf bleibt möglich.": "Publishing is disabled. Access can still be revoked.",
+  "Kundenfassungen enthalten fachliche Angaben, aber keine internen Freigabebegründungen oder Qualifikationsnachweise. Prüfen Sie auch alle Freitexte vor Veröffentlichung.": "Customer copies contain technical findings but exclude internal approval reasons and qualification evidence. Review all free-text entries before publishing.",
+  "Kundenfassung zur Prüfung herunterladen": "Download customer copy for review",
+  "Begründung der Veröffentlichung / des Widerrufs": "Reason for publication / revocation",
+  "Ich habe die aktuelle Kundenfassung geprüft und bestätige die Weitergabe an das zugeordnete Kundenkonto.": "I reviewed the current customer copy and confirm sharing it with the linked customer account.",
+  "Kundenfassung veröffentlichen": "Publish customer copy",
+  "Kundenzugriff widerrufen": "Revoke customer access",
+  "Der Widerruf sperrt zukünftige Downloads, nicht bereits heruntergeladene Dateien.": "Revocation blocks future downloads, not files already downloaded.",
+  "Ein zugeordnetes Kundenkonto und die ausdrückliche Prüfung der Kundenfassung sind erforderlich.": "A linked customer account and explicit review of the customer copy are required.",
+  "Nur die aktuelle unveränderte Kundenfassung kann veröffentlicht werden.": "Only the current unchanged customer copy can be published.",
+  "Bitte begründen Sie die Veröffentlichung oder den Widerruf.": "Provide a reason for publication or revocation.",
+  "Kundenprotokoll": "Customer protocol"
 };
 export function ownerText(locale: 'de'|'en', message: string, values: Record<string,string|number> = {}) {
   if (typeof message !== 'string') return '';

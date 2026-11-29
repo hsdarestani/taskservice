@@ -142,7 +142,7 @@ function App() {
 
 // The active workspace section is a real view, not a scroll target in an endless page.
 const WorkspaceSectionContext = createContext('overview');
-const workspaceLabels = { platform: 'Plattformverwaltung', company: 'Servicebetrieb', technician: t("Technik") };
+const workspaceLabels = { platform: 'Plattformverwaltung', company: 'Servicebetrieb', technician: 'Technik' };
 const workspaceMenus = {
   platform: [{ name: 'Übersicht', id: 'overview', icon: LayoutDashboard },
     { name: 'Unternehmen', id: 'companies', icon: Building2 }, { name: 'Funktionsverwaltung', id: 'features', icon: Plug }, { name: 'Änderungsprotokoll', id: 'audit', icon: ShieldCheck }],

@@ -89,3 +89,14 @@ dialog[open] { animation:ts-dialog-enter var(--ts-duration-normal) var(--ts-ease
 @media (prefers-reduced-motion:reduce) {
   *,*::before,*::after { animation-duration:.01ms!important; transition-duration:.01ms!important; scroll-behavior:auto!important; }
 }
+
+/* Give the extra appearance control its own wrapping row on narrow workspaces. */
+:root[data-theme="dark"] .customer-header { background-color:var(--ts-surface); }
+@media(max-width:600px) {
+  .workspace-top { flex-wrap:wrap; align-items:center; }
+  .workspace-top > .workspace-breadcrumb { flex:1 1 100%; max-width:100%; }
+  .workspace-top > .workspace-top-actions { flex:1 1 100%; min-width:0; max-width:100%; justify-content:flex-end; gap:5px; }
+  .workspace-top-actions .ws-search-trigger { min-width:0; max-width:100%; }
+  .customer-header-inner > .theme-control { margin-inline-start:auto; }
+  .customer-header-inner .customer-company { white-space:normal; overflow-wrap:anywhere; }
+}

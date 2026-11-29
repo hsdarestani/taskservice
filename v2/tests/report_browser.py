@@ -179,6 +179,16 @@ with sync_playwright() as playwright:
             desk_page = desk.new_page()
             desk_page.goto(origin + "/unternehmen/lab/" + route, wait_until="domcontentloaded")
             expect(desk_page.get_by_role("heading", name=heading, exact=True)).to_be_visible()
+            if width == 390:
+                desk_page.get_by_role("combobox", name="Sprache").select_option("en")
+                expect(desk_page.locator("html")).to_have_attribute("lang", "en")
+                translated = {"betrieb":"Service overview","technik":"My jobs","konto":"My requests"}[route]
+                expect(desk_page.get_by_role("heading", name=translated, exact=True)).to_be_visible()
+                if route in ("betrieb","technik"):
+                    expect(desk_page.get_by_label("Search requests")).to_be_visible()
+                    expect(desk_page.get_by_label("Sort by")).to_be_visible()
+                desk_page.get_by_role("combobox", name="Language").select_option("de")
+                expect(desk_page.get_by_role("heading", name=heading, exact=True)).to_be_visible()
             expect(desk_page.get_by_role("link", name="Testvorgang", exact=False).first).to_be_visible()
             assert desk_page.evaluate("document.documentElement.scrollWidth") <= width
             if width == 390:

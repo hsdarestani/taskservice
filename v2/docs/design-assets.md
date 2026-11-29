@@ -6,6 +6,7 @@ The customer portal retains the stock-photo subjects already wired into the appr
 | --- | --- |
 | repair.webp | [32588548](https://www.pexels.com/photo/32588548/) |
 | cleaning.webp | [8055202](https://www.pexels.com/photo/8055202/) |
+| electric-hero-800.webp / electric-hero-1600.webp | [17842832 — Fatih Yurtman](https://www.pexels.com/photo/electrician-by-fuse-box-17842832/) |
 | electric.webp | [20500461](https://www.pexels.com/photo/20500461/) |
 | garden.webp | [5027602](https://www.pexels.com/photo/5027602/) |
 | furniture.webp | [31755424](https://www.pexels.com/photo/31755424/) |

@@ -179,6 +179,7 @@ app.MapGet("/api/v1/session", (HttpContext http, IAntiforgery antiforgery) =>
         email = nativeIdentity ? http.User.FindFirst("email")?.Value : null,
         native = nativeIdentity,
         demo = NativeIdentity.Demo(app.Configuration),
+        demoTenant = NativeIdentity.Demo(app.Configuration) ? app.Configuration["Routing:DefaultTenantSlug"] : null,
         mailEnabled = !NativeIdentity.MailHeld(app.Configuration)
     }));
 app.MapGet("/api/v1/login", (string? returnTo, string? mode) =>

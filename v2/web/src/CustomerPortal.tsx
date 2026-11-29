@@ -107,7 +107,7 @@ export function CustomerHome({ base, api, company, session, categories, catalogE
             <div className="discovery-trust"><span><CheckCircle2 size={16} aria-hidden/> {t("Unkompliziert")}</span>
               <span><ShieldCheck size={16} aria-hidden/> {t("Direkt zum Servicebetrieb")}</span></div>
           </div>
-          <div className="discovery-hero-image"><img src="/services/electric.webp" alt="" width="700" height="660"/>
+          <div className="discovery-hero-image"><img src="/services/electric-hero-800.webp" srcSet="/services/electric-hero-800.webp 800w, /services/electric-hero-1600.webp 1600w" sizes="(max-width: 760px) 100vw, (max-width: 1320px) 50vw, 660px" alt="" width="1600" height="1067" fetchPriority="high" decoding="async"/>
             <div className="discovery-hero-image-note"><CheckCircle2 size={20} aria-hidden/>
               <span><strong>{t("Alles an einem Ort")}</strong><small>{t("Deine Anfragen jederzeit im Blick")}</small></span></div>
           </div>

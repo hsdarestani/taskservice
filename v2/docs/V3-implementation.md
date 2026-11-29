@@ -77,6 +77,8 @@ The V3 demo application revision 20e2ce6 was deployed successfully, including mi
 
 This branch implements owner-only atomic bulk company feature overrides, retaining global/plan exclusions, parent dependencies, revision guards, idempotency and per-feature audit records. The company feature list supports filtered bulk operations with confirmation and searches German labels, English labels and stable keys. Platform policy search uses the same fields. Workspace search includes request descriptions, category identifiers, exact request UUIDs and visible register details; contact names and telephone numbers are searchable only by company staff, not technicians. Existing tenant and assignment restrictions remain enforced. Automated integration tests are added; CI and live acceptance are pending.
 
+The first increment now also registers default-on report and invoice processing controls. A disabled control suppresses new submissions, uploads, review and publication operations at the API as well as the UI; authorized document retrieval, existing accepted idempotent retries, revocation, and queued security processing remain available. This deliberately pauses processing rather than removing access to retained business records. Existing completion prerequisites are not bypassed. Integration tests cover pause, replay, download and revocation. The feature registry now contains 25 entries (18 electrical services and seven business controls).
+
 ### Remaining V3.1 acceptance
 
 - Verify each demo role and enabled module in the deployed environment.

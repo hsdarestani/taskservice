@@ -26,6 +26,12 @@ with sync_playwright() as playwright:
     platform_page = platform.new_page()
     platform_page.goto(origin + "/plattform", wait_until="domcontentloaded")
     expect(platform_page.get_by_role("heading", name="Plattformübersicht")).to_be_visible()
+    appearance = platform_page.get_by_role("combobox", name="Darstellung", exact=True)
+    appearance.select_option("dark")
+    expect(platform_page.locator("html")).to_have_attribute("data-theme", "dark")
+    assert platform_page.locator(".workspace-main .panel").first.evaluate("(el) => getComputedStyle(el).backgroundColor") != "rgb(255, 255, 255)"
+    platform_page.screenshot(path=output / "v3-dark-platform-desktop.png")
+    appearance.select_option("light")
     platform_page.get_by_role("link", name="Funktionsverwaltung").click()
     platform_page.get_by_label("Geltungsbereich").select_option("enterprise")
     platform_page.get_by_role("searchbox", name="Funktionen durchsuchen").fill("Smart Home")
@@ -165,6 +171,13 @@ with sync_playwright() as playwright:
             expect(desk_page.get_by_role("heading", name=heading, exact=True)).to_be_visible()
             expect(desk_page.get_by_role("link", name="Testvorgang", exact=False).first).to_be_visible()
             assert desk_page.evaluate("document.documentElement.scrollWidth") <= width
+            if width == 390:
+                appearance = desk_page.get_by_role("combobox", name="Darstellung", exact=True)
+                appearance.select_option("dark")
+                expect(desk_page.locator("html")).to_have_attribute("data-theme", "dark")
+                assert desk_page.evaluate("document.documentElement.scrollWidth") <= width
+                desk_page.screenshot(path=output / f"v3-dark-{route}-mobile.png")
+                appearance.select_option("light")
             if route == "betrieb":
                 desk_page.get_by_label("Vorgang suchen").fill("Testvorgang")
                 desk_page.get_by_role("button", name="Suchen", exact=True).click()

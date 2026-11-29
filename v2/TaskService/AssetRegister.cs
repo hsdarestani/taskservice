@@ -13,7 +13,7 @@ public static partial class Endpoints
         await using var tx = await db.ForTenant(tenant.Id, ct);
         var actor = await Actor.Read(db, tenant, http, ct);
         if (!actor.IsCompany) return ApiProblem.Denied();
-        if (!(await ElectricalFeatures.LoadPolicy(db, tenant, ct)).Available(ElectricalFeatures.Register, false)) return ApiProblem.NotFound();
+        if (!(await ElectricalFeatures.LoadPolicy(db, tenant, ct)).AvailableFor(actor, ElectricalFeatures.Register, false)) return ApiProblem.NotFound();
         if (q?.Length > 100) return ApiProblem.Error(422, "invalid_search", "Der Suchbegriff ist zu lang.");
         var scoped = db.Set<RegisterEntry>().AsNoTracking().Where(r => r.TenantId == tenant.Id);
         var current = parent.HasValue ? await scoped.SingleOrDefaultAsync(r => r.Id == parent, ct) : null;
@@ -49,7 +49,7 @@ public static partial class Endpoints
         await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock_shared(hashtextextended('electrical:policy',0))", ct);
         await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock_shared(hashtextextended({"platform:" + slug},0))", ct);
         if (await FindTenant(db, slug, ct) is not { } current ||
-            !(await ElectricalFeatures.LoadPolicy(db, current, ct)).Available(ElectricalFeatures.Register, false)) return ApiProblem.NotFound();
+            !(await ElectricalFeatures.LoadPolicy(db, current, ct)).AvailableFor(actor, ElectricalFeatures.Register, false)) return ApiProblem.NotFound();
         const string operation = "save-register";
         var hash = SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { body, tag }, Json));
         await Lock(db, $"{tenant.Id}:{actor.Key}:{operation}:{key}", ct);

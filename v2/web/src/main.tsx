@@ -10,7 +10,7 @@ import type { ServiceCategory } from './CustomerPortal';
 import { useLoad } from './useLoad';
 import { navigationForRole, resolveWorkspaceAccess } from './workspaceAccess';
 import { SearchableSelect } from './SearchableSelect';
-import { chooseLocale, useLocale, textFor } from './locale';
+import { chooseLocale, useLocale, textFor, initializeLocale } from './locale';
 import { ThemeControl } from './ThemeControl';
 import { initializeTheme } from './theme';
 import { AssetRegister } from './AssetRegister';
@@ -1012,6 +1012,7 @@ if (slug && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug))
   document.querySelector<HTMLLinkElement>('link[rel="manifest"]')!.href = api + '/manifest.webmanifest';
 
 initializeTheme();
+initializeLocale();
 createRoot(document.getElementById('root')!).render(<App/>);
 if ('serviceWorker' in navigator)
   void navigator.serviceWorker.register('/sw.js').catch(() => { /* Online access remains available. */ });

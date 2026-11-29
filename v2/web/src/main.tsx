@@ -11,6 +11,8 @@ import { useLoad } from './useLoad';
 import { navigationForRole, resolveWorkspaceAccess } from './workspaceAccess';
 import { SearchableSelect } from './SearchableSelect';
 import { chooseLocale, useLocale, textFor } from './locale';
+import { ThemeControl } from './ThemeControl';
+import { initializeTheme } from './theme';
 import { AssetRegister } from './AssetRegister';
 import { WorkspaceSearch } from './WorkspaceSearch';
 import { DispatchCalendar } from './DispatchCalendar';
@@ -23,6 +25,8 @@ import './portal.css';
 import './taskservice-one.css';
 import './request-detail.css';
 import './taskservice-product.css';
+import './theme-palette.css';
+import './design-system.css';
 
 const states: Record<string, string> = {
   received: 'Eingegangen', verified: 'Bestätigt', under_review: 'In Prüfung',
@@ -95,10 +99,10 @@ function App() {
     <strong>DEMO</strong><span>Nur Testdaten verwenden.{session.data.mailEnabled === false && ' E-Mail-Versand ist deaktiviert.'}</span>
   </aside>;
   if (path[0] === 'anmelden' && session.data.native) return <>{demoBanner}
-    <header className="bar"><Wordmark href="/"/></header>
+    <header className="bar"><Wordmark href="/"/><ThemeControl/></header>
     <main id="inhalt" className="account-main"><NativeLogin session={session.data}/></main></>;
   if (path[0] === 'demo-datenschutz' && session.data.demo) return <>{demoBanner}
-    <header className="bar"><Wordmark href="/"/></header>
+    <header className="bar"><Wordmark href="/"/><ThemeControl/></header>
     <main id="inhalt" className="account-main"><Panel><h1>Datenschutzhinweis zur Demo</h1>
       <p>Verwende ausschließlich Testdaten. Gib keine echten Kundendaten, vertraulichen Informationen oder privaten Dokumente ein.</p>
       <p>Die Demo speichert die Anmeldedaten deines Testkontos, geschützte Sitzungsschlüssel sowie die von dir erstellten Testanfragen.</p>
@@ -125,7 +129,7 @@ function App() {
   return <>{demoBanner}
     <a className="skip" href="#inhalt">Zum Inhalt</a>
     {portal === 'customer' ? <div className="consumer-account">
-      {company.data ? <CustomerHeader base={base} company={company.data}/> : <header className="bar"><Wordmark href="/"/></header>}
+      {company.data ? <CustomerHeader base={base} company={company.data}/> : <header className="bar"><Wordmark href="/"/><ThemeControl/></header>}
       <main id="inhalt" className="account-main">{body}</main>
       {company.data && <CustomerNav base={base} allowRequest={company.data.intakeAvailable} account/>}
     </div> : <Workspace portal={portal} company={company.data} signedIn={session.data.signedIn} logout={logout}>{body}</Workspace>}
@@ -159,7 +163,7 @@ function WorkspaceGate({ portal, access, companyName, accountEmail }: {
     : access === 'unavailable' ? 'Die Berechtigungsprüfung ist derzeit nicht erreichbar. Dies bedeutet nicht, dass dein Konto gesperrt ist.'
     : 'Die aktuelle Anmeldung hat keine Berechtigung für diesen Arbeitsbereich. Melde dich bei Bedarf mit dem richtigen Arbeitskonto an.';
   return <div className="workspace-gate">
-    <header className="workspace-gate-top"><Wordmark href={base || '/'}/><span>{companyName || workspaceLabels[portal]}</span></header>
+    <header className="workspace-gate-top"><Wordmark href={base || '/'}/><span>{companyName || workspaceLabels[portal]}</span><ThemeControl/></header>
     <main id="inhalt" className="workspace-gate-main"><div className="workspace-gate-card">
       <div className="workspace-gate-icon"><LockKeyhole size={25} aria-hidden/></div>
       <p className="eyebrow">Sicherer Arbeitsbereich</p><h1>{heading}</h1><p>{message}</p>
@@ -211,7 +215,7 @@ function Workspace({ portal, company, signedIn, logout, children }: {
       <header className="workspace-top">
         <div className="workspace-breadcrumb"><span>TaskService</span><ChevronRight size={14} aria-hidden/>
           <strong>{company?.name || t(workspaceLabels[portal])}</strong></div>
-        <div className="workspace-top-actions">{portal !== 'platform' && company?.searchAvailable && <WorkspaceSearch api={api} root={root}/>}<label className="workspace-language"><select aria-label={lang === 'de' ? 'Sprache' : 'Language'} value={lang} onChange={e => chooseLocale(e.target.value)}>
+        <div className="workspace-top-actions"><ThemeControl/>{portal !== 'platform' && company?.searchAvailable && <WorkspaceSearch api={api} root={root}/>}<label className="workspace-language"><select aria-label={lang === 'de' ? 'Sprache' : 'Language'} value={lang} onChange={e => chooseLocale(e.target.value)}>
             <option value="de" lang="de">DE</option><option value="en" lang="en">EN</option></select></label><span className="workspace-role-tag">{t(portal === 'platform' ? 'Plattformadmin' : company?.role === 'dispatcher' ? 'Prüfung' : portal === 'technician' ? 'Technik' : 'Administration')}</span>
           {signedIn && <button className="workspace-signout" onClick={logout}><LogOut size={16} aria-hidden/><span>{t('Abmelden')}</span></button>}
         </div>
@@ -1007,6 +1011,7 @@ function Chat({ session, id, channel, title }: { session: Session; id?: string; 
 if (slug && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug))
   document.querySelector<HTMLLinkElement>('link[rel="manifest"]')!.href = api + '/manifest.webmanifest';
 
+initializeTheme();
 createRoot(document.getElementById('root')!).render(<App/>);
 if ('serviceWorker' in navigator)
   void navigator.serviceWorker.register('/sw.js').catch(() => { /* Online access remains available. */ });

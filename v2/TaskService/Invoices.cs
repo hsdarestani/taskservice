@@ -106,8 +106,6 @@ public static partial class Endpoints
         var key = http.Request.Headers["Idempotency-Key"].ToString();
         if (InvoicePreconditions(tag, key) is { } error)
             return error;
-        if (!(await ElectricalFeatures.LoadPolicy(db, tenant, ct)).Available(ElectricalFeatures.InvoiceProcessing, true))
-            return ApiProblem.NotFound();
 
         if (!MediaTypeHeaderValue.TryParse(http.Request.ContentType, out var mediaType))
             return ApiProblem.Error(415, "unsupported_invoice", "Bitte laden Sie eine PDF- oder XML-Rechnung hoch.");
@@ -131,6 +129,8 @@ public static partial class Endpoints
         var fingerprint = SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { id, tag, name, contentType, checksum }, Json));
         if (await db.Commands.FindAsync([tenant.Id, actor.Key, operation, key], ct) is { } previous)
             return Replay(http, previous, fingerprint);
+        if (!(await ElectricalFeatures.LoadPolicy(db, tenant, ct)).Available(ElectricalFeatures.InvoiceProcessing, true))
+            return ApiProblem.NotFound();
 
         var invoice = invoiceId is Guid existing ? await FindInvoice(db, tenant, id, existing, ct) : null;
         if (invoiceId is not null && invoice is null)
@@ -192,8 +192,6 @@ public static partial class Endpoints
         };
         if (!permissions.Contains(required))
             return ApiProblem.Denied();
-        if (body.Action != "revoke" && !(await ElectricalFeatures.LoadPolicy(db, tenant, ct)).Available(ElectricalFeatures.InvoiceProcessing, true))
-            return ApiProblem.NotFound();
 
         var tag = http.Request.Headers.IfMatch.ToString();
         var key = http.Request.Headers["Idempotency-Key"].ToString();
@@ -203,6 +201,8 @@ public static partial class Endpoints
         var fingerprint = SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { body, tag }, Json));
         if (await db.Commands.FindAsync([tenant.Id, actor.Key, operation, key], ct) is { } previous)
             return Replay(http, previous, fingerprint);
+        if (body.Action != "revoke" && !(await ElectricalFeatures.LoadPolicy(db, tenant, ct)).Available(ElectricalFeatures.InvoiceProcessing, true))
+            return ApiProblem.NotFound();
         if (tag != Tag(invoice.Revision))
             return ApiProblem.Error(412, "stale_revision", "Die Rechnung wurde inzwischen geändert.");
         var current = (await FindInvoiceVersion(db, invoice, invoice.CurrentVersion, ct))!;

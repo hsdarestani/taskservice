@@ -12,6 +12,7 @@ import { navigationForRole, resolveWorkspaceAccess } from './workspaceAccess';
 import { SearchableSelect } from './SearchableSelect';
 import { useLocale, textFor, initializeLocale, currentLocale } from './locale';
 import { ThemeControl } from './ThemeControl';
+import { InspectionPanel } from './InspectionPanel';
 import { LanguageControl } from './LanguageControl';
 import { useOwnerLocale } from './ownerLocale';
 import { initializeTheme } from './theme';
@@ -558,7 +559,7 @@ function ClaimRequest({ session, id }: { session: Session; id: string }) {
   </Panel>;
 }
 
-type RequestDetailTab = 'overview' | 'actions' | 'report' | 'invoices' | 'messages' | 'internal' | 'timeline';
+type RequestDetailTab = 'overview' | 'actions' | 'inspection' | 'report' | 'invoices' | 'messages' | 'internal' | 'timeline';
 
 function RequestDetail({ session, id, portal }: { session: Session; id: string; portal: Portal }) {
   const {t} = useOwnerLocale();
@@ -574,6 +575,7 @@ function RequestDetail({ session, id, portal }: { session: Session; id: string; 
   const options: { id: RequestDetailTab; label: string; icon: typeof ClipboardList }[] = [
     { id: 'overview', label: 'Überblick', icon: ClipboardList },
     ...(row.actions.length > 0 ? [{ id: 'actions' as const, label: 'Bearbeiten', icon: Activity }] : []),
+    ...(row.inspectionAvailable ? [{ id: 'inspection' as const, label: 'Elektroprüfung', icon: ClipboardList }] : []),
     { id: 'report', label: 'Arbeitsbericht', icon: FileText },
     ...(portal !== 'technician' ? [{ id: 'invoices' as const, label: 'Rechnungen', icon: Receipt }] : []),
     { id: 'messages', label: 'Nachrichten', icon: MessagesSquare },
@@ -676,6 +678,7 @@ function RequestDetail({ session, id, portal }: { session: Session; id: string; 
       {selected === 'actions' && row.actions.length > 0 && <div className="ticket-focus-view ticket-actions-view">
         <Commands key={row.revision} row={row} session={session} refresh={() => setRevision(value => value + 1)}/>
       </div>}
+      {selected === 'inspection' && row.inspectionAvailable && <div className="ticket-focus-view"><InspectionPanel api={api} id={id} token={session.csrfToken}/></div>}
       {selected === 'report' && <div className="ticket-focus-view">
         <ReportPanel id={id} session={session}/></div>}
       {selected === 'invoices' && <div className="ticket-focus-view">

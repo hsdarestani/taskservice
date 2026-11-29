@@ -50,6 +50,11 @@ public static class ElectricalFeatures
         .. Services.Select(s => new FeatureDefinition(s.Key, s.Label, s.English, s.DefaultEnabled, Intake))
     ];
 
+    public static bool IsWorkforceScoped(string key) => key is Dispatch or Register or Search or IntegrationInbox or ReportProcessing or InvoiceProcessing;
+    public static bool IsWorkforceRole(string role) => role is "admin" or "dispatcher" or "technician";
+    public static string RoleDenial(string role, string key) => $"role:{role}:{key}";
+    public static string MemberDenial(Guid member, string key) => $"member:{member:D}:{key}";
+
     public static bool IsKnown(string key) => Registry.Any(x => x.Key == key);
 
     public static bool Configured(Tenant tenant, string key, bool fallback) =>
@@ -75,6 +80,10 @@ public sealed record FeaturePolicy(Tenant Tenant, string[] GloballyDisabled, str
 {
     public bool Available(string key, bool fallback) => !GloballyDisabled.Contains(key) && !Unlicensed.Contains(key) &&
         ElectricalFeatures.Configured(Tenant, key, fallback);
+    public bool AvailableFor(Actor actor, string key, bool fallback) => Available(key, fallback) &&
+        (actor.Membership is not { } member || !ElectricalFeatures.IsWorkforceScoped(key) ||
+         (!Tenant.ScopedFeatureDenials.Contains(ElectricalFeatures.RoleDenial(member.Role, key)) &&
+          !Tenant.ScopedFeatureDenials.Contains(ElectricalFeatures.MemberDenial(member.Id, key))));
     public bool IntakeEnabled => Available(ElectricalFeatures.Intake, true);
     public bool Offered(ElectricalService service) => IntakeEnabled && Available(service.Key, service.DefaultEnabled);
     public bool CanSubmit(string? category) => ElectricalFeatures.Services.Any(

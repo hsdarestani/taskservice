@@ -51,13 +51,14 @@ public static partial class Endpoints
         var row = await db.Set<Inspection>().AsNoTracking().SingleOrDefaultAsync(x => x.TenantId == tenant.Id && x.RequestId == id, ct);
         var actions = await InspectionActions(db, tenant, actor, request, row, policy, ct);
         var history = await db.Set<InspectionHistory>().AsNoTracking().Where(x => x.TenantId == tenant.Id && x.RequestId == id)
-            .OrderByDescending(x => x.Revision).Take(30).Select(x => new { x.Revision, x.Action, x.At }).ToListAsync(ct);
+            .OrderByDescending(x => x.Revision).Take(30).Select(x => new { x.Revision, x.Action, x.At, x.Snapshot }).ToListAsync(ct);
         var asset = row is null ? null : await db.Set<RegisterEntry>().AsNoTracking().Where(x => x.TenantId == tenant.Id && x.Id == row.AssetId)
             .Select(x => new { x.Id, x.Label, x.Reference }).SingleAsync(ct);
         http.Response.Headers.ETag = Tag(row?.Revision ?? 0);
         return Results.Ok(new { revision = row?.Revision ?? 0, status = row?.Status, template = row?.Template,
             asset, evidence = row is null ? null : JsonSerializer.Deserialize<InspectionEvidence>(row.Evidence, Json),
-            actions, history });
+            actions, history = history.Select(x => new { x.Revision, x.Action, x.At,
+                snapshot = JsonSerializer.Deserialize<JsonElement>(x.Snapshot, Json) }) });
     }
 
     private static async Task<IResult> InspectionAssets(ServiceDb db, string slug, Guid id, string? q, Guid? cursor, HttpContext http, CancellationToken ct)

@@ -1,3 +1,4 @@
+import { LanguageControl } from './LanguageControl';
 import { useOwnerLocale } from './ownerLocale';
 import { ThemeControl } from './ThemeControl';
 import { useEffect, useRef, useState } from 'react';
@@ -49,7 +50,7 @@ export function CustomerHeader({ base, company, onRequest, query, onQuery }: {
           <input type="search" value={query} onChange={event => onQuery(event.target.value)}
             placeholder={t("Service suchen, z. B. Steckdose")} aria-controls="service-results"/>
         </label>}
-        <ThemeControl/>
+        <ThemeControl/><LanguageControl/>
         <nav aria-label={t("Kundenmenü")} className="customer-links">
           <a href={base + '#services'}>Services</a><a href={base + '/konto'}>{t("Mein Konto")}</a>
           {onRequest && <button type="button" className="primary" onClick={onRequest}>{t("Anfrage stellen")}</button>}
@@ -82,7 +83,7 @@ export function CustomerHome({ base, api, company, session, categories, catalogE
     new URLSearchParams(location.search).get('anfrage') === 'neu' ? '' : null);
   const term = query.trim().toLocaleLowerCase('de');
   const visible = (categories ?? []).filter(service =>
-    `${service.label} ${service.title} ${service.searchTerms}`.toLocaleLowerCase('de').includes(term));
+    `${t(service.label)} ${service.title} ${service.searchTerms}`.toLocaleLowerCase('de').includes(term));
   const accepting = company.intakeAvailable && !!categories?.length;
   const start = () => setRequest('');
   const open = (id: string) => setRequest(id);
@@ -127,7 +128,7 @@ export function CustomerHome({ base, api, company, session, categories, catalogE
             <div className="service-grid">{visible.map(service =>
               <button key={service.id} className="service-tile" onClick={() => open(service.id)} type="button">
                 <ServiceSymbol id={service.id}/>
-                <span>{service.label}</span><ArrowRight className="service-tile-arrow" size={18} aria-hidden/>
+                <span>{t(service.label)}</span><ArrowRight className="service-tile-arrow" size={18} aria-hidden/>
               </button>
             )}</div>
           </div>
@@ -213,6 +214,7 @@ function RequestWizard({ categories, initial, api, session, base, privacyNoticeU
   }
   async function advance(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (busy) return;
     setError('');
     if (step === 0 && (!categories.some(service => service.id === category) || title.trim().length < 3)) {
       setError(t('Gib einen kurzen Titel ein und wähle einen Service.'));
@@ -275,7 +277,7 @@ function RequestWizard({ categories, initial, api, session, base, privacyNoticeU
             <fieldset className="category-options"><legend>{t("Welche Art von Service?")}</legend>
               <div>{categories.map(service => <label key={service.id}>
                 <input type="radio" name="category" value={service.id} checked={category === service.id} required
-                  onChange={() => { setCategory(service.id); setAnswers({}); }}/><span>{service.label}</span>
+                  onChange={() => { setCategory(service.id); setAnswers({}); }}/><span>{t(service.label)}</span>
               </label>)}</div>
             </fieldset>
           </>}

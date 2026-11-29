@@ -32,6 +32,7 @@ export type Detail = RequestRow & {
 };
 export type Message = { sequence: number; author: string; body: string; sentAt: string };
 export type ReportView = {
+  processingAvailable?: boolean;
   revision?: number;
   published?: { version: number; publishedAt: string };
   publishedVersion?: number;

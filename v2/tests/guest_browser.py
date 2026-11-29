@@ -33,6 +33,30 @@ with sync_playwright() as playwright:
         }""")
         assert page.evaluate("document.documentElement.scrollWidth") <= width
         page.screenshot(path=output / f"v2-home-{width}.png", full_page=True)
+        if width in (390, 1440):
+            appearance = page.get_by_role("combobox", name="Darstellung", exact=True)
+            expect(appearance).to_have_value("system")
+            page.emulate_media(color_scheme="dark", reduced_motion="reduce")
+            expect(page.locator("html")).to_have_attribute("data-theme", "dark")
+            assert page.evaluate("getComputedStyle(document.documentElement).colorScheme") == "dark"
+            dark_surface = page.locator(".customer-header").evaluate("(el) => getComputedStyle(el).backgroundColor")
+            appearance.select_option("light")
+            expect(page.locator("html")).to_have_attribute("data-theme", "light")
+            assert page.locator(".customer-header").evaluate("(el) => getComputedStyle(el).backgroundColor") != dark_surface
+            appearance.select_option("dark")
+            page.reload(wait_until="domcontentloaded")
+            expect(appearance).to_have_value("dark")
+            expect(page.locator("html")).to_have_attribute("data-theme", "dark")
+            assert page.evaluate("document.documentElement.scrollWidth") <= width
+            page.screenshot(path=output / f"v3-dark-home-{width}.png", full_page=True)
+            page.get_by_role("button", name="Elektroinstallation", exact=True).click()
+            expect(page.get_by_role("dialog")).to_be_visible()
+            assert page.get_by_role("dialog").evaluate("(el) => getComputedStyle(el).backgroundColor") != "rgb(255, 255, 255)"
+            page.screenshot(path=output / f"v3-dark-wizard-{width}.png")
+            page.keyboard.press("Escape")
+            expect(page.get_by_role("dialog")).to_have_count(0)
+            appearance.select_option("light")
+            page.emulate_media(color_scheme="light", reduced_motion="no-preference")
         search = page.get_by_role("searchbox", name="Service suchen")
         search.fill("Steckdose")
         expect(tiles).to_have_count(1)

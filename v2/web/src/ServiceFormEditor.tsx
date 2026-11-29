@@ -1,3 +1,4 @@
+import { useOwnerLocale } from './ownerLocale';
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { ApiError, send } from './api';
@@ -9,6 +10,7 @@ export const emptyForm: ServiceForm = { instructions: '', minimumPhotos: 0, fiel
 export function ServiceFormEditor({ service, label, initial, companyPath, revision, csrfToken, refresh }: {
   service: string; label: string; initial: ServiceForm; companyPath: string; revision: number; csrfToken: string; refresh: () => void;
 }) {
+  const {t} = useOwnerLocale();
   const [form, setForm] = useState(initial);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -35,26 +37,26 @@ export function ServiceFormEditor({ service, label, initial, companyPath, revisi
     } finally { setBusy(false); }
   }
   return <form className="service-form-editor" onSubmit={save}>
-    <h4>Anfrageformular · {label}</h4>
-    <label>Hinweis für Kunden<textarea value={form.instructions} maxLength={500} rows={2}
+    <h4>{t('Anfrageformular')} · {label}</h4>
+    <label>{t("Hinweis für Kunden")}<textarea value={form.instructions} maxLength={500} rows={2}
       onChange={e => setForm({...form, instructions: e.target.value})}/></label>
-    <label>Mindestanzahl Fotos<select value={form.minimumPhotos} onChange={e => setForm({...form, minimumPhotos: Number(e.target.value)})}>
+    <label>{t("Mindestanzahl Fotos")}<select value={form.minimumPhotos} onChange={e => setForm({...form, minimumPhotos: Number(e.target.value)})}>
       {[0,1,2,3].map(n => <option key={n} value={n}>{n}</option>)}</select></label>
     {form.fields.map((f, i) => <fieldset key={f.key}>
-      <legend>Feld {i + 1}</legend>
-      <label>Frage<input value={f.label} required maxLength={100} onChange={e => patch(f.key, {label: e.target.value})}/></label>
-      <label>Antwortformat<select value={f.kind} onChange={e => patch(f.key, {kind: e.target.value as IntakeField['kind']})}>
-        <option value="text">Kurztext</option><option value="yesno">Ja oder Nein</option></select></label>
-      <label>Anzeigen<select value={f.whenYes ?? ''} onChange={e => patch(f.key, {whenYes: e.target.value || null})}>
-        <option value="">Immer</option>{form.fields.slice(0, i).filter(previous => previous.kind === 'yesno' && !previous.whenYes)
-          .map(previous => <option key={previous.key} value={previous.key}>Bei Ja · {previous.label}</option>)}</select></label>
-      <label><input type="checkbox" checked={f.required} onChange={e => patch(f.key, {required: e.target.checked})}/> Pflichtfeld</label>
-      <button type="button" onClick={() => updateFields(form.fields.filter(row => row.key !== f.key))}>Feld entfernen</button>
+      <legend>{t('Feld {count}',{count:i+1})}</legend>
+      <label>{t("Frage")}<input value={f.label} required maxLength={100} onChange={e => patch(f.key, {label: e.target.value})}/></label>
+      <label>{t("Antwortformat")}<select value={f.kind} onChange={e => patch(f.key, {kind: e.target.value as IntakeField['kind']})}>
+        <option value="text">{t("Kurztext")}</option><option value="yesno">{t("Ja oder Nein")}</option></select></label>
+      <label>{t("Anzeigen")}<select value={f.whenYes ?? ''} onChange={e => patch(f.key, {whenYes: e.target.value || null})}>
+        <option value="">{t("Immer")}</option>{form.fields.slice(0, i).filter(previous => previous.kind === 'yesno' && !previous.whenYes)
+          .map(previous => <option key={previous.key} value={previous.key}>{t('Bei Ja')} · {previous.label}</option>)}</select></label>
+      <label><input type="checkbox" checked={f.required} onChange={e => patch(f.key, {required: e.target.checked})}/> {t('Pflichtfeld')}</label>
+      <button type="button" onClick={() => updateFields(form.fields.filter(row => row.key !== f.key))}>{t("Feld entfernen")}</button>
     </fieldset>)}
     <div className="policy-bulk">
       <button type="button" disabled={form.fields.length >= 8 || busy} onClick={() => updateFields([...form.fields,
-        {key: crypto.randomUUID(), label: '', kind: 'text', required: false, whenYes: null}])}>Feld hinzufügen</button>
-      <button className="primary" disabled={busy}>{busy ? 'Wird gespeichert …' : 'Formular speichern'}</button>
+        {key: crypto.randomUUID(), label: '', kind: 'text', required: false, whenYes: null}])}>{t("Feld hinzufügen")}</button>
+      <button className="primary" disabled={busy}>{busy ? t("Wird gespeichert …") : t("Formular speichern")}</button>
     </div>
     {error && <p role="alert">{error}</p>}
   </form>;

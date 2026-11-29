@@ -702,6 +702,7 @@ function ReportPanel({ id, session }: { id: string; session: Session }) {
     </div>
     <Notice text={report.error}/>
     {!data && !report.error && <p role="status">Arbeitsbericht wird geladen …</p>}
+    {data?.processingAvailable === false && <p className="notice">Die Bearbeitung von Arbeitsberichten ist deaktiviert. Vorhandene Berichte bleiben verfügbar.</p>}
     {data && (data.versions ? <>
       {current ? <p><strong>Version {current.version}</strong> · {reportStates[current.status]}</p> :
         <p className="muted">Für diesen Vorgang liegt noch kein Arbeitsbericht vor.</p>}
@@ -782,7 +783,7 @@ function InvoicesPanel({ id, session }: { id: string; session: Session }) {
   const [reload, setReload] = useState(0);
   const [cursor, setCursor] = useState('');
   const url = api + '/requests/' + id + '/invoices';
-  const invoices = useLoad<{ canUpload: boolean; items: InvoiceItem[]; nextCursor?: string }>(
+  const invoices = useLoad<{ processingAvailable?: boolean; canUpload: boolean; items: InvoiceItem[]; nextCursor?: string }>(
     url + (cursor ? '?cursor=' + encodeURIComponent(cursor) : ''), reload);
   const refresh = () => setReload(x => x + 1);
   return <Panel>
@@ -792,6 +793,7 @@ function InvoicesPanel({ id, session }: { id: string; session: Session }) {
     </div>
     <Notice text={invoices.error}/>
     {!invoices.data && !invoices.error && <p role="status">Rechnungen werden geladen …</p>}
+    {invoices.data?.processingAvailable === false && <p className="notice">Die Rechnungsbearbeitung ist deaktiviert. Vorhandene Rechnungen bleiben verfügbar.</p>}
     {invoices.data?.items.length === 0 && <p className="muted">Für diesen Vorgang sind noch keine Rechnungen verfügbar.</p>}
     {invoices.data?.items.map(invoice => <InvoiceRow key={invoice.id} invoice={invoice} url={url} session={session} refresh={refresh}/>)}
     {invoices.data?.nextCursor && <button onClick={() => setCursor(invoices.data!.nextCursor!)}>Weitere Rechnungen</button>}

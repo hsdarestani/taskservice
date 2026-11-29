@@ -1,3 +1,4 @@
+import { useOwnerLocale } from './ownerLocale';
 import { useEffect, useState } from 'react';
 import { ApiError, send } from './api';
 import { useLoad } from './useLoad';
@@ -10,6 +11,7 @@ const roles: Record<string,string> = { admin: 'Administration', dispatcher: 'Dis
 export function ScopedFeatures({ companyPath, revision, csrfToken, onChange }: {
   companyPath: string; revision: number; csrfToken: string; onChange: () => void;
 }) {
+  const {t,feature:featureLabel} = useOwnerLocale();
   const [scope, setScope] = useState<'role' | 'member' | 'branch'>('role');
   const [role, setRole] = useState('technician');
   const [member, setMember] = useState('');
@@ -29,7 +31,7 @@ export function ScopedFeatures({ companyPath, revision, csrfToken, onChange }: {
   const prefix = scope + ':' + target + ':';
   const savedMembers = [...new Set((data?.denials ?? []).filter(x => x.startsWith('member:')).map(x => x.split(':')[1]))];
   const options = [...(data?.staff ?? [])];
-  for (const id of savedMembers) if (!options.some(x => x.id === id)) options.push({id, name: 'Gespeicherte Einschränkung · ' + id, role: ''});
+  for (const id of savedMembers) if (!options.some(x => x.id === id)) options.push({id, name: t('Gespeicherte Einschränkung') + ' · ' + id, role: ''});
   async function change(feature: Feature, disabled: boolean) {
     if (!target || !data || busy) return;
     const scopedFeature = { scope, key: feature.key, state: disabled ? 'disabled' : 'default',
@@ -37,7 +39,7 @@ export function ScopedFeatures({ companyPath, revision, csrfToken, onChange }: {
     setBusy(true); setError(''); setNotice('');
     try {
       await send(companyPath + '/commands', {action:'scoped_feature', scopedFeature}, csrfToken, crypto.randomUUID(), data.revision);
-      setNotice('Einschränkung gespeichert.');
+      setNotice(t("Einschränkung gespeichert."));
       onChange();
     } catch (cause) {
       setError((cause as Error).message);
@@ -45,31 +47,31 @@ export function ScopedFeatures({ companyPath, revision, csrfToken, onChange }: {
     } finally { setBusy(false); }
   }
   return <section className="feature-settings scoped-feature-settings">
-    <h3>Standorte, Rollen und einzelne Mitarbeitende</h3>
-    <p className="muted">Hier können Funktionen zusätzlich gesperrt werden. Das Aufheben einer Sperre gewährt keine Berechtigung und hebt keine andere Sperre auf.</p>
-    <label>Geltungsbereich<select value={scope} disabled={busy} onChange={e => setScope(e.target.value as 'role' | 'member' | 'branch')}>
-      <option value="branch">Standort</option><option value="role">Rolle</option><option value="member">Einzelne Person</option>
+    <h3>{t("Standorte, Rollen und einzelne Mitarbeitende")}</h3>
+    <p className="muted">{t("Hier können Funktionen zusätzlich gesperrt werden. Das Aufheben einer Sperre gewährt keine Berechtigung und hebt keine andere Sperre auf.")}</p>
+    <label>{t("Geltungsbereich")}<select value={scope} disabled={busy} onChange={e => setScope(e.target.value as 'role' | 'member' | 'branch')}>
+      <option value="branch">{t("Standort")}</option><option value="role">{t("Rolle")}</option><option value="member">{t("Einzelne Person")}</option>
     </select></label>
-    {scope === 'role' ? <label>Rolle<select value={role} disabled={busy} onChange={e => setRole(e.target.value)}>
-      {Object.entries(roles).map(([key,label]) => <option key={key} value={key}>{label}</option>)}
-    </select></label> : scope === 'branch' ? <label>Standort<select value={branch} disabled={busy} onChange={e=>setBranch(e.target.value)}>
-      <option value="">Bitte auswählen</option>{data?.branches.map(b=><option key={b.id} value={b.id}>{b.name}{b.active?'':' · Archiviert'}</option>)}
+    {scope === 'role' ? <label>{t("Rolle")}<select value={role} disabled={busy} onChange={e => setRole(e.target.value)}>
+      {Object.entries(roles).map(([key,label]) => <option key={key} value={key}>{t(label)}</option>)}
+    </select></label> : scope === 'branch' ? <label>{t("Standort")}<select value={branch} disabled={busy} onChange={e=>setBranch(e.target.value)}>
+      <option value="">{t("Bitte auswählen")}</option>{data?.branches.map(b=><option key={b.id} value={b.id}>{b.name}{b.active?'':' · '+t('Archiviert')}</option>)}
     </select></label> : <>
-      <label>Mitarbeitende suchen<input type="search" maxLength={120} value={query} disabled={busy}
+      <label>{t("Mitarbeitende suchen")}<input type="search" maxLength={120} value={query} disabled={busy}
         onChange={e => {setQuery(e.target.value);setMember('');}}/></label>
-      <label>Person<select value={member} disabled={busy || !data || term !== query.trim()} onChange={e => setMember(e.target.value)}>
-        <option value="">Bitte auswählen</option>{options.map(x => <option key={x.id} value={x.id}>{x.name}{x.role ? ' · ' + (roles[x.role] ?? x.role) : ''}</option>)}
+      <label>{t("Person")}<select value={member} disabled={busy || !data || term !== query.trim()} onChange={e => setMember(e.target.value)}>
+        <option value="">{t("Bitte auswählen")}</option>{options.map(x => <option key={x.id} value={x.id}>{x.name}{x.role ? ' · ' + t(roles[x.role] ?? x.role) : ''}</option>)}
       </select></label>
-      <small>Bis zu 50 aktive Mitarbeitende pro Suche; gespeicherte Einschränkungen bleiben aufhebbar.</small>
+      <small>{t("Bis zu 50 aktive Mitarbeitende pro Suche; gespeicherte Einschränkungen bleiben aufhebbar.")}</small>
     </>}
     {(error || snapshot.error) && <p className="notice" role="alert">{error || snapshot.error}</p>}
-    <p role="status">{busy ? 'Wird gespeichert …' : notice || (!data && !snapshot.error ? 'Wird geladen …' : '')}</p>
+    <p role="status">{busy ? t("Wird gespeichert …") : notice || (!data && !snapshot.error ? t("Wird geladen …") : '')}</p>
     {data && target && data.features.map(feature => {
       const disabled = data.denials.includes(prefix + feature.key);
       const activeMember = scope === 'role' || (scope === 'branch' ? data.branches.some(b=>b.id===branch && b.active) : data.staff.some(x => x.id === member));
       return <label className="scoped-feature-choice" key={feature.key}>
         <input type="checkbox" checked={disabled} disabled={busy || (!activeMember && !disabled)} onChange={e => void change(feature,e.target.checked)}/>
-        <span>{feature.label}<small>{disabled ? 'Zusätzlich gesperrt' : 'Keine zusätzliche Sperre'}</small></span>
+        <span>{featureLabel(feature)}<small>{disabled ? t("Zusätzlich gesperrt") : t("Keine zusätzliche Sperre")}</small></span>
       </label>;
     })}
   </section>;

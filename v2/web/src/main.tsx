@@ -12,6 +12,7 @@ import { navigationForRole, resolveWorkspaceAccess } from './workspaceAccess';
 import { SearchableSelect } from './SearchableSelect';
 import { chooseLocale, useLocale, textFor, initializeLocale } from './locale';
 import { ThemeControl } from './ThemeControl';
+import { useOwnerLocale } from './ownerLocale';
 import { initializeTheme } from './theme';
 import { AssetRegister } from './AssetRegister';
 import { WorkspaceSearch } from './WorkspaceSearch';
@@ -237,6 +238,7 @@ const platformAction: Record<string, string> = {
 };
 
 function Platform({ session }: { session: Session }) {
+  const {t,locale} = useOwnerLocale();
   const section = useContext(WorkspaceSectionContext);
   const [expandedCompany, setExpandedCompany] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
@@ -248,50 +250,50 @@ function Platform({ session }: { session: Session }) {
     ? platformApi + '/audit' + (auditCursor ? '?' + new URLSearchParams({ cursor: auditCursor.id, before: auditCursor.before }) : '') : undefined, reload);
   const refresh = () => { setCursor(''); setAuditCursor(undefined); setReload(x => x + 1); };
   return <>
-    <div className="workspace-heading"><p className="eyebrow">TaskService / Plattform</p>
-      <h1>{section === 'companies' ? 'Unternehmen' : section === 'features' ? 'Funktionsverwaltung' : section === 'audit' ? 'Änderungsprotokoll' : 'Plattformübersicht'}</h1>
-      <p>{section === 'companies' ? 'Servicebetriebe, Zugänge und Marken an einem Ort verwalten.'
-        : section === 'features' ? 'Plattformweite Sperren und den Leistungsumfang der Tarife verwalten.'
-        : section === 'audit' ? 'Sicher nachvollziehen, was auf der Plattform geändert wurde.'
-        : 'Alle Servicebetriebe und ihre Aktivität im Blick behalten.'}</p>
+    <div className="workspace-heading"><p className="eyebrow">{t("TaskService / Plattform")}</p>
+      <h1>{section === 'companies' ? t("Unternehmen") : section === 'features' ? t("Funktionsverwaltung") : section === 'audit' ? t("Änderungsprotokoll") : t("Plattformübersicht")}</h1>
+      <p>{section === 'companies' ? t("Servicebetriebe, Zugänge und Marken an einem Ort verwalten.")
+        : section === 'features' ? t("Plattformweite Sperren und den Leistungsumfang der Tarife verwalten.")
+        : section === 'audit' ? t("Sicher nachvollziehen, was auf der Plattform geändert wurde.")
+        : t("Alle Servicebetriebe und ihre Aktivität im Blick behalten.")}</p>
     </div>
-    {!session.signedIn && <Panel><h2>Anmelden</h2><p>Für die Verwaltung benötigen Sie ein berechtigtes Verwaltungskonto.</p>
-      <a className="primary" href={login + '&mode=workforce'}>Zur Anmeldung</a></Panel>}
+    {!session.signedIn && <Panel><h2>{t("Anmelden")}</h2><p>{t("Für die Verwaltung benötigen Sie ein berechtigtes Verwaltungskonto.")}</p>
+      <a className="primary" href={login + '&mode=workforce'}>{t("Zur Anmeldung")}</a></Panel>}
     <Notice text={overview.error}/>
-    {session.signedIn && !overview.data && !overview.error && <p role="status">Unternehmen werden geladen …</p>}
+    {session.signedIn && !overview.data && !overview.error && <p role="status">{t("Unternehmen werden geladen …")}</p>}
     {overview.data && <>
-      {section === 'overview' && <><div className="workspace-metrics" aria-label="Unternehmen in dieser Ansicht">
-        <div><Building2 aria-hidden/><span>Unternehmen</span><strong>{overview.data.items.length}</strong></div>
-        <div><Activity aria-hidden/><span>Aktive Unternehmen</span><strong>{overview.data.items.filter(x => x.lifecycle === 'active').length}</strong></div>
-        <div><ShieldCheck aria-hidden/><span>Gesperrte Unternehmen</span><strong>{overview.data.items.filter(x => x.lifecycle === 'suspended').length}</strong></div>
+      {section === 'overview' && <><div className="workspace-metrics" aria-label={t("Unternehmen in dieser Ansicht")}>
+        <div><Building2 aria-hidden/><span>{t("Unternehmen")}</span><strong>{overview.data.items.length}</strong></div>
+        <div><Activity aria-hidden/><span>{t("Aktive Unternehmen")}</span><strong>{overview.data.items.filter(x => x.lifecycle === 'active').length}</strong></div>
+        <div><ShieldCheck aria-hidden/><span>{t("Gesperrte Unternehmen")}</span><strong>{overview.data.items.filter(x => x.lifecycle === 'suspended').length}</strong></div>
       </div>
       <div className="platform-overview-grid">
-        <Panel><div className="section-line"><h2>Aktuelle Unternehmen</h2>
-          <a className="text-link" href="/plattform#companies">Alle verwalten</a></div>
+        <Panel><div className="section-line"><h2>{t("Aktuelle Unternehmen")}</h2>
+          <a className="text-link" href="/plattform#companies">{t("Alle verwalten")}</a></div>
           <div className="platform-quick-list">{overview.data.items.slice(0, 5).map(item =>
             <div key={item.slug} className="platform-quick-row">
               <span className="company-avatar" aria-hidden>{item.name.slice(0,1).toUpperCase()}</span>
               <span className="company-record-info"><strong>{item.name}</strong><small>/unternehmen/{item.slug}</small></span>
-              <span className={'company-status company-status-' + item.lifecycle}>{companyState[item.lifecycle]}</span>
+              <span className={'company-status company-status-' + item.lifecycle}>{t(companyState[item.lifecycle])}</span>
             </div>)}</div>
-          {overview.data.items.length === 0 && <p className="muted">Noch keine Unternehmen angelegt.</p>}
+          {overview.data.items.length === 0 && <p className="muted">{t("Noch keine Unternehmen angelegt.")}</p>}
         </Panel>
-        <Panel><h2>Verwaltungszentrale</h2>
-          <p className="muted">Unternehmen verwalten, neue Portale anlegen und Änderungen sicher nachverfolgen.</p>
+        <Panel><h2>{t("Verwaltungszentrale")}</h2>
+          <p className="muted">{t("Unternehmen verwalten, neue Portale anlegen und Änderungen sicher nachverfolgen.")}</p>
           <div className="platform-quick-actions">
-            <a href="/plattform#companies"><Building2 size={18} aria-hidden/>Unternehmen verwalten<ChevronRight size={16} aria-hidden/></a>
-            <a href="/plattform#audit"><ShieldCheck size={18} aria-hidden/>Änderungen prüfen<ChevronRight size={16} aria-hidden/></a>
+            <a href="/plattform#companies"><Building2 size={18} aria-hidden/>{t('Unternehmen verwalten')}<ChevronRight size={16} aria-hidden/></a>
+            <a href="/plattform#audit"><ShieldCheck size={18} aria-hidden/>{t('Änderungen prüfen')}<ChevronRight size={16} aria-hidden/></a>
           </div>
         </Panel>
       </div></>}
       {section === 'features' && <PolicyCenter csrfToken={session.csrfToken}/>}
       {section === 'companies' && <div className="platform-company-grid" id="companies">
         <Panel>
-          <div className="section-line platform-section-title"><div><h2>Unternehmen</h2>
-            <p className="muted">Alle Portale, Zugänge und Marken an einem Ort.</p></div>
-            <span className="company-record-count">{overview.data.items.length} erfasst</span>
+          <div className="section-line platform-section-title"><div><h2>{t("Unternehmen")}</h2>
+            <p className="muted">{t("Alle Portale, Zugänge und Marken an einem Ort.")}</p></div>
+            <span className="company-record-count">{t('{count} erfasst',{count:overview.data.items.length})}</span>
           </div>
-          {overview.data.items.length === 0 && <p className="muted">Es wurden noch keine Unternehmen angelegt.</p>}
+          {overview.data.items.length === 0 && <p className="muted">{t("Es wurden noch keine Unternehmen angelegt.")}</p>}
           <div className="report-history company-directory">{overview.data.items.map(item =>
             <details key={item.slug} className="company-record" open={expandedCompany === item.slug}
               onToggle={event => {
@@ -301,7 +303,7 @@ function Platform({ session }: { session: Session }) {
               <summary><span className="company-avatar" aria-hidden>{item.name.slice(0, 1).toUpperCase()}</span>
                 <span className="company-record-info"><strong>{item.name}</strong>
                   <small>/unternehmen/{item.slug}</small></span>
-                <span className={'company-status company-status-' + item.lifecycle}>{companyState[item.lifecycle]}</span>
+                <span className={'company-status company-status-' + item.lifecycle}>{t(companyState[item.lifecycle])}</span>
               </summary>
               <div className="company-record-body">
                 {expandedCompany === item.slug && item.lifecycle !== 'deactivated' &&
@@ -313,33 +315,34 @@ function Platform({ session }: { session: Session }) {
               </div>
             </details>)}</div>
           <div className="platform-pagination">
-            {overview.data.nextCursor && <button onClick={() => setCursor(overview.data!.nextCursor!)}>Weitere Unternehmen</button>}
-            {cursor && <button onClick={() => setCursor('')}>Zur ersten Seite</button>}
+            {overview.data.nextCursor && <button onClick={() => setCursor(overview.data!.nextCursor!)}>{t("Weitere Unternehmen")}</button>}
+            {cursor && <button onClick={() => setCursor('')}>{t("Zur ersten Seite")}</button>}
           </div>
         </Panel>
         <Panel><div className="company-create-heading"><div className="company-create-icon"><Plus size={19} aria-hidden/></div>
-          <div><h2>Neues Unternehmen</h2><p className="muted">Ein neues Serviceportal einrichten.</p></div>
+          <div><h2>{t("Neues Unternehmen")}</h2><p className="muted">{t("Ein neues Serviceportal einrichten.")}</p></div>
         </div>
-          <details className="company-create"><summary>Neues Portal erstellen <Plus size={17} aria-hidden/></summary>
+          <details className="company-create"><summary>{t('Neues Portal erstellen')} <Plus size={17} aria-hidden/></summary>
             <CompanyEditor session={session} refresh={refresh}/>
           </details>
         </Panel>
       </div>}
-      {section === 'audit' && <div id="audit"><Panel><h2>Änderungsprotokoll</h2><Notice text={audit.error}/>
-        {audit.data?.items.length === 0 && <p className="muted">Es sind noch keine Änderungen erfasst.</p>}
+      {section === 'audit' && <div id="audit"><Panel><h2>{t("Änderungsprotokoll")}</h2><Notice text={audit.error}/>
+        {audit.data?.items.length === 0 && <p className="muted">{t("Es sind noch keine Änderungen erfasst.")}</p>}
         {audit.data && <ul className="rows">{audit.data.items.map(row => <li key={row.id}>
-          <span><strong>{platformAction[row.action]}</strong><small>{row.slug}</small>
+          <span><strong>{t(platformAction[row.action] ?? row.action)}</strong><small>{row.slug}</small>
             {row.reason && <small>{row.reason}</small>}
-          </span><small>{date(row.recordedAt)}</small>
+          </span><small>{new Intl.DateTimeFormat(locale === 'en' ? 'en-GB' : 'de-DE',{dateStyle:'medium',timeStyle:'short',timeZone:'Europe/Berlin'}).format(new Date(row.recordedAt))}</small>
         </li>)}</ul>}
-        {audit.data?.next && <button onClick={() => setAuditCursor(audit.data!.next)}>Ältere Änderungen</button>}
-        {auditCursor && <button onClick={() => setAuditCursor(undefined)}>Neueste Änderungen</button>}
+        {audit.data?.next && <button onClick={() => setAuditCursor(audit.data!.next)}>{t("Ältere Änderungen")}</button>}
+        {auditCursor && <button onClick={() => setAuditCursor(undefined)}>{t("Neueste Änderungen")}</button>}
       </Panel></div>}
     </>}
   </>;
 }
 
 function CompanyEditor({ session, refresh, company }: { session: Session; refresh: () => void; company?: PlatformCompany }) {
+  const {t} = useOwnerLocale();
   const [action, setAction] = useState(company ? 'brand' : 'provision');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -356,23 +359,23 @@ function CompanyEditor({ session, refresh, company }: { session: Session; refres
   }
   return <form onSubmit={save}>
     {company
-      ? <label>Unternehmensaktion<select value={action} onChange={e => setAction(e.target.value)}>
+      ? <label>{t("Unternehmensaktion")}<select value={action} onChange={e => setAction(e.target.value)}>
         {['brand', 'plan', company.lifecycle === 'active' ? 'suspend' : 'activate', 'deactivate'].map(key =>
-          <option key={key} value={key}>{platformAction[key]}</option>)}
+          <option key={key} value={key}>{t(platformAction[key])}</option>)}
       </select></label>
-      : <label>Portaladresse <small>Kleinbuchstaben, Ziffern und Bindestriche, zum Beispiel werkstatt-nord.</small>
+      : <label>{t('Portaladresse')} <small>{t("Kleinbuchstaben, Ziffern und Bindestriche, zum Beispiel werkstatt-nord.")}</small>
         <input name="slug" maxLength={63} pattern="[a-z0-9]+(?:-[a-z0-9]+)*" required/></label>}
     {identity
       ? <div className="columns">
-        <label>Unternehmensname<input name="name" defaultValue={company?.name} maxLength={120} required/></label>
-        <label>Markenfarbe<input name="accent" type="color" defaultValue={company?.accent || '#075aca'} required/></label>
+        <label>{t("Unternehmensname")}<input name="name" defaultValue={company?.name} maxLength={120} required/></label>
+        <label>{t("Markenfarbe")}<input name="accent" type="color" defaultValue={company?.accent || '#075aca'} required/></label>
       </div>
-      : action === 'plan' ? <label>Tarif<select name="plan" defaultValue={company?.planCode}>
-        {Object.entries(plans).map(([code, label]) => <option key={code} value={code}>{label}</option>)}</select></label>
-      : <><label>Begründung<textarea name="reason" maxLength={500} rows={2} required/></label>
-        {action === 'deactivate' && <p>Das Portal wird deaktiviert. Die gespeicherten Vorgänge bleiben erhalten.</p>}
+      : action === 'plan' ? <label>{t("Tarif")}<select name="plan" defaultValue={company?.planCode}>
+        {Object.entries(plans).map(([code, label]) => <option key={code} value={code}>{t(label)}</option>)}</select></label>
+      : <><label>{t("Begründung")}<textarea name="reason" maxLength={500} rows={2} required/></label>
+        {action === 'deactivate' && <p>{t("Das Portal wird deaktiviert. Die gespeicherten Vorgänge bleiben erhalten.")}</p>}
       </>}
-    <button className="primary" disabled={busy}>{busy ? 'Wird gespeichert …' : platformAction[action]}</button>
+    <button className="primary" disabled={busy}>{busy ? t("Wird gespeichert …") : t(platformAction[action])}</button>
     <Notice text={error}/>
   </form>;
 }

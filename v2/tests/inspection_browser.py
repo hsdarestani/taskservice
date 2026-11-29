@@ -37,7 +37,7 @@ with sync_playwright() as p:
     expect(qualifications.get_by_role("heading", name="Qualifikationen und Prüfberechtigungen")).to_be_visible()
     rp.get_by_role("combobox", name="Sprache").select_option("en")
     qualifications.get_by_label("Search employees").fill("tech-a")
-    member = qualifications.locator(".instrument-row").filter(has=qualifications.get_by_text("tech-a", exact=True))
+    member = qualifications.locator(".instrument-row").filter(has=rp.get_by_text("tech-a", exact=True))
     member.get_by_role("button", name="Edit qualification").click()
     form = qualifications.locator("form")
     expect(form.get_by_label("Periodic inspection", exact=True)).to_be_checked()

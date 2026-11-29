@@ -686,8 +686,24 @@ public sealed class PlatformTests(Lab lab) : IClassFixture<Lab>
         Assert.Equal(HttpStatusCode.OK, (await lab.Post(administrator, lab.Request(ticket) + "/commands",
             new { action = "complete" }, revision: 1)).StatusCode);
 
-        Assert.Equal(HttpStatusCode.OK, (await lab.Post(publisher, url + "/commands",
-            new { action = "revoke", version = 2 }, revision: 5)).StatusCode);
+        using var platformOwner = lab.Client("platform-admin", mfa: true);
+        const string companyPath = "/api/v1/platform/companies/lab";
+        var revision = (await platformOwner.GetFromJsonAsync<JsonElement>(companyPath + "/features")).GetProperty("revision").GetInt32();
+        Task<HttpResponseMessage> SetProcessing(string state, int rev) => lab.Post(platformOwner, companyPath + "/commands",
+            new { action = "feature", feature = new { key = ElectricalFeatures.ReportProcessing, state } }, revision: rev);
+        Assert.Equal(HttpStatusCode.OK, (await SetProcessing("disabled", revision)).StatusCode);
+        try
+        {
+            var paused = await technician.GetFromJsonAsync<JsonElement>(url);
+            Assert.False(paused.GetProperty("processingAvailable").GetBoolean());
+            Assert.DoesNotContain("submit", paused.GetProperty("actions").EnumerateArray().Select(x => x.GetString()));
+            Assert.Equal(HttpStatusCode.NotFound, (await lab.Post(technician, url + "/commands", form, revision: 5)).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await lab.Post(technician, url + "/commands", form, key, revision: 0)).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await owner.GetAsync(secondPdf)).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await lab.Post(publisher, url + "/commands",
+                new { action = "revoke", version = 2 }, revision: 5)).StatusCode);
+        }
+        finally { Assert.Equal(HttpStatusCode.OK, (await SetProcessing("default", revision + 1)).StatusCode); }
         Assert.Equal(HttpStatusCode.NotFound, (await owner.GetAsync(secondPdf)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await approver.GetAsync(secondPdf)).StatusCode);
         await using var isolated = new NpgsqlConnection(lab.Runtime);
@@ -772,8 +788,26 @@ public sealed class PlatformTests(Lab lab) : IClassFixture<Lab>
         Assert.Equal(original, await download.Content.ReadAsByteArrayAsync());
         Assert.Equal(HttpStatusCode.NotFound, (await stranger.GetAsync(pdf)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await owner.GetAsync(lab.Request(ticket, "other") + $"/invoices/{id}/versions/1/download")).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await lab.Post(publisher, item + "/commands",
-            new { action = "revoke", version = 1 }, revision: 3)).StatusCode);
+        using var platformOwner = lab.Client("platform-admin", mfa: true);
+        const string companyPath = "/api/v1/platform/companies/lab";
+        var revision = (await platformOwner.GetFromJsonAsync<JsonElement>(companyPath + "/features")).GetProperty("revision").GetInt32();
+        Task<HttpResponseMessage> SetProcessing(string state, int rev) => lab.Post(platformOwner, companyPath + "/commands",
+            new { action = "feature", feature = new { key = ElectricalFeatures.InvoiceProcessing, state } }, revision: rev);
+        Assert.Equal(HttpStatusCode.OK, (await SetProcessing("disabled", revision)).StatusCode);
+        try
+        {
+            var paused = await uploader.GetFromJsonAsync<JsonElement>(url);
+            Assert.False(paused.GetProperty("processingAvailable").GetBoolean());
+            Assert.False(paused.GetProperty("canUpload").GetBoolean());
+            Assert.Equal(HttpStatusCode.NotFound, (await lab.Upload(uploader, url, original)).StatusCode);
+            Assert.Equal(HttpStatusCode.Created, (await lab.Upload(uploader, url, original, key: key)).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await owner.GetAsync(pdf)).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await lab.Post(reviewer, item + "/commands",
+                new { action = "approve", version = 1 }, revision: 3)).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await lab.Post(publisher, item + "/commands",
+                new { action = "revoke", version = 1 }, revision: 3)).StatusCode);
+        }
+        finally { Assert.Equal(HttpStatusCode.OK, (await SetProcessing("default", revision + 1)).StatusCode); }
         Assert.Equal(HttpStatusCode.NotFound, (await owner.GetAsync(pdf)).StatusCode);
 
         var marker = """
@@ -931,7 +965,7 @@ public sealed class PlatformTests(Lab lab) : IClassFixture<Lab>
             Assert.Equal(HttpStatusCode.Forbidden, (await lab.Post(unauthorized, path + "/commands", enable, revision: 1)).StatusCode);
         }
         var features = await owner.GetFromJsonAsync<JsonElement>(path + "/features");
-        Assert.Equal(23, features.GetProperty("items").GetArrayLength());
+        Assert.Equal(25, features.GetProperty("items").GetArrayLength());
         var form = new NewRequest("Wallbox installieren", "Angebot für die Montage einer Wallbox.", "qa@example.invalid",
             "wallbox", "Test Kunde", "+49 1234567", null);
         Assert.Equal(HttpStatusCode.Conflict, (await lab.Post(guest, tenant + "/requests", form)).StatusCode);

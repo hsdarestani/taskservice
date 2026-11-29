@@ -474,3 +474,12 @@ details summary {cursor:pointer;}
 .dispatch-calendar .availability-list li {display:flex; justify-content:space-between; align-items:center; gap:.5rem; padding:.5rem .7rem}
 .slot-clear,.slot-booked {border-radius:1rem; padding:.2rem .6rem; font-size:.82rem; font-weight:600}
 .slot-clear {color:#155444; background:#dff1e9}.slot-booked {color:#7b4b12; background:#faebcc}
+
+/* Owner bulk feature controls: wrap cleanly at narrow viewport widths. */
+.company-feature-bulk { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: .65rem; padding: 1rem; margin: .75rem 0; border: 1px solid var(--ts-border); border-radius: .75rem; align-items: end; }
+.company-feature-bulk > p, .company-feature-bulk > small { grid-column: 1 / -1; margin: 0; }
+.company-feature-bulk > label { margin: 0; min-width: 0; }
+.company-feature-bulk > label select { width: 100%; }
+.company-feature-bulk > button { min-height: 2.75rem; }
+.company-feature-bulk > small { color: var(--ts-muted); }
+@media (max-width: 600px) { .company-feature-bulk { grid-template-columns: minmax(0,1fr); } }

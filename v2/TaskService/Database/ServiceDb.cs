@@ -59,6 +59,7 @@ public sealed partial class ServiceDb(DbContextOptions<ServiceDb> options) : DbC
         ConfigureTeam(model);
         ConfigureIntegration(model);
         model.Entity<RegisterEntry>().ToTable("register_entries").HasKey(x => new { x.TenantId, x.Id });
+        model.Entity<QualificationVersion>().ToTable("qualification_versions").HasKey(x => new { x.TenantId, x.MemberId, x.Revision });
         model.Entity<InstrumentVersion>().ToTable("instrument_versions").HasKey(x => new { x.TenantId, x.Id, x.Revision });
         model.Entity<Inspection>().ToTable("inspections").HasKey(x => new { x.TenantId, x.RequestId });
         model.Entity<Inspection>().Property(x => x.Revision).IsConcurrencyToken();

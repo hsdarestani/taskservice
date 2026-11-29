@@ -25,6 +25,6 @@ export function navigationForRole(kind: Exclude<WorkspaceKind, 'customer'>, tena
   if (kind === 'technician') return ['requests', 'schedule', 'conversations'];
   const common = ['overview', 'dispatch', 'requests', 'technicians', 'register', 'instruments'];
   return tenantRole === 'admin'
-    ? [...common, 'team', 'integrations', 'conversations']
+    ? [...common, 'qualifications', 'team', 'integrations', 'conversations']
     : [...common, 'conversations'];
 }

@@ -15,6 +15,7 @@ import { ThemeControl } from './ThemeControl';
 import { DemoNavigation } from './DemoNavigation';
 import { InspectionPanel } from './InspectionPanel';
 import { InstrumentRegister } from './InstrumentRegister';
+import { QualificationRegister } from './QualificationRegister';
 import { LanguageControl } from './LanguageControl';
 import { useOwnerLocale } from './ownerLocale';
 import { initializeTheme } from './theme';
@@ -150,7 +151,7 @@ const workspaceMenus = {
   platform: [{ name: 'Übersicht', id: 'overview', icon: LayoutDashboard },
     { name: 'Unternehmen', id: 'companies', icon: Building2 }, { name: 'Funktionsverwaltung', id: 'features', icon: Plug }, { name: 'Änderungsprotokoll', id: 'audit', icon: ShieldCheck }],
   company: [{ name: 'Übersicht', id: 'overview', icon: LayoutDashboard }, { name: 'Disposition', id: 'dispatch', icon: CalendarDays }, { name: 'Servicevorgänge', id: 'requests', icon: ClipboardList },
-    { name: 'Kunden und Anlagen', id: 'register', icon: Building2 }, { name: 'Messgeräte', id: 'instruments', icon: Activity }, { name: 'Techniker', id: 'technicians', icon: UsersRound }, { name: 'Team und Rechte', id: 'team', icon: ShieldCheck },
+    { name: 'Kunden und Anlagen', id: 'register', icon: Building2 }, { name: 'Messgeräte', id: 'instruments', icon: Activity }, { name: 'Qualifikationen', id: 'qualifications', icon: ShieldCheck }, { name: 'Techniker', id: 'technicians', icon: UsersRound }, { name: 'Team und Rechte', id: 'team', icon: ShieldCheck },
     { name: 'Integrationen', id: 'integrations', icon: Plug },
     { name: 'Unternehmenschat', id: 'conversations', icon: MessagesSquare }],
   technician: [{ name: 'Einsätze', id: 'requests', icon: ClipboardList }, { name: 'Tagesplan', id: 'schedule', icon: CalendarDays },
@@ -191,7 +192,7 @@ function Workspace({ portal, company, signedIn, logout, children }: {
   const t = (de: string) => textFor(lang,de);
   const root = portal === 'platform' ? '/plattform' : base + (portal === 'technician' ? '/technik' : '/betrieb');
   const permitted = navigationForRole(portal, company?.role);
-  const menu = workspaceMenus[portal].filter(item => permitted.includes(item.id) && (item.id !== 'register' || company?.registerAvailable) && (item.id !== 'instruments' || company?.instrumentsAvailable) && (item.id !== 'integrations' || company?.integrationsAvailable) &&
+  const menu = workspaceMenus[portal].filter(item => permitted.includes(item.id) && (item.id !== 'register' || company?.registerAvailable) && (item.id !== 'instruments' || company?.instrumentsAvailable) && (item.id !== 'qualifications' || company?.qualificationsAvailable) && (item.id !== 'integrations' || company?.integrationsAvailable) &&
     (!['dispatch', 'schedule'].includes(item.id) || company?.dispatchAvailable));
   const defaultSection = menu[0].id;
   const [hash, setHash] = useState(location.hash.slice(1) || defaultSection);
@@ -510,6 +511,7 @@ function Dashboard({ company, session, portal }: { company: Company; session: Se
       {directory?.length === 0 && <p className="muted">{t("Aktuell sind keine Techniker zuweisbar.")}</p>}
       {directory && <ul className="staff-directory">{directory.map(tech => <li key={tech.id}><UserRound aria-hidden/>{tech.name}</li>)}</ul>}
     </section>}
+    {isCompany && company.qualificationsAvailable && section === 'qualifications' && <QualificationRegister api={api} token={session.csrfToken}/>}
     {isCompany && company.instrumentsAvailable && section === 'instruments' && <InstrumentRegister api={api} token={session.csrfToken}/>}
     {isCompany && company.registerAvailable && section === 'register' && <AssetRegister api={api} token={session.csrfToken}/>}
     {isCompany && company.role === 'admin' && section === 'team' && <Team api={api} session={session}/>}

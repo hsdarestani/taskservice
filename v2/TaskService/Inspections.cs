@@ -11,6 +11,7 @@ public static partial class Endpoints
     private static void MapInspections(RouteGroupBuilder group)
     {
         MapInstruments(group);
+        MapQualifications(group);
         group.MapGet("/requests/{id:guid}/inspection", ReadInspection);
         group.MapPost("/requests/{id:guid}/inspection/commands", ChangeInspection)
             .WithMetadata(new RequestSizeLimitAttribute(65536));
@@ -64,11 +65,14 @@ public static partial class Endpoints
             .OrderByDescending(x => x.Revision).Take(30).Select(x => new { x.Revision, x.Action, x.At, x.Snapshot }).ToListAsync(ct);
         var asset = row is null ? null : await db.Set<RegisterEntry>().AsNoTracking().Where(x => x.TenantId == tenant.Id && x.Id == row.AssetId)
             .Select(x => new { x.Id, x.Label, x.Reference }).SingleAsync(ct);
+        var qualification = await LatestQualifications(db, tenant.Id).SingleOrDefaultAsync(x => x.MemberId == actor.Membership!.Id, ct);
+        var today = InspectionToday();
         http.Response.Headers.ETag = Tag(row?.Revision ?? 0);
         return Results.Ok(new { revision = row?.Revision ?? 0, status = row?.Status, template = row?.Template,
             asset, evidence = row is null ? null : JsonSerializer.Deserialize<InspectionEvidence>(row.Evidence, Json),
             instrument = row?.InstrumentSnapshot is { } instrumentJson ? JsonSerializer.Deserialize<InstrumentSnapshot>(instrumentJson, Json) : null,
             followUp = row is null ? null : ReadFollowUp(row),
+            qualification = new { required = true, mayInspect = row is not null && Covers(qualification, row.Template, false, today), mayReview = row is not null && Covers(qualification, row.Template, true, today) },
             actions, history = history.Select(x => new { x.Revision, x.Action, x.At,
                 snapshot = JsonSerializer.Deserialize<JsonElement>(x.Snapshot, Json) }) });
     }
@@ -122,6 +126,16 @@ public static partial class Endpoints
         var member = actor.Membership!.Id;
         var now = DateTimeOffset.UtcNow;
         var created = row is null;
+        QualificationVersion? qualificationEvidence = null;
+        if (body.Action is "submit" or "approve" or "review_correction")
+        {
+            await Lock(db, $"{tenant.Id}:qualifications", ct);
+            qualificationEvidence = await LatestQualifications(db, tenant.Id).SingleOrDefaultAsync(x => x.MemberId == member, ct);
+            var review = body.Action != "submit";
+            if (!Covers(qualificationEvidence, row!.Template, review, InspectionToday()) ||
+                (!review && body.RegisteredInstrument is { } measured && !Covers(qualificationEvidence, row.Template, false, measured.MeasuredOn)))
+                return ApiProblem.Error(403, "qualification_required", "Eine gültige dokumentierte Qualifikation für diesen Prüfbereich ist erforderlich.");
+        }
         if (body.Action == "create")
         {
             if (body.AssetId is not Guid asset || body.Template is not ("initial" or "periodic" or "repair" or "other") ||
@@ -179,7 +193,7 @@ public static partial class Endpoints
             row.UpdatedAt = now;
         }
         var snapshot = JsonSerializer.Serialize(new { row!.AssetId, row.Template, row.Status, row.AuthorId,
-            Evidence = JsonSerializer.Deserialize<InspectionEvidence>(row.Evidence, Json), FollowUp = ReadFollowUp(row), Instrument = row.InstrumentSnapshot is { } savedInstrument ? JsonSerializer.Deserialize<InstrumentSnapshot>(savedInstrument, Json) : null, body.Reason }, Json);
+            Evidence = JsonSerializer.Deserialize<InspectionEvidence>(row.Evidence, Json), FollowUp = ReadFollowUp(row), Instrument = row.InstrumentSnapshot is { } savedInstrument ? JsonSerializer.Deserialize<InstrumentSnapshot>(savedInstrument, Json) : null, Qualification = qualificationEvidence is null ? null : QualificationView(qualificationEvidence), body.Reason }, Json);
         db.Add(new InspectionHistory(tenant.Id, id, row.Revision, member, body.Action, snapshot, now));
         db.Audit.Add(new(tenant.Id, Guid.NewGuid(), actor.Key, "inspection." + body.Action, id, now));
         var command = new Command(tenant.Id, actor.Key, operation, key, hash, id,

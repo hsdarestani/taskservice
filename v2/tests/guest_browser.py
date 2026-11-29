@@ -5,6 +5,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from playwright.sync_api import expect, sync_playwright
+from contrast_checks import assert_contrast
 
 base = os.environ["TASKSERVICE_BROWSER_BASE"]
 if not base.startswith(("https://localhost:", "https://127.0.0.1:")):
@@ -19,10 +20,37 @@ with sync_playwright() as playwright:
         executable_path=os.environ.get("TASKSERVICE_CHROMIUM"),
         args=["--no-sandbox", "--ignore-certificate-errors"],
     )
+    # Simulate demo metadata only; real session, API and authentication checks remain intact.
+    for width in (390, 1440):
+        nav_page = browser.new_page(viewport={"width": width, "height": 900}, ignore_https_errors=True)
+        def demo_metadata(route):
+            response = route.fetch()
+            body = response.json()
+            body.update({"demo": True, "demoTenant": tenant})
+            route.fulfill(response=response, json=body)
+        nav_page.route("**/api/v1/session", demo_metadata)
+        nav_page.goto(f"{base}/unternehmen/{tenant}", wait_until="domcontentloaded")
+        nav = nav_page.get_by_role("navigation", name="Demo · Arbeitsbereich wählen")
+        expect(nav).to_be_visible()
+        expect(nav.get_by_role("link")).to_have_count(4)
+        expect(nav.get_by_role("link", name="Kundenportal", exact=False)).to_have_attribute("aria-current", "page")
+        assert nav_page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        nav.get_by_role("link", name="Super-Admin", exact=False).click()
+        expect(nav_page.get_by_role("heading", name="Im Arbeitsbereich anmelden")).to_be_visible()
+        expect(nav_page.locator(".workspace-sidebar")).to_have_count(0)
+        expect(nav.get_by_role("link", name="Unternehmenspanel", exact=False)).to_have_attribute("href", f"/unternehmen/{tenant}/betrieb")
+        nav.get_by_role("link", name="Unternehmenspanel", exact=False).click()
+        expect(nav_page.get_by_role("heading", name="Im Arbeitsbereich anmelden")).to_be_visible()
+        expect(nav_page.locator(".workspace-sidebar")).to_have_count(0)
+        assert nav_page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        nav_page.close()
     for width, height in ((360, 780), (390, 844), (430, 932), (768, 1024), (1024, 768), (1440, 900), (1920, 1080)):
         page = browser.new_page(viewport={"width": width, "height": height}, ignore_https_errors=True)
         page.goto(f"{base}/unternehmen/{tenant}", wait_until="domcontentloaded")
         expect(page.get_by_role("heading", name="Elektroservice anfragen")).to_be_visible()
+        hero = page.locator(".discovery-hero-image img")
+        expect(hero).to_have_attribute("src", "/services/electric-hero-800.webp")
+        assert hero.evaluate("async el => (await createImageBitmap(await (await fetch(el.currentSrc)).blob())).width >= 800")
         tiles = page.locator(".service-tile")
         expect(tiles).to_have_count(4)
         page.evaluate("""async () => {
@@ -32,6 +60,7 @@ with sync_playwright() as playwright:
             }));
         }""")
         assert page.evaluate("document.documentElement.scrollWidth") <= width
+        assert_contrast(page, [".discovery-hero h1", ".discovery-hero-copy > p", ".discovery-hero-actions .primary", ".discovery-explore-link", ".discovery-trust span", ".service-tile span", ".customer-benefits p", ".customer-links a", ".theme-control select"])
         page.screenshot(path=output / f"v2-home-{width}.png", full_page=True)
         if width in (390, 1440):
             appearance = page.get_by_role("combobox", name="Darstellung", exact=True)
@@ -39,7 +68,7 @@ with sync_playwright() as playwright:
             page.emulate_media(color_scheme="dark", reduced_motion="reduce")
             expect(page.locator("html")).to_have_attribute("data-theme", "dark")
             assert page.evaluate("getComputedStyle(document.documentElement).colorScheme") == "dark"
-            expect(page.locator(".customer-header")).to_have_css("background-color", "rgb(24, 36, 54)")
+            expect(page.locator(".customer-header")).to_have_css("background-color", "rgb(24, 35, 48)")
             appearance.select_option("light")
             expect(page.locator("html")).to_have_attribute("data-theme", "light")
             expect(page.locator(".customer-header")).to_have_css("background-color", "rgb(255, 255, 255)")
@@ -48,10 +77,12 @@ with sync_playwright() as playwright:
             expect(appearance).to_have_value("dark")
             expect(page.locator("html")).to_have_attribute("data-theme", "dark")
             assert page.evaluate("document.documentElement.scrollWidth") <= width
+            assert_contrast(page, [".discovery-hero h1", ".discovery-hero-copy > p", ".discovery-hero-actions .primary", ".discovery-explore-link", ".discovery-trust span", ".service-tile span", ".customer-benefits p", ".customer-links a", ".theme-control select"])
             page.screenshot(path=output / f"v3-dark-home-{width}.png", full_page=True)
             page.get_by_role("button", name="Elektroinstallation", exact=True).click()
             expect(page.get_by_role("dialog")).to_be_visible()
             assert page.get_by_role("dialog").evaluate("(el) => getComputedStyle(el).backgroundColor") != "rgb(255, 255, 255)"
+            assert_contrast(page, [".request-dialog h2", ".request-dialog label", ".request-dialog input:not([type=checkbox])", ".request-dialog button.primary"])
             page.screenshot(path=output / f"v3-dark-wizard-{width}.png")
             page.keyboard.press("Escape")
             expect(page.get_by_role("dialog")).to_have_count(0)

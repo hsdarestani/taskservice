@@ -12,6 +12,7 @@ import { navigationForRole, resolveWorkspaceAccess } from './workspaceAccess';
 import { SearchableSelect } from './SearchableSelect';
 import { useLocale, textFor, initializeLocale, currentLocale } from './locale';
 import { ThemeControl } from './ThemeControl';
+import { DemoNavigation } from './DemoNavigation';
 import { InspectionPanel } from './InspectionPanel';
 import { LanguageControl } from './LanguageControl';
 import { useOwnerLocale } from './ownerLocale';
@@ -100,9 +101,9 @@ function App() {
     try { await send('/api/v1/logout', {}, session.data!.csrfToken); location.assign(base || '/'); }
     catch { location.reload(); }
   }
-  const demoBanner = session.data.demo && <aside className="demo-bar" aria-label={t("Demoversion")}>
+  const demoBanner = session.data.demo && <><aside className="demo-bar" aria-label={t("Demoversion")}>
     <strong>DEMO</strong><span>{t('Nur Testdaten verwenden.')}{session.data.mailEnabled === false && ' '+t('E-Mail-Versand ist deaktiviert.')}</span>
-  </aside>;
+  </aside><DemoNavigation tenant={slug || session.data.demoTenant}/></>;
   if (path[0] === 'anmelden' && session.data.native) return <>{demoBanner}
     <header className="bar"><Wordmark href="/"/><ThemeControl/><LanguageControl/></header>
     <main id="inhalt" className="account-main"><NativeLogin session={session.data}/></main></>;
@@ -310,6 +311,7 @@ function Platform({ session }: { session: Session }) {
                 <span className={'company-status company-status-' + item.lifecycle}>{t(companyState[item.lifecycle])}</span>
               </summary>
               <div className="company-record-body">
+                {item.lifecycle === 'active' && <div className="company-workspace-links"><a className="primary" href={'/unternehmen/'+encodeURIComponent(item.slug)+'/betrieb'}><Building2 size={17}/>{locale === 'en' ? 'Open company workspace' : 'Unternehmenspanel öffnen'}</a><a href={'/unternehmen/'+encodeURIComponent(item.slug)}><UserRound size={17}/>{locale === 'en' ? 'Open customer portal' : 'Kundenportal öffnen'}</a><a href={'/unternehmen/'+encodeURIComponent(item.slug)+'/technik'}><UsersRound size={17}/>{locale === 'en' ? 'Open technician workspace' : 'Technikerpanel öffnen'}</a></div>}
                 {expandedCompany === item.slug && item.lifecycle !== 'deactivated' &&
                   <CompanyFeatures companyPath={platformApi + '/companies/' + encodeURIComponent(item.slug)}
                     revision={item.revision} csrfToken={session.csrfToken} onChange={refresh}/>}

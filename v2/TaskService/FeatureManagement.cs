@@ -37,8 +37,11 @@ public static partial class Endpoints
         if (db is null) return PlatformUnavailable();
         if (await db.Tenants.AsNoTracking().SingleOrDefaultAsync(t => t.Slug == slug, ct) is not { } tenant)
             return ApiProblem.NotFound();
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await ScopePlatformTenant(db, tenant.Id, ct);
         var staff = await FeatureStaff(db, tenant.Id, q?.Trim() ?? "", member, ct);
-        return Results.Ok(new { tenant.Revision, Denials = tenant.ScopedFeatureDenials, Staff = staff,
+        var branches = await db.Set<Branch>().AsNoTracking().Where(b => b.TenantId == tenant.Id).OrderBy(b => b.Name).Select(b => new { b.Id, b.Name, b.Active }).ToListAsync(ct);
+        return Results.Ok(new { tenant.Revision, Denials = tenant.ScopedFeatureDenials, Staff = staff, Branches = branches,
             Features = ElectricalFeatures.Registry.Where(f => ElectricalFeatures.IsWorkforceScoped(f.Key)) });
     }
 
@@ -48,11 +51,13 @@ public static partial class Endpoints
 
     private static bool ValidScopedFeature(ScopedFeatureChange change) =>
         ElectricalFeatures.IsWorkforceScoped(change.Key) && change.State is "disabled" or "default" &&
-        (change.Scope == "role" && change.Member is null && change.Role is not null && ElectricalFeatures.IsWorkforceRole(change.Role) ||
-         change.Scope == "member" && change.Role is null && change.Member is Guid id && id != Guid.Empty);
+        (change.Scope == "role" && change.Branch is null && change.Member is null && change.Role is not null && ElectricalFeatures.IsWorkforceRole(change.Role) ||
+         change.Scope == "member" && change.Branch is null && change.Role is null && change.Member is Guid id && id != Guid.Empty ||
+         change.Scope == "branch" && change.Member is null && change.Role is null && change.Branch is Guid branch && branch != Guid.Empty);
 
     private static string ScopedFeatureKey(ScopedFeatureChange change) =>
         change.Scope == "role" ? ElectricalFeatures.RoleDenial(change.Role!, change.Key) :
+            change.Scope == "branch" ? ElectricalFeatures.BranchDenial(change.Branch!.Value, change.Key) :
             ElectricalFeatures.MemberDenial(change.Member!.Value, change.Key);
 
     private static void SetScopedFeature(Tenant tenant, ScopedFeatureChange change)
@@ -80,5 +85,5 @@ public sealed record FeatureView(string Key, string Label, string English, bool 
     string State, bool Effective, string? Parent, bool GloballyDisabled, bool Unlicensed);
 public sealed record FeatureChange(string Key, string State);
 
-public sealed record ScopedFeatureChange(string Scope, string Key, string State, string? Role = null, Guid? Member = null);
+public sealed record ScopedFeatureChange(string Scope, string Key, string State, string? Role = null, Guid? Member = null, Guid? Branch = null);
 public sealed record ScopedFeatureStaff(Guid Id, string Name, string Role);

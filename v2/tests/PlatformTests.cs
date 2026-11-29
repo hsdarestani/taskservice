@@ -1140,6 +1140,8 @@ public sealed class PlatformTests(Lab lab) : IClassFixture<Lab>
             Assert.Equal(6, result.GetProperty("history").GetArrayLength());
             Assert.Empty(result.GetProperty("actions").EnumerateArray());
             Assert.Equal(HttpStatusCode.Conflict, (await lab.Post(tech, path + "/commands", Evidence("save", "pass", ""), revision: 6)).StatusCode);
+            if (Environment.GetEnvironmentVariable("TASKSERVICE_INSPECTION_BROWSER") is { Length: > 0 } browserScript)
+                await lab.RunBrowser(browserScript, invoice: false);
         }
         finally { Assert.Equal(HttpStatusCode.OK, (await Set("default", featureRevision + 1)).StatusCode); }
         Assert.Equal(HttpStatusCode.NotFound, (await tech.GetAsync(path)).StatusCode);

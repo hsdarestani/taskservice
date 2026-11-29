@@ -67,3 +67,21 @@ Availability and shared locale verification passed 30 PostgreSQL/backend/integra
 ## Release status · 2026-11-29
 
 Application revision `20e2ce696ae1be7c6ddb7987604514c1883ed7a4` passed [CI](https://github.com/hsdarestani/taskservice/actions/runs/46191887698). PR #5 remains open. Production deployment, migrations 010–012, API and Worker revision verification, demo activation and live role acceptance are pending. A recovery rehearsal passed. The next action is to verify the remaining readiness and demo eligibility requirements before release. Additional product work remains deferred.
+
+
+## V3.1 — stabilization and control improvements
+
+The V3 demo application revision 20e2ce6 was deployed successfully, including migrations, encrypted host-local recovery rehearsal and matching API/worker images. Public browser smoke checks passed. Optional feature activation and complete live role acceptance remain to be verified. Production customers require independent off-host recovery and sufficient measured capacity.
+
+### First increment — company controls and workspace search
+
+This branch implements owner-only atomic bulk company feature overrides, retaining global/plan exclusions, parent dependencies, revision guards, idempotency and per-feature audit records. The company feature list supports filtered bulk operations with confirmation and searches German labels, English labels and stable keys. Platform policy search uses the same fields. Workspace search includes request descriptions, category identifiers, exact request UUIDs and visible register details; contact names and telephone numbers are searchable only by company staff, not technicians. Existing tenant and assignment restrictions remain enforced. Automated integration tests are added; CI and live acceptance are pending.
+
+### Remaining V3.1 acceptance
+
+- Verify each demo role and enabled module in the deployed environment.
+- Extend feature control to inherited business modules with backend enforcement, and design branch, role and user scopes without granting identity permissions.
+- Finish shared searchable pickers, cross-module search and pagination, accessible consistent forms, locale coverage, responsive layouts, dark mode and motion respecting reduced-motion preferences.
+- Record verified releases and operational capacity; do not enable unfinished modules.
+
+V3.2 electrical inspections, measurements, instruments, qualified review, defects, reinspection and validated report generation follow this foundation. Later work packages remain as listed above.

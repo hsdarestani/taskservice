@@ -704,7 +704,13 @@ const english: Record<string,string> = {
   "Für diese Anlage ist bereits ein offener Termin dieser Art vorhanden.": "An open deadline of this type already exists for this asset.",
   "Eine neue, passende, mängelfreie und geprüfte Prüfung derselben Anlage ist erforderlich.": "A new matching, reviewed, defect-free inspection of the same asset is required.",
   "Anlage suchen": "Search assets",
-  "Abgeschlossen": "Closed"
+  "Abgeschlossen": "Closed",
+  "Ich bestätige die fachliche Prüfung der Dokumentation.": "I confirm the professional review of the documentation.",
+  "Bitte bestätigen Sie die Freigabe ausdrücklich.": "Explicitly confirm the approval.",
+  "Archivierte Prüfprotokolle": "Archived inspection protocols",
+  "Unveränderliche PDF-Versionen mit dokumentierter Freigabe; keine qualifizierte elektronische Signatur.": "Immutable PDF versions with recorded approval; not a qualified electronic signature.",
+  "Dokumentversion": "Document version",
+  "Prüfprotokoll herunterladen": "Download inspection protocol"
 };
 export function ownerText(locale: 'de'|'en', message: string, values: Record<string,string|number> = {}) {
   if (typeof message !== 'string') return '';

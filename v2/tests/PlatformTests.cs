@@ -1188,12 +1188,20 @@ public sealed class PlatformTests(Lab lab) : IClassFixture<Lab>
             Assert.DoesNotContain(toolId.ToString(), await tech.GetStringAsync(instruments + "?q=QA-REG-001"));
             var instrumentHistory = await admin.GetFromJsonAsync<JsonElement>(instruments + "/" + toolId + "/history");
             Assert.Equal(3, instrumentHistory.GetProperty("items").GetArrayLength());
-            Assert.Equal(HttpStatusCode.Forbidden, (await lab.Post(reviewer, path + "/commands", new { action = "approve", reason = "Documentation reviewed" }, revision: 5)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await lab.Post(reviewer, path + "/commands", new { action = "approve", reason = "Documentation reviewed", attested = true }, revision: 5)).StatusCode);
             Assert.Equal(HttpStatusCode.OK, (await lab.Post(admin, qualifications,
                 Qualification(reviewerId, "periodic", false, true, day.AddDays(60)), revision: 1)).StatusCode);
-            Assert.Equal(HttpStatusCode.OK, (await lab.Post(reviewer, path + "/commands", new { action = "approve", reason = "Documentation reviewed" }, revision: 5)).StatusCode);
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, (await lab.Post(reviewer, path + "/commands", new { action = "approve", reason = "Documentation reviewed" }, revision: 5)).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await lab.Post(reviewer, path + "/commands", new { action = "approve", reason = "Documentation reviewed", attested = true }, revision: 5)).StatusCode);
             var result = await tech.GetFromJsonAsync<JsonElement>(path);
             Assert.Equal("approved", result.GetProperty("status").GetString());
+            var originalPdfPath = path + "/protocols/6/pdf";
+            Assert.Equal(HttpStatusCode.NotFound, (await customer.GetAsync(originalPdfPath)).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await otherTech.GetAsync(originalPdfPath)).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await admin.GetAsync(path + "/protocols/5/pdf")).StatusCode);
+            var originalPdf = await tech.GetByteArrayAsync(originalPdfPath);
+            Assert.StartsWith("%PDF-", System.Text.Encoding.ASCII.GetString(originalPdf[..5]));
+            Assert.Equal(Convert.ToHexString(SHA256.HashData(originalPdf)).ToLowerInvariant(), result.GetProperty("protocols")[0].GetProperty("sha256").GetString());
             Assert.Equal("fail", result.GetProperty("evidence").GetProperty("assessment").GetString());
             Assert.Equal("Registered QA meter", result.GetProperty("instrument").GetProperty("name").GetString());
             Assert.Equal(2, result.GetProperty("instrument").GetProperty("revision").GetInt32());
@@ -1213,9 +1221,14 @@ public sealed class PlatformTests(Lab lab) : IClassFixture<Lab>
             Assert.Equal(HttpStatusCode.OK, (await lab.Post(tech, path + "/commands",
                 new { action = "record_correction", correction = "Synthetic additional evidence" }, revision: 8)).StatusCode);
             Assert.Equal(HttpStatusCode.OK, (await lab.Post(reviewer, path + "/commands",
-                new { action = "review_correction", reason = "Documentation reviewed" }, revision: 9)).StatusCode);
+                new { action = "review_correction", reason = "Documentation reviewed", attested = true }, revision: 9)).StatusCode);
             var corrected = await tech.GetFromJsonAsync<JsonElement>(path);
             Assert.Equal("reviewed", corrected.GetProperty("followUp").GetProperty("status").GetString());
+            Assert.Equal(2, corrected.GetProperty("protocols").GetArrayLength());
+            Assert.Equal(originalPdf, await tech.GetByteArrayAsync(originalPdfPath));
+            var correctionPdf = await reviewer.GetByteArrayAsync(path + "/protocols/10/pdf");
+            Assert.NotEqual(Convert.ToHexString(SHA256.HashData(originalPdf)), Convert.ToHexString(SHA256.HashData(correctionPdf)));
+            Assert.Equal(Convert.ToHexString(SHA256.HashData(correctionPdf)).ToLowerInvariant(), corrected.GetProperty("protocols")[0].GetProperty("sha256").GetString());
             Assert.Equal("approved", corrected.GetProperty("status").GetString());
             Assert.Equal("fail", corrected.GetProperty("evidence").GetProperty("assessment").GetString());
             Assert.Equal(10, corrected.GetProperty("history").GetArrayLength());
@@ -1258,7 +1271,7 @@ public sealed class PlatformTests(Lab lab) : IClassFixture<Lab>
                 var commandPath = lab.Base() + "/requests/" + inspectionRequest + "/inspection/commands";
                 Assert.Equal(HttpStatusCode.Created, (await lab.Post(admin, commandPath, new { action = "create", assetId = asset, template }, revision: 0)).StatusCode);
                 Assert.Equal(HttpStatusCode.OK, (await lab.Post(tech, commandPath, Evidence("submit", "pass", ""), revision: 1)).StatusCode);
-                Assert.Equal(HttpStatusCode.OK, (await lab.Post(reviewer, commandPath, new { action = "approve", reason = "Synthetic review" }, revision: 2)).StatusCode);
+                Assert.Equal(HttpStatusCode.OK, (await lab.Post(reviewer, commandPath, new { action = "approve", reason = "Synthetic review", attested = true }, revision: 2)).StatusCode);
                 return inspectionRequest;
             }
             var repair = await CleanResult("repair");

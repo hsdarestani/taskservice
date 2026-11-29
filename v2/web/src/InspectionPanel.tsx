@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { useLocale } from './locale';
 import { useLoad } from './useLoad';
-import { ApiError, send } from './api';
+import { ApiError, send, sessionUrl } from './api';
 import { InstrumentPicker } from './InstrumentRegister';
 import type { RegisteredInstrument } from './InstrumentRegister';
 import { useOwnerLocale } from './ownerLocale';
@@ -11,7 +11,7 @@ type Measurement={label:string;value:number;unit:string;note:string};
 type Evidence={basis:string;instrument:string;instrumentId:string;notes:string;assessment:string|null;measurements:Measurement[];defects:string};
 type FollowUp={status:string;correction:string;reviewNote?:string};
 type QualificationProof={title:string;evidenceReference:string;revision:number;validFrom:string;validUntil:string};
-type Snapshot={qualification?:{required:boolean;mayInspect:boolean;mayReview:boolean};instrument?:RegisteredInstrument;followUp?:FollowUp;revision:number;status?:string;template?:string;asset?:{id:string;label:string;reference:string};evidence?:Evidence;actions:string[];history:{revision:number;action:string;at:string;snapshot:{reason?:string;status:string;evidence:Evidence;qualification?:QualificationProof;instrument?:RegisteredInstrument;followUp?:FollowUp}}[]};
+type Snapshot={protocols?:{revision:number;createdAt:string;sha256:string}[];qualification?:{required:boolean;mayInspect:boolean;mayReview:boolean};instrument?:RegisteredInstrument;followUp?:FollowUp;revision:number;status?:string;template?:string;asset?:{id:string;label:string;reference:string};evidence?:Evidence;actions:string[];history:{revision:number;action:string;at:string;snapshot:{reason?:string;status:string;evidence:Evidence;qualification?:QualificationProof;instrument?:RegisteredInstrument;followUp?:FollowUp}}[]};
 type Assets={items:{id:string;label:string;reference:string}[];next?:string};
 const copy={
  de:{heading:'Elektroprüfung',intro:'Dokumentation der fachlichen Prüfung. Keine automatische Normkonformität oder Sicherheitsfreigabe.',loading:'Prüfung wird geladen …',asset:'Anlage',search:'Anlage suchen',choose:'Bitte auswählen',more:'Weitere Anlagen',first:'Erste Seite',template:'Prüfart',initial:'Erstprüfung',periodic:'Wiederholungsprüfung',repair:'Prüfung nach Instandsetzung',other:'Sonstige Prüfung',create:'Prüfung anlegen',none:'Keine Prüfung angelegt. Eine Administration muss zuerst eine Anlage zuordnen.',basis:'Prüfgrundlage / angewandte Vorgaben',instrument:'Messgerät',instrumentId:'Gerätekennung / Seriennummer',notes:'Fachliche Beurteilung und Prüfbedingungen',assessment:'Beurteilung durch die prüfende Person',pass:'Bestanden (fachliche Angabe)',fail:'Nicht bestanden',inconclusive:'Nicht abschließend beurteilbar',measurements:'Messwerte',label:'Messgröße / Messpunkt',value:'Messwert',unit:'Einheit',note:'Bemerkung',add:'Messwert hinzufügen',remove:'Entfernen',defects:'Mängel und Feststellungen',save:'Entwurf speichern',submit:'Zur Prüfung einreichen',approve:'Dokumentation freigeben',return:'Zur Überarbeitung zurückgeben',reason:'Begründung der Prüfentscheidung',history:'Änderungsverlauf',draft:'Entwurf',submitted:'Eingereicht',returned:'Zurückgegeben',approved:'Dokumentation geprüft',busy:'Wird gespeichert …',reload:'Neu laden',readonly:'Keine Bearbeitungsaktion verfügbar.',invalid:'Bitte vervollständigen Sie die Messwertzeilen.',confirm:'Prüfentscheidung verbindlich dokumentieren?',followUp:'Mängelbeseitigung',correction:'Durchgeführte Maßnahmen und Nachweise',record_correction:'Maßnahmen dokumentieren',review_correction:'Maßnahmen geprüft',return_correction:'Maßnahmen zur Überarbeitung zurückgeben',recorded:'Maßnahmen dokumentiert',reviewed:'Maßnahmen geprüft',open:'Offen',followHint:'Die ursprüngliche Prüfbeurteilung bleibt unverändert. Dies ersetzt keine erneute Prüfung oder Sicherheitsfreigabe.'},
@@ -46,6 +46,7 @@ function Editor({data,endpoint,token,onChange}:{data:Snapshot;endpoint:string;to
  const {t:translate}=useOwnerLocale();
  const [rows,setRows]=useState(()=>initial.measurements.map(m=>({...m,value:String(m.value),id:crypto.randomUUID()})));
  const [reason,setReason]=useState('');
+ const [attested,setAttested]=useState(false);
  const [correction,setCorrection]=useState(data.followUp?.correction??'');
  const [correctionReason,setCorrectionReason]=useState('');
  const editable=data.actions.includes('save'), reviewing=data.actions.includes('approve');
@@ -103,9 +104,10 @@ function Editor({data,endpoint,token,onChange}:{data:Snapshot;endpoint:string;to
     </fieldset>
     {editable&&<div className="inspection-actions"><button value="save" disabled={busy}>{t.save}</button><button className="primary" value="submit" disabled={busy||!!data.qualification?.required&&!data.qualification.mayInspect}>{t.submit}</button></div>}
    </form>
-   {reviewing&&<form onSubmit={e=>{e.preventDefault();const action=(e.nativeEvent as SubmitEvent).submitter?.getAttribute('value');if(action&&window.confirm(t.confirm))void command({action,reason});}}>
+   {reviewing&&<form onSubmit={e=>{e.preventDefault();const action=(e.nativeEvent as SubmitEvent).submitter?.getAttribute('value');if(action&&window.confirm(t.confirm))void command({action,reason,attested:action==='approve'?attested:null});}}>
     <label>{t.reason}<textarea required maxLength={1000} value={reason} disabled={busy} onChange={e=>setReason(e.target.value)}/></label>
-    <button value="return" disabled={busy}>{t.return}</button><button className="primary" value="approve" disabled={busy||!!data.qualification?.required&&!data.qualification.mayReview}>{t.approve}</button>
+    <label className="inspection-attestation"><input type="checkbox" checked={attested} onChange={e=>setAttested(e.target.checked)} disabled={busy}/>{translate("Ich bestätige die fachliche Prüfung der Dokumentation.")}</label>
+    <button value="return" disabled={busy}>{t.return}</button><button className="primary" value="approve" disabled={busy||!attested||!!data.qualification?.required&&!data.qualification.mayReview}>{t.approve}</button>
    </form>}
    {!editable&&!reviewing&&<p className="muted">{t.readonly}</p>}
    {data.status==='approved'&&evidence.defects.trim()&&<section className="inspection-follow-up">
@@ -116,10 +118,16 @@ function Editor({data,endpoint,token,onChange}:{data:Snapshot;endpoint:string;to
      <label>{t.correction}<textarea required maxLength={3000} rows={4} value={correction} onChange={e=>setCorrection(e.target.value)} disabled={busy}/></label>
      <button className="primary" disabled={busy}>{t.record_correction}</button>
     </form>:data.followUp&&<p className="preserve">{data.followUp.correction}</p>}
-    {data.actions.includes('review_correction')&&<form onSubmit={e=>{e.preventDefault();const action=(e.nativeEvent as SubmitEvent).submitter?.getAttribute('value');if(action&&window.confirm(t.confirm))void command({action,reason:correctionReason});}}>
+    {data.actions.includes('review_correction')&&<form onSubmit={e=>{e.preventDefault();const action=(e.nativeEvent as SubmitEvent).submitter?.getAttribute('value');if(action&&window.confirm(t.confirm))void command({action,reason:correctionReason,attested:action==='review_correction'?attested:null});}}>
      <label>{t.reason}<textarea required maxLength={1000} value={correctionReason} onChange={e=>setCorrectionReason(e.target.value)} disabled={busy}/></label>
-     <div className="inspection-actions"><button value="return_correction" disabled={busy}>{t.return_correction}</button><button className="primary" value="review_correction" disabled={busy||!!data.qualification?.required&&!data.qualification.mayReview}>{t.review_correction}</button></div>
+     <label className="inspection-attestation"><input type="checkbox" checked={attested} onChange={e=>setAttested(e.target.checked)} disabled={busy}/>{translate("Ich bestätige die fachliche Prüfung der Dokumentation.")}</label>
+     <div className="inspection-actions"><button value="return_correction" disabled={busy}>{t.return_correction}</button><button className="primary" value="review_correction" disabled={busy||!attested||!!data.qualification?.required&&!data.qualification.mayReview}>{t.review_correction}</button></div>
     </form>}
+   </section>}
+   {!!data.protocols?.length&&<section className="inspection-follow-up"><h3>{translate("Archivierte Prüfprotokolle")}</h3>
+    <p className="muted">{translate("Unveränderliche PDF-Versionen mit dokumentierter Freigabe; keine qualifizierte elektronische Signatur.")}</p>
+    <ul className="rows">{data.protocols.map(p=><li key={p.revision}><div><strong>{translate("Dokumentversion")} {p.revision}</strong><small>{new Intl.DateTimeFormat(lang==='de'?'de-DE':'en-GB',{dateStyle:'medium',timeStyle:'short',timeZone:'Europe/Berlin'}).format(new Date(p.createdAt))}</small><small className="protocol-checksum">SHA-256: {p.sha256}</small></div>
+     <a className="primary" href={sessionUrl(endpoint+'/protocols/'+p.revision+'/pdf')}>{translate("Prüfprotokoll herunterladen")}</a></li>)}</ul>
    </section>}
    <h3>{t.history}</h3><div className="report-history">{data.history.map(h=><details key={h.revision}>
     <summary>#{h.revision} · {label(h.action)} · <time dateTime={h.at}>{new Intl.DateTimeFormat(lang==='de'?'de-DE':'en-GB',{dateStyle:'medium',timeStyle:'short',timeZone:'Europe/Berlin'}).format(new Date(h.at))}</time></summary>

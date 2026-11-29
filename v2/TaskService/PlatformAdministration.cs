@@ -169,7 +169,11 @@ public static partial class Endpoints
         db.PlatformAudit.Add(new(Guid.NewGuid(), tenant!.Id, actor, body.Action,
             body.Action is "suspend" or "activate" or "deactivate" ? body.Reason!.Trim() :
                 body.Action == "form" ? body.Form!.Service : body.Action == "plan" ? body.Plan :
-                body.Action == "features" ? string.Join("; ", body.Features!.OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => $"{x.Key} = {x.State}")) : body.Feature is { } change && body.Action == "feature" ? $"{change.Key} = {change.State}" : null, DateTimeOffset.UtcNow));
+                body.Action == "features" ? $"{body.Features!.Length} Funktionen aktualisiert" : body.Feature is { } change && body.Action == "feature" ? $"{change.Key} = {change.State}" : null, DateTimeOffset.UtcNow));
+        if (body.Action == "features")
+            foreach (var change in body.Features!)
+                db.PlatformAudit.Add(new(Guid.NewGuid(), tenant.Id, actor, "feature",
+                    $"{change.Key} = {change.State}", DateTimeOffset.UtcNow));
         var command = new PlatformCommand(actor, operation, key, fingerprint,
             JsonSerializer.Serialize(CompanyView(tenant), Json), tenant.Revision, creating ? 201 : 200);
         db.PlatformCommands.Add(command);

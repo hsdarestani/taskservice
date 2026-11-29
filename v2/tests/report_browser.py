@@ -84,6 +84,21 @@ with sync_playwright() as playwright:
     with platform_page.expect_response(lambda r: r.url.endswith("/commands") and r.request.method == "POST") as saved_form:
         editor.get_by_role("button", name="Formular speichern").click()
     assert saved_form.value.ok
+    # Validate branch lifecycle and translated server validation against the real isolated API.
+    platform_page.get_by_role("combobox", name="Sprache").select_option("en")
+    # Scope to the branch form's own controls, not company or service controls.
+    company.get_by_label("New branch").fill("QA English Branch")
+    with platform_page.expect_response(lambda r: r.url.endswith("/commands") and r.request.method == "POST") as branch_creation:
+        company.get_by_role("button", name="Create branch", exact=True).click()
+    assert branch_creation.value.status == 200
+    expect(company.get_by_text("QA English Branch", exact=True)).to_be_visible()
+    company.get_by_label("New branch").fill("QA English Branch")
+    with platform_page.expect_response(lambda r: r.url.endswith("/commands") and r.request.method == "POST") as duplicate_branch:
+        company.get_by_role("button", name="Create branch", exact=True).click()
+    assert duplicate_branch.value.status == 409
+    expect(company.get_by_text("This branch name is already in use.", exact=True)).to_be_visible()
+    platform_page.get_by_role("combobox", name="Language").select_option("de")
+    expect(company.get_by_role("heading", name="Standorte und Zuordnungen")).to_be_visible()
     public = browser.new_page(ignore_https_errors=True, viewport={"width": 390, "height": 844})
     public.goto(origin + "/unternehmen/" + slug)
     public.get_by_role("button", name="Wallbox-Installation", exact=True).click()

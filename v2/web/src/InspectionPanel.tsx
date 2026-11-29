@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { useLocale } from './locale';
 import { useLoad } from './useLoad';
@@ -29,7 +29,10 @@ export function InspectionPanel({api,id,token}:{api:string;id:string;token:strin
 function Editor({data,endpoint,token,onChange}:{data:Snapshot;endpoint:string;token:string;onChange:()=>void}) {
  const lang=useLocale(),t=copy[lang];
  const [query,setQuery]=useState(''),[cursor,setCursor]=useState(''),[asset,setAsset]=useState(''),[template,setTemplate]=useState('initial');
- const assets=useLoad<Assets>(data.actions.includes('create')?endpoint+'/assets?'+new URLSearchParams({q:query,...(cursor?{cursor}:{})}):undefined);
+ const [term,setTerm]=useState('');
+ useEffect(()=>{const timer=window.setTimeout(()=>setTerm(query.trim()),200);return()=>window.clearTimeout(timer);},[query]);
+ const assets=useLoad<Assets>(data.actions.includes('create')?endpoint+'/assets?'+new URLSearchParams({q:term,...(cursor?{cursor}:{})}):undefined);
+ const searching=term!==query.trim()||(!assets.data&&!assets.error);
  const [error,setError]=useState(''),[busy,setBusy]=useState(false);
  const retry=useRef({fingerprint:'',key:crypto.randomUUID()});
  const initial=data.evidence??{basis:'',instrument:'',instrumentId:'',notes:'',assessment:null,measurements:[],defects:''};
@@ -57,15 +60,16 @@ function Editor({data,endpoint,token,onChange}:{data:Snapshot;endpoint:string;to
   {error&&<p role="alert" className="notice">{error}</p>}
   {!data.status?data.actions.includes('create')?<form onSubmit={e=>{e.preventDefault();void command({action:'create',assetId:asset,template});}}>
    <label>{t.search}<input type="search" maxLength={120} value={query} disabled={busy} onChange={e=>{setQuery(e.target.value);setCursor('');setAsset('');}}/></label>
-   <label>{t.asset}<select required value={asset} disabled={busy} onChange={e=>setAsset(e.target.value)}>
+   <label>{t.asset}<select aria-label={t.asset} required value={asset} disabled={busy||searching} onChange={e=>setAsset(e.target.value)}>
     <option value="">{t.choose}</option>{assets.data?.items.map(a=><option key={a.id} value={a.id}>{a.label} · {a.reference}</option>)}
    </select></label>
+   {searching&&<p role="status">{t.loading}</p>}
    {assets.error&&<p role="alert">{assets.error}</p>}
    {assets.data?.next&&<button type="button" onClick={()=>{setCursor(assets.data!.next!);setAsset('');}}>{t.more}</button>}
    {cursor&&<button type="button" onClick={()=>{setCursor('');setAsset('');}}>{t.first}</button>}
-   <label>{t.template}<select value={template} disabled={busy} onChange={e=>setTemplate(e.target.value)}>
+   <label>{t.template}<select aria-label={t.template} value={template} disabled={busy} onChange={e=>setTemplate(e.target.value)}>
     {['initial','periodic','repair','other'].map(k=><option key={k} value={k}>{label(k)}</option>)}</select></label>
-   <button className="primary" disabled={busy||!asset}>{t.create}</button>
+   <button className="primary" disabled={busy||searching||!asset}>{t.create}</button>
   </form>:<p>{t.none}</p>:<>
    <p><strong>{data.asset?.label}</strong> · {data.asset?.reference} · {label(data.template??'')} · {label(data.status)}</p>
    <form onSubmit={submit}>
@@ -78,7 +82,7 @@ function Editor({data,endpoint,token,onChange}:{data:Snapshot;endpoint:string;to
      </div>)}
      {editable&&rows.length<40&&<button type="button" onClick={()=>setRows(v=>[...v,{id:crypto.randomUUID(),label:'',value:'',unit:'',note:''}])}>{t.add}</button>}
      <label>{t.notes}<textarea rows={4} maxLength={3000} value={evidence.notes} onChange={e=>setEvidence({...evidence,notes:e.target.value})}/></label>
-     <label>{t.assessment}<select value={evidence.assessment??''} onChange={e=>setEvidence({...evidence,assessment:e.target.value||null})}>
+     <label>{t.assessment}<select aria-label={t.assessment} value={evidence.assessment??''} onChange={e=>setEvidence({...evidence,assessment:e.target.value||null})}>
       <option value="">{t.choose}</option>{['pass','fail','inconclusive'].map(k=><option key={k} value={k}>{label(k)}</option>)}
      </select></label>
      <label>{t.defects}<textarea rows={3} maxLength={3000} value={evidence.defects} onChange={e=>setEvidence({...evidence,defects:e.target.value})}/></label>

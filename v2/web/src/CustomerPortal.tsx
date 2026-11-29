@@ -1,5 +1,5 @@
 import { LanguageControl } from './LanguageControl';
-import { useOwnerLocale } from './ownerLocale';
+import { useOwnerLocale, ownerText } from './ownerLocale';
 import { ThemeControl } from './ThemeControl';
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
@@ -83,7 +83,7 @@ export function CustomerHome({ base, api, company, session, categories, catalogE
     new URLSearchParams(location.search).get('anfrage') === 'neu' ? '' : null);
   const term = query.trim().toLocaleLowerCase('de');
   const visible = (categories ?? []).filter(service =>
-    `${service.label} ${t(service.label)} ${service.title} ${service.searchTerms}`.toLocaleLowerCase('de').includes(term));
+    `${service.label} ${ownerText("en",service.label)} ${service.title} ${service.searchTerms}`.toLocaleLowerCase('de').includes(term));
   const accepting = company.intakeAvailable && !!categories?.length;
   const start = () => setRequest('');
   const open = (id: string) => setRequest(id);
@@ -243,7 +243,7 @@ function RequestWizard({ categories, initial, api, session, base, privacyNoticeU
         { title, category, description, name, phone, email, photos, formVersion: service?.formVersion, answers: Object.fromEntries(fields.filter(f => answers[f.key]).map(f => [f.key, answers[f.key]])) }, session.csrfToken, key.current);
       setResult(submitted.id);
     } catch (cause) {
-      setError((cause as Error).message);
+      setError(t((cause as Error).message));
     } finally { setBusy(false); }
   }
 

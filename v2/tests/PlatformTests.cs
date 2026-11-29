@@ -1215,7 +1215,13 @@ public sealed class PlatformTests(Lab lab) : IClassFixture<Lab>
             Assert.Equal(HttpStatusCode.UnprocessableEntity, (await lab.Post(publisher, publication + "/commands", Publish("publish", 6, false), revision: 0)).StatusCode);
             var preview = await publisher.GetByteArrayAsync(CustomerPdf(6));
             Assert.NotEqual(Convert.ToHexString(SHA256.HashData(originalPdf)), Convert.ToHexString(SHA256.HashData(preview)));
-            Assert.Equal(HttpStatusCode.OK, (await lab.Post(publisher, publication + "/commands", Publish("publish", 6), revision: 0)).StatusCode);
+            Assert.Empty(await lab.InspectionPublicationMail(request));
+            var publishKey = Guid.NewGuid().ToString();
+            Assert.Equal(HttpStatusCode.OK, (await lab.Post(publisher, publication + "/commands", Publish("publish", 6), key: publishKey, revision: 0)).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await lab.Post(publisher, publication + "/commands", Publish("publish", 6), key: publishKey, revision: 0)).StatusCode);
+            var firstNotice = Assert.Single(await lab.InspectionPublicationMail(request));
+            Assert.Equal("qa@example.invalid", firstNotice.To);
+            Assert.Equal($"Melden Sie sich an, um Ihre Dokumente einzusehen: https://localhost/unternehmen/{lab.Base().Split('/').Last()}/anfragen/{request}", firstNotice.Content);
             Assert.Equal(preview, await customer.GetByteArrayAsync(CustomerPdf(6)));
             Assert.Equal(HttpStatusCode.NotFound, (await unrelatedCustomer.GetAsync(CustomerPdf(6))).StatusCode);
             Assert.Equal(HttpStatusCode.NotFound, (await customer.GetAsync(originalPdfPath)).StatusCode);
@@ -1256,6 +1262,7 @@ public sealed class PlatformTests(Lab lab) : IClassFixture<Lab>
             Assert.Equal(HttpStatusCode.OK, (await lab.Post(publisher, publication + "/commands", Publish("revoke", 10), revision: 2)).StatusCode);
             Assert.Equal(HttpStatusCode.NotFound, (await customer.GetAsync(CustomerPdf(10))).StatusCode);
             Assert.Equal(JsonValueKind.Null, (await customer.GetFromJsonAsync<JsonElement>(publication)).GetProperty("published").ValueKind);
+            Assert.Equal(2, (await lab.InspectionPublicationMail(request)).Count);
 
             Assert.Equal("approved", corrected.GetProperty("status").GetString());
             Assert.Equal("fail", corrected.GetProperty("evidence").GetProperty("assessment").GetString());
@@ -1836,6 +1843,24 @@ public sealed class Lab : IAsyncLifetime
     {
         await using var db = new ServiceDb(new DbContextOptionsBuilder<ServiceDb>().UseNpgsql(worker).Options);
         return await RequestPhotoScan.ProcessNext(db, TenantA, scanner, NullLogger.Instance, CancellationToken.None);
+    }
+
+    public async Task<List<MailPayload>> InspectionPublicationMail(Guid request)
+    {
+        await using var conn = new NpgsqlConnection(admin);
+        await conn.OpenAsync();
+        await using var command = new NpgsqlCommand("SELECT payload FROM ts.outbox WHERE tenant_id=$1 AND kind='mail'", conn);
+        command.Parameters.Add(new NpgsqlParameter { Value = TenantA });
+        await using var rows = await command.ExecuteReaderAsync();
+        var protector = factory.Services.GetRequiredService<IDataProtectionProvider>().CreateProtector("taskservice-outbox-mail-v1");
+        var result = new List<MailPayload>();
+        while (await rows.ReadAsync())
+        {
+            var message = JsonSerializer.Deserialize<MailPayload>(protector.Unprotect(rows.GetString(0)))!;
+            if (message.Subject == "Ein neues Dokument ist verfügbar" && message.Content.Contains(request.ToString()))
+                result.Add(message);
+        }
+        return result;
     }
 
     public async Task<string> TokenFor(Guid request, IServiceProvider? services = null)

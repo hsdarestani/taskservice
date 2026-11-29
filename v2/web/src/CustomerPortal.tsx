@@ -83,7 +83,7 @@ export function CustomerHome({ base, api, company, session, categories, catalogE
     new URLSearchParams(location.search).get('anfrage') === 'neu' ? '' : null);
   const term = query.trim().toLocaleLowerCase('de');
   const visible = (categories ?? []).filter(service =>
-    `${t(service.label)} ${service.title} ${service.searchTerms}`.toLocaleLowerCase('de').includes(term));
+    `${service.label} ${t(service.label)} ${service.title} ${service.searchTerms}`.toLocaleLowerCase('de').includes(term));
   const accepting = company.intakeAvailable && !!categories?.length;
   const start = () => setRequest('');
   const open = (id: string) => setRequest(id);

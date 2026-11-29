@@ -6,6 +6,7 @@ from time import monotonic, sleep
 from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
+from contrast_checks import assert_contrast
 
 origin = os.environ["TASKSERVICE_BROWSER_BASE"]
 if not origin.startswith("https://127.0.0.1:"):
@@ -30,6 +31,7 @@ with sync_playwright() as playwright:
     appearance.select_option("dark")
     expect(platform_page.locator("html")).to_have_attribute("data-theme", "dark")
     assert platform_page.locator(".workspace-main .panel").first.evaluate("(el) => getComputedStyle(el).backgroundColor") != "rgb(255, 255, 255)"
+    assert_contrast(platform_page, [".workspace-heading h1", ".workspace-heading p", ".workspace-sidebar nav a", ".workspace .panel h2", ".workspace .panel label", ".workspace .panel .primary", ".workspace-role-tag", ".workspace .badge"])
     platform_page.screenshot(path=output / "v3-dark-platform-desktop.png")
     appearance.select_option("light")
     platform_page.get_by_role("link", name="Funktionsverwaltung").click()
@@ -211,8 +213,10 @@ with sync_playwright() as playwright:
                 appearance.select_option("dark")
                 expect(desk_page.locator("html")).to_have_attribute("data-theme", "dark")
                 assert desk_page.evaluate("document.documentElement.scrollWidth") <= width
+                assert_contrast(desk_page, [".workspace-heading h1", ".workspace-heading p", ".workspace-sidebar nav a", ".workspace .panel h2", ".workspace .panel label", ".workspace .panel .primary", ".workspace-role-tag", ".workspace .badge"])
                 desk_page.screenshot(path=output / f"v3-dark-{route}-mobile.png")
                 appearance.select_option("light")
+                assert_contrast(desk_page, [".workspace-heading h1", ".workspace-heading p", ".workspace-sidebar nav a", ".workspace .panel h2", ".workspace .panel label", ".workspace .panel .primary", ".workspace-role-tag", ".workspace .badge"])
             if route == "betrieb":
                 desk_page.get_by_label("Vorgang suchen").fill("Testvorgang")
                 desk_page.get_by_role("button", name="Suchen", exact=True).click()

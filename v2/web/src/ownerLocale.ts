@@ -1,6 +1,6 @@
-import { useLocale } from './locale';
+import { useLocale, textFor } from './locale';
 
-// Owner workspace copy only; user-entered names, form content and API errors remain unchanged.
+// Shared product UI copy; user-entered names, form content and API errors remain unchanged.
 const english: Record<string,string> = {
   "Funktionen und Leistungen": "Features and services",
   "Funktion suchen": "Search features",
@@ -535,7 +535,7 @@ const english: Record<string,string> = {
   "Öffnen Sie das Portal Ihres Servicebetriebs über dessen persönlichen Link.": "Open your service company's portal using its own link."
 };
 export function ownerText(locale: 'de'|'en', message: string, values: Record<string,string|number> = {}) {
-  const template = locale === 'en' ? english[message] ?? message : message;
+  const template = locale === 'en' ? english[message] ?? textFor(locale,message) : message;
   return template.replace(/\{(\w+)\}/g, (match,key:string) => String(values[key] ?? match));
 }
 export function useOwnerLocale() {

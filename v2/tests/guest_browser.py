@@ -47,6 +47,9 @@ with sync_playwright() as playwright:
         page = browser.new_page(viewport={"width": width, "height": height}, ignore_https_errors=True)
         page.goto(f"{base}/unternehmen/{tenant}", wait_until="domcontentloaded")
         expect(page.get_by_role("heading", name="Elektroservice anfragen")).to_be_visible()
+        hero = page.locator(".discovery-hero-image img")
+        expect(hero).to_have_attribute("src", "/services/electric-hero-800.webp")
+        assert hero.evaluate("(el) => el.decode().then(() => el.naturalWidth >= 700)")
         tiles = page.locator(".service-tile")
         expect(tiles).to_have_count(4)
         page.evaluate("""async () => {
@@ -63,7 +66,7 @@ with sync_playwright() as playwright:
             page.emulate_media(color_scheme="dark", reduced_motion="reduce")
             expect(page.locator("html")).to_have_attribute("data-theme", "dark")
             assert page.evaluate("getComputedStyle(document.documentElement).colorScheme") == "dark"
-            expect(page.locator(".customer-header")).to_have_css("background-color", "rgb(24, 36, 54)")
+            expect(page.locator(".customer-header")).to_have_css("background-color", "rgb(24, 35, 48)")
             appearance.select_option("light")
             expect(page.locator("html")).to_have_attribute("data-theme", "light")
             expect(page.locator(".customer-header")).to_have_css("background-color", "rgb(255, 255, 255)")

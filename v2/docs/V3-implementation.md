@@ -1,6 +1,6 @@
 # TaskService V3 implementation tracker
 
-Release candidate on PR #5 against `codex/taskservice-v2-core`. The V2 tree at `69818a1` matches the source tree of the Publisher release pinned to `69e2242`. The deployed revision and current VPS state require a live check. The root Worker and D1 source are retained for continuity.
+[PR #5](https://github.com/hsdarestani/taskservice/pull/5) targets `codex/taskservice-v2-core`.
 
 ## Release candidate
 
@@ -40,13 +40,7 @@ For the work-equipment inspections within §14 BetrSichV, the record must captur
 
 The German Finance Ministry identifies XRechnung and eligible ZUGFeRD profiles as structured invoice formats. A PDF or XML upload passing the scanner establishes file handling only. Financial release work still needs format/profile validation, retention of the structured original, auditable review and professional verification of scope and transition dates for each company. [BMF e-invoicing FAQ](https://www.bundesfinanzministerium.de/Content/DE/FAQ/e-rechnung.html)
 
-## Deployment evidence
-
-The existing Publisher release workflow pins the old source commit and replaces the API image. These changes also require schema migrations. Before changing traffic, verify an off-host encrypted backup and restore, deployed schema and roles, available VPS resources, current image and worker configuration, migration order and readiness. Validate the public domain, identity, real role separation, submission and download workflows after deployment. That production evidence is outstanding. [Publisher release workflow](https://github.com/hsdarestani/publisher/blob/8e2a4b27100b1fbaf26994baf325c9018dfeffb5/.github/workflows/taskservice-platform-gate-recovery-release-20261122.yml)
-
-### Publisher recovery and workforce search, November 28
-
-The read-only Publisher diagnostic reached the host at 10:36 UTC. It reported 396,484 KiB of available memory, zero swap and 62,235,608 KiB of free disk. The API, database and scanner reported unhealthy. The API ran platform-69e2242 while the worker ran demo-7994e3a. The diagnostic was cancelled before completing readiness checks. Production migration and cutover remain blocked pending database and scanner recovery, API readiness, verified off-host recovery and a fresh capacity sample. [Diagnostic attempt](https://github.com/hsdarestani/publisher/actions/runs/44934961441)
+### Workforce search and dispatch
 
 Workforce search adds a tenant-scoped search endpoint, a platform/plan/company feature switch and a keyboard-accessible search dialog. Administrators and dispatchers can find requests and active technicians. Technicians can find their assigned requests. The endpoint limits each result group to 12 and supports German transliteration. Document, asset, and platform-wide search remain open.
 
@@ -56,15 +50,11 @@ The dispatch week view now accepts drag-and-drop between dates and provides a ke
 
 Staff assignment uses a searchable, keyboard-operable combobox. The submitted value is the selected technician ID. Typing a different name clears the previous ID. Free text cannot be submitted as a selection. Other entity pickers still require rollout.
 
-Publisher PR 129 merged. Its first main-branch preflight reported 404,712 KiB available memory and 62,233,760 KiB available disk at 15:40 UTC. PostgreSQL did not answer pg_isready, the scanner did not return PONG, and the public session timed out from Publisher. The release stopped before backup, migration or image activation. [Publisher fix](https://github.com/hsdarestani/publisher/pull/129) · [Preflight](https://github.com/hsdarestani/publisher/actions/runs/46161032005)
-
 Local verification of search, integration control, technician selection and calendar moves passed 29 PostgreSQL/backend/integration tests and four frontend access tests. Playwright dragged a scheduled job to a different day and verified the submitted move, selected a technician by keyboard, searched at 390 and 1366 px, and followed the result into the directory.
 
 ### Customer, building and electrical asset register
 
 Migration 012 adds a tenant-isolated hierarchy of customer records, buildings and assets. The opt-in register has create, edit, navigation, paginated lists, search and German/English record forms. A stable equipment-passport URL and locally generated downloadable QR code open the same access-controlled record. Administrators can maintain records and dispatchers can read them. Changing a label preserves the asset URL. Concurrent edits use record revisions and creation retries use idempotency keys. No destructive record operation is exposed. Platform, plan and tenant settings control both the register and its entries in workforce search. Inspections, CRM contact roles, document histories and customer-facing equipment access remain open.
-
-The follow-up Publisher preflight recorded 373 tasks against a limit of 300, memory above the configured soft threshold, and no cgroup OOM kills. Database and scanner probes still timed out, and the configured off-host recovery mount could not be verified. The operator confirmed there is no existing off-host backup or VPS snapshot. No production migrations or database restarts were performed. [Host diagnostics](https://github.com/hsdarestani/publisher/actions/runs/46161536354)
 
 Local acceptance passed 30 backend/integration tests and four frontend access tests. Browser coverage includes creating a customer, building and asset, opening the QR passport at 390 px, revisiting its protected URL, and navigating back to the building. The register remains opt-in.
 
@@ -74,4 +64,6 @@ Dispatchers can now check which active technicians have a conflicting booking in
 
 Availability and shared locale verification passed 30 PostgreSQL/backend/integration tests and four frontend access tests. The Chromium workflow verified an occupied technician after a drag-and-drop reschedule, checked the mobile English calendar and followed a protected passport link.
 
-After the host recovered, the November 28 21:20 UTC preflight confirmed PostgreSQL accepting connections, scanner PONG, 53 of 300 task slots in use, 812,804 KiB available host memory and HTTP 200 from the public guest session. Independent Chromium checks at 390 and 1366 px verified that the currently deployed demo renders, establishes an anonymous session and protects the platform endpoint. The API container still reported unhealthy. This evidence describes the existing deployment. [Preflight rerun](https://github.com/hsdarestani/publisher/actions/runs/46161536354/attempts/2) · [Live browser checks](https://github.com/hsdarestani/publisher/actions/runs/46191508772)
+## Release status · 2026-11-29
+
+Application revision `20e2ce696ae1be7c6ddb7987604514c1883ed7a4` passed [CI](https://github.com/hsdarestani/taskservice/actions/runs/46191887698). PR #5 remains open. Production deployment, migrations 010–012, API and Worker revision verification, demo activation and live role acceptance are pending. A recovery rehearsal passed. The next action is to verify the remaining readiness and demo eligibility requirements before release. Additional product work remains deferred.

@@ -42,7 +42,7 @@ public static partial class Endpoints
             x.TenantId == tenant.Id && x.RequestId == id && x.Version == report.CurrentVersion, ct);
         var policy = await GetReportPolicy(db, tenant, actor, request, ct);
         var current = history.FirstOrDefault();
-        var processing = (await ElectricalFeatures.LoadPolicy(db, tenant, ct)).Available(ElectricalFeatures.ReportProcessing, true);
+        var processing = (await ElectricalFeatures.LoadPolicy(db, tenant, ct)).AvailableFor(actor, ElectricalFeatures.ReportProcessing, true);
         http.Response.Headers.ETag = Tag(report?.Revision ?? 0);
         return Results.Ok(new
         {
@@ -94,7 +94,7 @@ public static partial class Endpoints
         if (await db.Commands.FindAsync([tenant.Id, actor.Key, operation, key], ct) is { } previous)
             return Replay(http, previous, fingerprint);
 
-        if (body.Action != "revoke" && !(await ElectricalFeatures.LoadPolicy(db, tenant, ct)).Available(ElectricalFeatures.ReportProcessing, true))
+        if (body.Action != "revoke" && !(await ElectricalFeatures.LoadPolicy(db, tenant, ct)).AvailableFor(actor, ElectricalFeatures.ReportProcessing, true))
             return ApiProblem.NotFound();
         var report = await db.Reports.FindAsync([tenant.Id, id], ct);
         if (tag != Tag(report?.Revision ?? 0))

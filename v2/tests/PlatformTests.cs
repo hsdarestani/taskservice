@@ -1138,8 +1138,26 @@ public sealed class PlatformTests(Lab lab) : IClassFixture<Lab>
             Assert.Equal("approved", result.GetProperty("status").GetString());
             Assert.Equal("fail", result.GetProperty("evidence").GetProperty("assessment").GetString());
             Assert.Equal(6, result.GetProperty("history").GetArrayLength());
-            Assert.Empty(result.GetProperty("actions").EnumerateArray());
+            Assert.Contains("record_correction", result.GetProperty("actions").EnumerateArray().Select(x => x.GetString()));
             Assert.Equal(HttpStatusCode.Conflict, (await lab.Post(tech, path + "/commands", Evidence("save", "pass", ""), revision: 6)).StatusCode);
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, (await lab.Post(tech, path + "/commands",
+                new { action = "record_correction", correction = "" }, revision: 6)).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await lab.Post(tech, path + "/commands",
+                new { action = "record_correction", correction = "Synthetic corrective action" }, revision: 6)).StatusCode);
+            Assert.Equal(HttpStatusCode.Conflict, (await lab.Post(tech, path + "/commands",
+                new { action = "review_correction", reason = "Self review" }, revision: 7)).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await lab.Post(reviewer, path + "/commands",
+                new { action = "return_correction", reason = "More evidence required" }, revision: 7)).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await lab.Post(tech, path + "/commands",
+                new { action = "record_correction", correction = "Synthetic additional evidence" }, revision: 8)).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await lab.Post(reviewer, path + "/commands",
+                new { action = "review_correction", reason = "Documentation reviewed" }, revision: 9)).StatusCode);
+            var corrected = await tech.GetFromJsonAsync<JsonElement>(path);
+            Assert.Equal("reviewed", corrected.GetProperty("followUp").GetProperty("status").GetString());
+            Assert.Equal("approved", corrected.GetProperty("status").GetString());
+            Assert.Equal("fail", corrected.GetProperty("evidence").GetProperty("assessment").GetString());
+            Assert.Equal(10, corrected.GetProperty("history").GetArrayLength());
+            Assert.Empty(corrected.GetProperty("actions").EnumerateArray());
             if (Environment.GetEnvironmentVariable("TASKSERVICE_INSPECTION_BROWSER") is { Length: > 0 } browserScript)
                 await lab.RunBrowser(browserScript, invoice: false);
         }

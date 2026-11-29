@@ -97,7 +97,7 @@ public static partial class Endpoints
             return ApiProblem.Error(409, "duplicate_serial", "Diese Seriennummer ist bereits registriert.");
         var now = DateTimeOffset.UtcNow;
         var row = new InstrumentVersion(tenant.Id, old?.Id ?? Guid.NewGuid(), (old?.Revision ?? 0) + 1,
-            body.Name.Trim(), body.Serial.Trim(), body.CertificateReference.Trim(), body.CalibratedOn, body.ValidUntil, body.Active, actor.Membership.Id, now);
+            body.Name.Trim(), body.Serial.Trim(), body.CertificateReference.Trim(), body.CalibratedOn, body.ValidUntil, body.Active, actor.Membership!.Id, now);
         db.Add(row);
         db.Audit.Add(new(tenant.Id, Guid.NewGuid(), actor.Key, "instrument.save", row.Id, now));
         var command = new Command(tenant.Id, actor.Key, operation, key, hash, row.Id,

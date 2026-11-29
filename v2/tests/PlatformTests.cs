@@ -1106,6 +1106,21 @@ public sealed class PlatformTests(Lab lab) : IClassFixture<Lab>
                 Assert.Equal(HttpStatusCode.Created, response.StatusCode);
                 return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
             }
+            var instruments = lab.Base() + "/inspection-instruments";
+            var day = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-1);
+            object Instrument(Guid? id, string name, string serial, DateOnly until, bool active = true) => new
+            {
+                id, name, serial, certificateReference = "CAL-QA-001",
+                calibratedOn = day.AddDays(-30), validUntil = until, active
+            };
+            Assert.Equal(HttpStatusCode.Forbidden, (await customer.GetAsync(instruments)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await lab.Post(tech, instruments, Instrument(null, "QA", "QA-REG-001", day.AddDays(30)), revision: 0)).StatusCode);
+            var createdTool = await lab.Post(admin, instruments, Instrument(null, "Registered QA meter", "QA-REG-001", day.AddDays(-1)), revision: 0);
+            Assert.Equal(HttpStatusCode.Created, createdTool.StatusCode);
+            var toolId = (await createdTool.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+            Assert.Equal(HttpStatusCode.Conflict, (await lab.Post(admin, instruments, Instrument(null, "Duplicate", "qa-reg-001", day.AddDays(30)), revision: 0)).StatusCode);
+            Assert.Contains(toolId.ToString(), await tech.GetStringAsync(instruments + "?q=QA-REG-001"));
+            Assert.Equal(HttpStatusCode.Forbidden, (await tech.GetAsync(instruments + "/" + toolId + "/history")).StatusCode);
             var root = await CreateAsset("customer", null);
             var building = await CreateAsset("building", root);
             var asset = await CreateAsset("asset", building);
@@ -1121,7 +1136,7 @@ public sealed class PlatformTests(Lab lab) : IClassFixture<Lab>
             Assert.Equal(HttpStatusCode.Created, first.StatusCode);
             Assert.Equal(await first.Content.ReadAsStringAsync(), await (await lab.Post(admin, path + "/commands", Create(asset), key, revision: 0)).Content.ReadAsStringAsync());
             Assert.Equal(HttpStatusCode.PreconditionFailed, (await lab.Post(admin, path + "/commands", Create(asset), revision: 0)).StatusCode);
-            object Evidence(string action, string? assessment, string defects) => new { action, evidence = new {
+            object Evidence(string action, string? assessment, string defects, object? registeredInstrument = null) => new { action, registeredInstrument, evidence = new {
                 basis = "Synthetic test plan", instrument = "QA instrument", instrumentId = "QA-001",
                 notes = "Synthetic observation", assessment, defects,
                 measurements = new[] { new { label = "Test quantity", value = 1.25m, unit = "V", note = "Synthetic" } }
@@ -1132,11 +1147,29 @@ public sealed class PlatformTests(Lab lab) : IClassFixture<Lab>
             Assert.Equal(HttpStatusCode.OK, (await lab.Post(tech, path + "/commands", Evidence("submit", "fail", "Synthetic defect"), revision: 2)).StatusCode);
             Assert.Equal(HttpStatusCode.Conflict, (await lab.Post(tech, path + "/commands", new { action = "approve", reason = "QA" }, revision: 3)).StatusCode);
             Assert.Equal(HttpStatusCode.OK, (await lab.Post(reviewer, path + "/commands", new { action = "return", reason = "Clarify test" }, revision: 3)).StatusCode);
-            Assert.Equal(HttpStatusCode.OK, (await lab.Post(tech, path + "/commands", Evidence("submit", "fail", "Synthetic defect clarified"), revision: 4)).StatusCode);
+            object Link(int revision, DateOnly measuredOn) => new { id = toolId, revision, measuredOn };
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, (await lab.Post(tech, path + "/commands",
+                Evidence("submit", "fail", "Synthetic defect clarified", Link(1, day)), revision: 4)).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await lab.Post(admin, instruments,
+                Instrument(toolId, "Registered QA meter", "QA-REG-001", day.AddDays(30)), revision: 1)).StatusCode);
+            Assert.Equal(HttpStatusCode.PreconditionFailed, (await lab.Post(admin, instruments,
+                Instrument(toolId, "Stale", "QA-REG-001", day.AddDays(30)), revision: 1)).StatusCode);
+            Assert.Equal(HttpStatusCode.Conflict, (await lab.Post(tech, path + "/commands",
+                Evidence("submit", "fail", "Synthetic defect clarified", Link(1, day)), revision: 4)).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await lab.Post(tech, path + "/commands",
+                Evidence("submit", "fail", "Synthetic defect clarified", Link(2, day)), revision: 4)).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await lab.Post(admin, instruments,
+                Instrument(toolId, "Renamed QA meter", "QA-REG-001", day.AddDays(30), false), revision: 2)).StatusCode);
+            Assert.DoesNotContain(toolId.ToString(), await tech.GetStringAsync(instruments + "?q=QA-REG-001"));
+            var instrumentHistory = await admin.GetFromJsonAsync<JsonElement>(instruments + "/" + toolId + "/history");
+            Assert.Equal(3, instrumentHistory.GetProperty("items").GetArrayLength());
             Assert.Equal(HttpStatusCode.OK, (await lab.Post(reviewer, path + "/commands", new { action = "approve", reason = "Documentation reviewed" }, revision: 5)).StatusCode);
             var result = await tech.GetFromJsonAsync<JsonElement>(path);
             Assert.Equal("approved", result.GetProperty("status").GetString());
             Assert.Equal("fail", result.GetProperty("evidence").GetProperty("assessment").GetString());
+            Assert.Equal("Registered QA meter", result.GetProperty("instrument").GetProperty("name").GetString());
+            Assert.Equal(2, result.GetProperty("instrument").GetProperty("revision").GetInt32());
+            Assert.Equal("QA-REG-001", result.GetProperty("evidence").GetProperty("instrumentId").GetString());
             Assert.Equal(6, result.GetProperty("history").GetArrayLength());
             Assert.Contains("record_correction", result.GetProperty("actions").EnumerateArray().Select(x => x.GetString()));
             Assert.Equal(HttpStatusCode.Conflict, (await lab.Post(tech, path + "/commands", Evidence("save", "pass", ""), revision: 6)).StatusCode);

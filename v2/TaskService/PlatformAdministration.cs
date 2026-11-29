@@ -16,6 +16,7 @@ public static partial class Endpoints
         group.MapPost("/policies/{scope}", SavePolicy).WithMetadata(new RequestSizeLimitAttribute(8192));
         group.MapGet("/overview", Platform);
         group.MapGet("/companies/{slug}/features", CompanyFeatures);
+        group.MapGet("/companies/{slug}/scoped-features", ScopedFeatures);
         group.MapGet("/audit", PlatformAuditLog);
         group.MapGet("/companies/{slug}/setup", AdminSetupStatus);
         group.MapPost("/companies/{slug}/setup", InviteInitialAdmin).WithMetadata(new RequestSizeLimitAttribute(4096)).RequireRateLimiting("invitations");
@@ -72,7 +73,7 @@ public static partial class Endpoints
 
     private static Task<IResult> ModifyCompany(string slug, CompanyCommand body, HttpContext http, IConfiguration config,
         CancellationToken ct) =>
-        body.Action is "brand" or "suspend" or "activate" or "deactivate" or "feature" or "features" or "plan" or "form"
+        body.Action is "brand" or "suspend" or "activate" or "deactivate" or "feature" or "features" or "scoped_feature" or "plan" or "form"
             ? ApplyCompany(http, config, slug, body, ct)
             : Task.FromResult(ApiProblem.Error(422, "invalid_company_action", "Diese Unternehmensaktion ist ungültig."));
 
@@ -104,6 +105,9 @@ public static partial class Endpoints
             return ApiProblem.Error(422, "invalid_features", "Die Funktionsauswahl ist ungültig.");
         if (body.Action == "feature" && body.Features is not null || body.Action == "features" && body.Feature is not null)
             return ApiProblem.Error(422, "invalid_features", "Bitte verwenden Sie eine eindeutige Funktionsaktion.");
+
+        if (body.Action == "scoped_feature" && (body.ScopedFeature is not { } scoped || !ValidScopedFeature(scoped)))
+            return ApiProblem.Error(422, "invalid_scoped_feature", "Die Rolle, Person oder Funktion ist ungültig.");
 
         var tag = http.Request.Headers.IfMatch.ToString();
         if (tag.Length == 0)
@@ -143,7 +147,7 @@ public static partial class Endpoints
                 ("active", "suspend") => "suspended",
                 ("suspended", "activate") => "active",
                 ("active" or "suspended", "deactivate") => "deactivated",
-                ("active" or "suspended", "brand" or "feature" or "features" or "plan" or "form") => tenant.Lifecycle,
+                ("active" or "suspended", "brand" or "feature" or "features" or "scoped_feature" or "plan" or "form") => tenant.Lifecycle,
                 _ => null
             };
             if (next is null)
@@ -161,6 +165,15 @@ public static partial class Endpoints
                 tenant.PlanCode = body.Plan!;
             if (body.Action == "feature")
                 SetFeatureOverride(tenant, body.Feature!);
+            if (body.Action == "scoped_feature")
+            {
+                var change = body.ScopedFeature!;
+                if (change.Member is Guid member && change.State == "disabled" && (await FeatureStaff(db, tenant.Id, "", member, ct)).Count != 1)
+                    return ApiProblem.Error(422, "invalid_member", "Bitte wählen Sie eine aktive Person dieses Unternehmens.");
+                if (change.State == "disabled" && tenant.ScopedFeatureDenials.Length >= 3000 && !tenant.ScopedFeatureDenials.Contains(ScopedFeatureKey(change)))
+                    return ApiProblem.Error(422, "scope_limit", "Zu viele individuelle Einschränkungen.");
+                SetScopedFeature(tenant, change);
+            }
             if (body.Action == "features")
                 foreach (var change in body.Features!) SetFeatureOverride(tenant, change);
             tenant.Revision++;
@@ -169,6 +182,7 @@ public static partial class Endpoints
         db.PlatformAudit.Add(new(Guid.NewGuid(), tenant!.Id, actor, body.Action,
             body.Action is "suspend" or "activate" or "deactivate" ? body.Reason!.Trim() :
                 body.Action == "form" ? body.Form!.Service : body.Action == "plan" ? body.Plan :
+                body.Action == "scoped_feature" ? $"{ScopedFeatureKey(body.ScopedFeature!)} = {body.ScopedFeature!.State}" :
                 body.Action == "features" ? $"{body.Features!.Length} Funktionen aktualisiert" : body.Feature is { } singleChange && body.Action == "feature" ? $"{singleChange.Key} = {singleChange.State}" : null, DateTimeOffset.UtcNow));
         if (body.Action == "features")
             foreach (var change in body.Features!)
@@ -222,5 +236,7 @@ public sealed record CompanyCommand(string Action, string? Name, string? Accent,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     FormChange? Form = null,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    FeatureChange[]? Features = null);
+    FeatureChange[]? Features = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    ScopedFeatureChange? ScopedFeature = null);
 public sealed record PlatformCompany(string Slug, string Name, string Accent, bool Active, string Lifecycle, int Revision, string PlanCode);

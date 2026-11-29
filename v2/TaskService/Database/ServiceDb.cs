@@ -62,6 +62,7 @@ public sealed partial class ServiceDb(DbContextOptions<ServiceDb> options) : DbC
         model.Entity<Inspection>().ToTable("inspections").HasKey(x => new { x.TenantId, x.RequestId });
         model.Entity<Inspection>().Property(x => x.Revision).IsConcurrencyToken();
         model.Entity<InspectionHistory>().ToTable("inspection_history").HasKey(x => new { x.TenantId, x.RequestId, x.Revision });
+        model.Entity<InspectionHistory>().HasOne<Inspection>().WithMany().HasForeignKey(x => new { x.TenantId, x.RequestId });
         ConfigureNativeIdentity(model);
         foreach (var entity in model.Model.GetEntityTypes())
         foreach (var property in entity.GetProperties())

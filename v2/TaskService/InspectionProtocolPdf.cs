@@ -18,7 +18,7 @@ internal static class InspectionProtocolPdf
 
     internal static byte[] Render(Guid request, int revision, string company, string asset, string reference,
         string template, InspectionEvidence evidence, InstrumentSnapshot? instrument, InspectionFollowUp? follow,
-        ProtocolAttestation author, ProtocolAttestation approval, ProtocolAttestation? correctionApproval, string? correctionAuthor)
+        ProtocolAttestation author, ProtocolAttestation approval, ProtocolAttestation? correctionApproval, string? correctionAuthor, bool customerCopy = false)
     {
         ReportPdf.EnsureFonts();
         var doc = new Document();
@@ -57,8 +57,9 @@ internal static class InspectionProtocolPdf
         void Proof(string label, ProtocolAttestation proof)
         {
             Heading(label);
-            Field("Person", proof.Name);
+            if (!customerCopy) Field("Person", proof.Name);
             Field("Erfasst am", Time(proof.At));
+            if (customerCopy) return;
             Field("Qualifikation", proof.QualificationTitle);
             Field("Nachweis", proof.EvidenceReference + " · Version " + proof.QualificationRevision);
             Field("Dokumentierte Gültigkeit", Day(proof.ValidFrom) + " – " + Day(proof.ValidUntil));
@@ -71,6 +72,7 @@ internal static class InspectionProtocolPdf
         title.Format.Font.Bold = true;
         Field("Vorgang", request.ToString("D"));
         Field("Dokumentversion", revision.ToString(German));
+        if (customerCopy) section.AddParagraph("Kundenfassung · ohne interne Qualifikations- und Freigabenachweise");
         Field("Anlage", asset);
         Field("Anlagenreferenz", reference);
         Field("Prüfart", template switch { "initial" => "Erstprüfung", "periodic" => "Wiederholungsprüfung",
@@ -86,7 +88,7 @@ internal static class InspectionProtocolPdf
         Field("Gerätekennung", evidence.InstrumentId);
         if (instrument is not null)
         {
-            Field("Kalibriernachweis", instrument.CertificateReference);
+            if (!customerCopy) Field("Kalibriernachweis", instrument.CertificateReference);
             Field("Kalibrierdaten", Day(instrument.CalibratedOn) + " – " + Day(instrument.ValidUntil));
             Field("Messdatum", Day(instrument.MeasuredOn));
             Field("Registerversion", instrument.Revision.ToString(German));
@@ -98,7 +100,7 @@ internal static class InspectionProtocolPdf
         {
             if (value is null) continue;
             Field((++number).ToString(German) + ". " + value.Label, value.Value.ToString(German) + " " + value.Unit);
-            if (!string.IsNullOrWhiteSpace(value.Note)) Lines(value.Note);
+            if (!customerCopy && !string.IsNullOrWhiteSpace(value.Note)) Lines(value.Note);
         }
         Heading("Prüfbedingungen und fachliche Feststellungen");
         Lines(evidence.Notes);
@@ -109,14 +111,14 @@ internal static class InspectionProtocolPdf
         if (follow is { Status: "reviewed" } && correctionApproval is not null)
         {
             Heading("Dokumentierte Mängelbeseitigung");
-            Field("Dokumentiert durch", correctionAuthor ?? "");
+            if (!customerCopy) Field("Dokumentiert durch", correctionAuthor ?? "");
             Field("Erfasst am", Time(follow.RecordedAt));
             Lines(follow.Correction);
             Proof("Unabhängige Prüfung der Maßnahmen", correctionApproval);
             section.AddParagraph("Die ursprüngliche Beurteilung bleibt unverändert. Keine erneute Prüfung oder Sicherheitsfreigabe.");
         }
         Heading("Bestätigung und Integrität");
-        Lines("Die Freigabe wurde im angemeldeten Arbeitskonto ausdrücklich bestätigt und im Änderungsverlauf dokumentiert. Die personenbezogene Bestätigung ist keine qualifizierte elektronische Signatur. Die archivierte PDF-Datei wird serverseitig durch einen SHA-256-Prüfwert auf Integrität kontrolliert.");
+        Lines(customerCopy ? "Diese Kundenfassung enthält die geprüfte fachliche Dokumentation. Die Freigabe ist keine qualifizierte elektronische Signatur. Die Datei wird serverseitig durch einen SHA-256-Prüfwert auf Integrität kontrolliert." : "Die Freigabe wurde im angemeldeten Arbeitskonto ausdrücklich bestätigt und im Änderungsverlauf dokumentiert. Die personenbezogene Bestätigung ist keine qualifizierte elektronische Signatur. Die archivierte PDF-Datei wird serverseitig durch einen SHA-256-Prüfwert auf Integrität kontrolliert.");
         var footer = section.Footers.Primary.AddParagraph();
         footer.Format.Font.Size = 8;
         footer.AddText("TaskService · Prüfprotokoll · Revision " + revision + " · Seite ");

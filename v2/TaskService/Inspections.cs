@@ -13,6 +13,7 @@ public static partial class Endpoints
         MapInstruments(group);
         MapQualifications(group);
         MapInspectionSchedules(group);
+        MapInspectionPublications(group);
         group.MapGet("/requests/{id:guid}/inspection", ReadInspection);
         group.MapGet("/requests/{id:guid}/inspection/protocols/{revision:int}/pdf", DownloadInspectionProtocol);
         group.MapPost("/requests/{id:guid}/inspection/commands", ChangeInspection)
@@ -224,7 +225,14 @@ public static partial class Endpoints
                 follow, author, approval, body.Action == "review_correction" ? attestation : null, correctionAuthor);
             if (pdf.Length is < 1 or > 1048576)
                 return ApiProblem.Error(503, "document_unavailable", "Der Beleg ist vorübergehend nicht verfügbar.");
+            var customerPdf = InspectionProtocolPdf.Render(id, row.Revision, current.Name, asset.Label, asset.Reference,
+                row.Template, JsonSerializer.Deserialize<InspectionEvidence>(row.Evidence, Json)!,
+                row.InstrumentSnapshot is { } customerInstrument ? JsonSerializer.Deserialize<InstrumentSnapshot>(customerInstrument, Json) : null,
+                follow, author, approval, body.Action == "review_correction" ? attestation : null, correctionAuthor, customerCopy: true);
+            if (customerPdf.Length is < 1 or > 1048576)
+                return ApiProblem.Error(503, "document_unavailable", "Der Beleg ist vorübergehend nicht verfügbar.");
             db.Add(new InspectionProtocolFile(tenant.Id, id, row.Revision, SHA256.HashData(pdf), pdf, now));
+            db.Add(new InspectionCustomerFile(tenant.Id, id, row.Revision, SHA256.HashData(customerPdf), customerPdf, now));
         }
         db.Audit.Add(new(tenant.Id, Guid.NewGuid(), actor.Key, "inspection." + body.Action, id, now));
         var command = new Command(tenant.Id, actor.Key, operation, key, hash, id,

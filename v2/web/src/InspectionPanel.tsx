@@ -6,7 +6,7 @@ import { ApiError, send } from './api';
 
 type Measurement={label:string;value:number;unit:string;note:string};
 type Evidence={basis:string;instrument:string;instrumentId:string;notes:string;assessment:string|null;measurements:Measurement[];defects:string};
-type Snapshot={revision:number;status?:string;template?:string;asset?:{id:string;label:string;reference:string};evidence?:Evidence;actions:string[];history:{revision:number;action:string;at:string}[]};
+type Snapshot={revision:number;status?:string;template?:string;asset?:{id:string;label:string;reference:string};evidence?:Evidence;actions:string[];history:{revision:number;action:string;at:string;snapshot:{reason?:string;status:string;evidence:Evidence}}[]};
 type Assets={items:{id:string;label:string;reference:string}[];next?:string};
 const copy={
  de:{heading:'Elektroprüfung',intro:'Dokumentation der fachlichen Prüfung. Keine automatische Normkonformität oder Sicherheitsfreigabe.',loading:'Prüfung wird geladen …',asset:'Anlage',search:'Anlage suchen',choose:'Bitte auswählen',more:'Weitere Anlagen',first:'Erste Seite',template:'Prüfart',initial:'Erstprüfung',periodic:'Wiederholungsprüfung',repair:'Prüfung nach Instandsetzung',other:'Sonstige Prüfung',create:'Prüfung anlegen',none:'Keine Prüfung angelegt. Eine Administration muss zuerst eine Anlage zuordnen.',basis:'Prüfgrundlage / angewandte Vorgaben',instrument:'Messgerät',instrumentId:'Gerätekennung / Seriennummer',notes:'Fachliche Beurteilung und Prüfbedingungen',assessment:'Beurteilung durch die prüfende Person',pass:'Bestanden (fachliche Angabe)',fail:'Nicht bestanden',inconclusive:'Nicht abschließend beurteilbar',measurements:'Messwerte',label:'Messgröße / Messpunkt',value:'Messwert',unit:'Einheit',note:'Bemerkung',add:'Messwert hinzufügen',remove:'Entfernen',defects:'Mängel und Feststellungen',save:'Entwurf speichern',submit:'Zur Prüfung einreichen',approve:'Dokumentation freigeben',return:'Zur Überarbeitung zurückgeben',reason:'Begründung der Prüfentscheidung',history:'Änderungsverlauf',draft:'Entwurf',submitted:'Eingereicht',returned:'Zurückgegeben',approved:'Dokumentation geprüft',busy:'Wird gespeichert …',reload:'Neu laden',readonly:'Keine Bearbeitungsaktion verfügbar.',invalid:'Bitte vervollständigen Sie die Messwertzeilen.',confirm:'Prüfentscheidung verbindlich dokumentieren?'},
@@ -90,7 +90,12 @@ function Editor({data,endpoint,token,onChange}:{data:Snapshot;endpoint:string;to
     <button value="return" disabled={busy}>{t.return}</button><button className="primary" value="approve" disabled={busy}>{t.approve}</button>
    </form>}
    {!editable&&!reviewing&&<p className="muted">{t.readonly}</p>}
-   <h3>{t.history}</h3><ul className="rows">{data.history.map(h=><li key={h.revision}><strong>#{h.revision} · {label(h.action)}</strong><time dateTime={h.at}>{new Intl.DateTimeFormat(lang==='de'?'de-DE':'en-GB',{dateStyle:'medium',timeStyle:'short',timeZone:'Europe/Berlin'}).format(new Date(h.at))}</time></li>)}</ul>
+   <h3>{t.history}</h3><div className="report-history">{data.history.map(h=><details key={h.revision}>
+    <summary>#{h.revision} · {label(h.action)} · <time dateTime={h.at}>{new Intl.DateTimeFormat(lang==='de'?'de-DE':'en-GB',{dateStyle:'medium',timeStyle:'short',timeZone:'Europe/Berlin'}).format(new Date(h.at))}</time></summary>
+    <p>{label(h.snapshot.status)}</p>{h.snapshot.reason&&<p className="notice">{t.reason}: {h.snapshot.reason}</p>}
+    <p className="preserve">{h.snapshot.evidence.notes}</p><p className="preserve">{h.snapshot.evidence.defects}</p>
+    <ul>{h.snapshot.evidence.measurements.map((m,i)=><li key={i}>{m.label}: {m.value} {m.unit} · {m.note}</li>)}</ul>
+   </details>)}</div>
   </>}
  </>;
 }

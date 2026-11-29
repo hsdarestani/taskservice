@@ -1220,6 +1220,65 @@ public sealed class PlatformTests(Lab lab) : IClassFixture<Lab>
             Assert.Equal("fail", corrected.GetProperty("evidence").GetProperty("assessment").GetString());
             Assert.Equal(10, corrected.GetProperty("history").GetArrayLength());
             Assert.Empty(corrected.GetProperty("actions").EnumerateArray());
+            var schedules = lab.Base() + "/inspection-schedules";
+            var deadline = day.AddDays(-3);
+            object Plan(string action, Guid? id = null, Guid? sourceRequestId = null, string? kind = null,
+                DateOnly? dueOn = null, int intervalMonths = 0, Guid? completedRequestId = null) =>
+                new { action, id, sourceRequestId, kind, dueOn, intervalMonths, completedRequestId, note = "Synthetic deadline reasoning" };
+            Assert.Equal(HttpStatusCode.Forbidden, (await tech.GetAsync(schedules)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await customer.GetAsync(schedules)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await lab.Post(reviewer, schedules + "/commands",
+                Plan("create", sourceRequestId: request, kind: "reinspection", dueOn: deadline), revision: 0)).StatusCode);
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, (await lab.Post(admin, schedules + "/commands",
+                Plan("create", sourceRequestId: request, kind: "periodic", dueOn: deadline, intervalMonths: 12), revision: 0)).StatusCode);
+            var retest = await lab.Post(admin, schedules + "/commands",
+                Plan("create", sourceRequestId: request, kind: "reinspection", dueOn: deadline), revision: 0);
+            Assert.Equal(HttpStatusCode.Created, retest.StatusCode);
+            var retestId = (await retest.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+            Assert.Contains(retestId.ToString(), await reviewer.GetStringAsync(schedules + "?status=overdue"));
+            Assert.Equal(HttpStatusCode.Conflict, (await lab.Post(admin, schedules + "/commands",
+                Plan("create", sourceRequestId: request, kind: "reinspection", dueOn: deadline), revision: 0)).StatusCode);
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, (await lab.Post(admin, schedules + "/commands",
+                Plan("complete", id: retestId, completedRequestId: request), revision: 1)).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await lab.Post(admin, schedules + "/commands",
+                Plan("reschedule", id: retestId, dueOn: day.AddDays(7)), revision: 1)).StatusCode);
+            Assert.Equal(HttpStatusCode.PreconditionFailed, (await lab.Post(admin, schedules + "/commands",
+                Plan("cancel", id: retestId), revision: 1)).StatusCode);
+            object ExtendedQualification(Guid memberId, bool mayInspect, bool mayReview) => new
+            {
+                memberId, title = "Synthetic expanded qualification", evidenceReference = "QUAL-QA-019",
+                validFrom = day.AddDays(-30), validUntil = day.AddDays(60),
+                scopes = new[] { "periodic", "repair" }, mayInspect, mayReview, active = true
+            };
+            Assert.Equal(HttpStatusCode.OK, (await lab.Post(admin, qualifications, ExtendedQualification(lab.TechA, true, false), revision: 2)).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await lab.Post(admin, qualifications, ExtendedQualification(reviewerId, false, true), revision: 2)).StatusCode);
+            async Task<Guid> CleanResult(string template)
+            {
+                var inspectionRequest = await lab.Insert("in_progress", lab.TechA);
+                var commandPath = lab.Base() + "/requests/" + inspectionRequest + "/inspection/commands";
+                Assert.Equal(HttpStatusCode.Created, (await lab.Post(admin, commandPath, new { action = "create", assetId = asset, template }, revision: 0)).StatusCode);
+                Assert.Equal(HttpStatusCode.OK, (await lab.Post(tech, commandPath, Evidence("submit", "pass", ""), revision: 1)).StatusCode);
+                Assert.Equal(HttpStatusCode.OK, (await lab.Post(reviewer, commandPath, new { action = "approve", reason = "Synthetic review" }, revision: 2)).StatusCode);
+                return inspectionRequest;
+            }
+            var repair = await CleanResult("repair");
+            var close = await lab.Post(admin, schedules + "/commands", Plan("complete", id: retestId, completedRequestId: repair), revision: 2);
+            Assert.Equal(HttpStatusCode.OK, close.StatusCode);
+            Assert.Equal("closed", (await close.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("status").GetString());
+            var recurring = await lab.Post(admin, schedules + "/commands", Plan("create", sourceRequestId: repair, kind: "periodic",
+                dueOn: day.AddDays(15), intervalMonths: 12), revision: 0);
+            Assert.Equal(HttpStatusCode.Created, recurring.StatusCode);
+            var recurringId = (await recurring.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+            var periodic = await CleanResult("periodic");
+            var next = await lab.Post(admin, schedules + "/commands", Plan("complete", id: recurringId, completedRequestId: periodic), revision: 1);
+            Assert.Equal(HttpStatusCode.OK, next.StatusCode);
+            var nextPlan = await next.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal("open", nextPlan.GetProperty("status").GetString());
+            Assert.Equal(periodic, nextPlan.GetProperty("completedRequestId").GetGuid());
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, (await lab.Post(admin, schedules + "/commands",
+                Plan("complete", id: recurringId, completedRequestId: periodic), revision: 2)).StatusCode);
+            var planHistory = await admin.GetFromJsonAsync<JsonElement>(schedules + "/" + recurringId + "/history");
+            Assert.Equal(2, planHistory.GetProperty("items").GetArrayLength());
             if (Environment.GetEnvironmentVariable("TASKSERVICE_INSPECTION_BROWSER") is { Length: > 0 } browserScript)
                 await lab.RunBrowser(browserScript, invoice: false);
         }

@@ -39,10 +39,10 @@ with sync_playwright() as playwright:
             page.emulate_media(color_scheme="dark", reduced_motion="reduce")
             expect(page.locator("html")).to_have_attribute("data-theme", "dark")
             assert page.evaluate("getComputedStyle(document.documentElement).colorScheme") == "dark"
-            dark_surface = page.locator(".customer-header").evaluate("(el) => getComputedStyle(el).backgroundColor")
+            expect(page.locator(".customer-header")).to_have_css("background-color", "rgb(24, 36, 54)")
             appearance.select_option("light")
             expect(page.locator("html")).to_have_attribute("data-theme", "light")
-            assert page.locator(".customer-header").evaluate("(el) => getComputedStyle(el).backgroundColor") != dark_surface
+            expect(page.locator(".customer-header")).to_have_css("background-color", "rgb(255, 255, 255)")
             appearance.select_option("dark")
             page.reload(wait_until="domcontentloaded")
             expect(appearance).to_have_value("dark")

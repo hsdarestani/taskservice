@@ -35,6 +35,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Npgsql;
 using TaskService.Database;
+using TaskService.Samples;
 using Xunit;
 
 namespace TaskService.Tests;
@@ -691,8 +692,14 @@ public sealed class PlatformTests(Lab lab) : IClassFixture<Lab>
         Assert.Equal(HttpStatusCode.Forbidden, (await Send(id, raw, RandomNumberGenerator.GetBytes(32), seconds)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await Send(id, raw, firstKey, seconds - 360)).StatusCode);
         Assert.Equal(HttpStatusCode.UnprocessableEntity, (await Send(id, Body(id, 2, "other"), firstKey, seconds)).StatusCode);
-        Assert.Equal(HttpStatusCode.Accepted, (await Send(id, raw, firstKey, seconds)).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await Send(id, raw, rotatedKey, seconds)).StatusCode);
+        using var sample = InboundEventRequest.Create(connection, raw, "whsec_" + Convert.ToBase64String(firstKey), timestamp);
+        var acknowledged = await machine.SendAsync(sample);
+        Assert.Equal(HttpStatusCode.Accepted, acknowledged.StatusCode);
+        Assert.Equal(new ExternalEventReceipt(id, "received"), await acknowledged.Content.ReadFromJsonAsync<ExternalEventReceipt>());
+        using var retry = InboundEventRequest.Create(connection, raw, "whsec_" + Convert.ToBase64String(rotatedKey), timestamp);
+        var duplicate = await machine.SendAsync(retry);
+        Assert.Equal(HttpStatusCode.OK, duplicate.StatusCode);
+        Assert.Equal(new ExternalEventReceipt(id, "duplicate"), await duplicate.Content.ReadFromJsonAsync<ExternalEventReceipt>());
         Assert.Equal(HttpStatusCode.Conflict, (await Send(id, Body(id, 3), firstKey, seconds)).StatusCode);
         var oldId = Guid.NewGuid();
         Assert.Equal(HttpStatusCode.Conflict, (await Send(oldId, Body(oldId, 1), rotatedKey, seconds)).StatusCode);
@@ -1913,6 +1920,16 @@ public sealed class PlatformTests(Lab lab) : IClassFixture<Lab>
         using var guest = lab.Client();
         using var platform = lab.Client("platform-admin", mfa: true);
         var api = await guest.GetFromJsonAsync<JsonElement>("/api/openapi/v1.json");
+        var incoming = api.GetProperty("paths").GetProperty("/api/v1/inbound/{connectionId}").GetProperty("post");
+        Assert.Equal("application/json", incoming.GetProperty("requestBody").GetProperty("content").EnumerateObject().First().Name);
+        var headers = incoming.GetProperty("parameters").EnumerateArray().Where(x => x.GetProperty("in").GetString() == "header")
+            .Select(x => x.GetProperty("name").GetString()).ToArray();
+        Assert.Contains("webhook-id", headers);
+        Assert.Contains("webhook-timestamp", headers);
+        Assert.Contains("webhook-signature", headers);
+        var documented = incoming.GetProperty("responses");
+        foreach (var status in new[] { "200", "202", "403", "404", "409", "413", "415", "422", "429" })
+            Assert.True(documented.TryGetProperty(status, out _), $"Missing webhook response {status}");
         Assert.StartsWith("3.1.", api.GetProperty("openapi").GetString());
         Assert.True(api.GetProperty("paths").TryGetProperty("/api/v1/tenants/{slug}/requests", out _));
         Assert.Equal(HttpStatusCode.Forbidden, (await guest.GetAsync("/api/v1/platform/overview")).StatusCode);

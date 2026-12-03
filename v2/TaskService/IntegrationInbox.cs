@@ -18,23 +18,33 @@ public static partial class Endpoints
     {
         // This external endpoint authenticates the original bytes independently of browser sessions.
         app.MapPost("/api/v1/inbound/{connectionId:guid}", ReceiveWebhook)
-            .RequireRateLimiting("incoming-webhook").WithMetadata(new RequestSizeLimitAttribute(MaxWebhookBytes));
+            .RequireRateLimiting("incoming-webhook").WithMetadata(new RequestSizeLimitAttribute(MaxWebhookBytes))
+            .Accepts<ExternalEvent>("application/json", "application/*+json")
+            .Produces<ExternalEventReceipt>(StatusCodes.Status202Accepted)
+            .Produces<ExternalEventReceipt>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status413PayloadTooLarge)
+            .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .Produces(StatusCodes.Status429TooManyRequests);
         tenant.MapGet("/integrations/inbox", ReadIntegrationInbox);
     }
 
-    private static async Task<IResult> ReceiveWebhook(ServiceDb db, Guid connectionId, HttpContext http,
-        IConfiguration config, CancellationToken ct)
+    private static async Task<IResult> ReceiveWebhook(ServiceDb db, Guid connectionId,
+        [FromHeader(Name = "webhook-id")] string? eventId,
+        [FromHeader(Name = "webhook-timestamp")] string? timestamp,
+        [FromHeader(Name = "webhook-signature")] string? signatureHeader,
+        HttpContext http, IConfiguration config, CancellationToken ct)
     {
         var definition = config.GetSection($"Integration:Connections:{connectionId:D}");
         var slug = definition["TenantSlug"];
         if (slug is not { Length: > 0 and <= 63 } || !definition.GetValue<bool>("Enabled"))
             return ApiProblem.Denied();
 
-        var eventId = http.Request.Headers["webhook-id"].ToString();
-        var timestamp = http.Request.Headers["webhook-timestamp"].ToString();
-        var signatureHeader = http.Request.Headers["webhook-signature"].ToString();
         var now = DateTimeOffset.UtcNow;
-        if (!Guid.TryParseExact(eventId, "D", out var id) ||
+        if (eventId is null || timestamp is null || !Guid.TryParseExact(eventId, "D", out var id) ||
             !long.TryParse(timestamp, NumberStyles.None, CultureInfo.InvariantCulture, out var unix) ||
             Math.Abs(now.ToUnixTimeSeconds() - (decimal)unix) > 300 || signatureHeader is not { Length: > 0 and <= 512 })
             return ApiProblem.Denied();
@@ -67,7 +77,7 @@ public static partial class Endpoints
         {
             if (!CryptographicOperations.FixedTimeEquals(previous.Checksum, checksum))
                 return ApiProblem.Error(409, "webhook_event_conflict", "Die Ereignis-ID gehört bereits zu einer anderen Nutzlast.");
-            return Results.Ok(new { id, state = "duplicate" });
+            return Results.Ok(new ExternalEventReceipt(id, "duplicate"));
         }
 
         // Preserve idempotent acknowledgements. Serialize new events with policy and company changes.
@@ -87,7 +97,7 @@ public static partial class Endpoints
             "integration.inbox.received", id, now));
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
-        return Results.Json(new { id, state = "received" }, statusCode: 202);
+        return Results.Json(new ExternalEventReceipt(id, "received"), statusCode: 202);
     }
 
     private static async Task<IResult> ReadIntegrationInbox(ServiceDb db, string slug, HttpContext http, CancellationToken ct)
@@ -163,3 +173,5 @@ public static partial class Endpoints
 
 public sealed record ExternalEvent(Guid Id, string Type, int SchemaVersion, DateTimeOffset OccurredAt,
     string Tenant, Guid ResourceId, int Revision, JsonElement Data);
+
+public sealed record ExternalEventReceipt(Guid Id, string State);

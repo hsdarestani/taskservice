@@ -25,6 +25,7 @@ public static partial class Endpoints
         group.MapGet("/audit", PlatformAuditLog);
         group.MapGet("/companies/{slug}/setup", AdminSetupStatus);
         group.MapPost("/companies/{slug}/setup", InviteInitialAdmin).WithMetadata(new RequestSizeLimitAttribute(4096)).RequireRateLimiting("invitations");
+        group.MapPost("/companies/{slug}/setup/{id:guid}/revoke", RevokeInitialAdmin).RequireRateLimiting("invitations");
         group.MapPost("/companies", CreateCompany).WithMetadata(new RequestSizeLimitAttribute(4096));
         group.MapPost("/companies/{slug}/commands", ModifyCompany).WithMetadata(new RequestSizeLimitAttribute(16384));
     }

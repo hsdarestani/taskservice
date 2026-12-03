@@ -26,6 +26,7 @@ import { WorkspaceSearch } from './WorkspaceSearch';
 import { DispatchCalendar } from './DispatchCalendar';
 import { PolicyCenter, plans } from './PolicyCenter';
 import { CompanyFeatures } from './CompanyFeatures';
+import { CompanyLogoEditor } from './CompanyLogoEditor';
 import { NativeLogin } from './NativeLogin';
 import { NotificationPreferences } from './NotificationPreferences';
 import { clearPushNotifications } from './PushPreferences';
@@ -212,7 +213,7 @@ function Workspace({ portal, company, signedIn, logout, children }: {
   }, [defaultSection]);
   return <div className={'workspace workspace-' + portal + (requestId ? ' workspace-detail' : '')}>
     <aside className="workspace-sidebar" aria-label={t(workspaceLabels[portal])}>
-      <div className="workspace-brand"><Wordmark href={root}/><span className="workspace-brand-mark">ONE</span></div>
+      <div className="workspace-brand"><Wordmark href={root} company={company}/><span className="workspace-brand-mark">ONE</span></div>
       <p className="workspace-label">{t(workspaceLabels[portal])}</p>
       <div className="workspace-mobile-choose">
         <label htmlFor="workspace-section">{t('Bereich auswählen')}</label>
@@ -242,13 +243,13 @@ function Workspace({ portal, company, signedIn, logout, children }: {
 }
 
 type PlatformCompany = {
-  slug: string; name: string; accent: string; planCode: string; lifecycle: 'active' | 'suspended' | 'deactivated'; revision: number;
+  slug: string; name: string; accent: string; logoVersion?: number | null; planCode: string; lifecycle: 'active' | 'suspended' | 'deactivated'; revision: number;
 };
 type PlatformAuditEntry = { id: string; slug: string; action: string; reason?: string; recordedAt: string };
 const platformApi = '/api/v1/platform';
 const companyState = { active: 'Aktiv', suspended: 'Gesperrt', deactivated: 'Deaktiviert' };
 const platformAction: Record<string, string> = {
-  branch: 'Standort ändern', branch_assignment: 'Standortzuordnung ändern', scoped_feature: 'Funktionssperre ändern', features: 'Mehrere Funktionen konfigurieren', form: 'Anfrageformular ändern', plan: 'Tarif ändern', feature: 'Funktion konfigurieren', provision: 'Unternehmen anlegen', brand: 'Marke ändern', suspend: 'Portal sperren',
+  branch: 'Standort ändern', branch_assignment: 'Standortzuordnung ändern', scoped_feature: 'Funktionssperre ändern', features: 'Mehrere Funktionen konfigurieren', form: 'Anfrageformular ändern', plan: 'Tarif ändern', feature: 'Funktion konfigurieren', provision: 'Unternehmen anlegen', brand: 'Marke ändern', logo_publish: 'Firmenlogo veröffentlicht', logo_remove: 'Firmenlogo entfernt', suspend: 'Portal sperren',
   activate: 'Portal aktivieren', deactivate: 'Unternehmen deaktivieren', initial_admin_invited: 'Erste Administration eingeladen',
 };
 
@@ -256,6 +257,7 @@ function Platform({ session }: { session: Session }) {
   const {t,locale} = useOwnerLocale();
   const section = useContext(WorkspaceSectionContext);
   const [expandedCompany, setExpandedCompany] = useState<string | null>(null);
+  const [companyFeedback, setCompanyFeedback] = useState('');
   const [reload, setReload] = useState(0);
   const [cursor, setCursor] = useState('');
   const [auditCursor, setAuditCursor] = useState<{ id: string; before: string }>();
@@ -275,6 +277,7 @@ function Platform({ session }: { session: Session }) {
     {!session.signedIn && <Panel><h2>{t("Anmelden")}</h2><p>{t("Für die Verwaltung benötigen Sie ein berechtigtes Verwaltungskonto.")}</p>
       <a className="primary" href={login + '&mode=workforce'}>{t("Zur Anmeldung")}</a></Panel>}
     <Notice text={overview.error}/>
+    {section === 'companies' && companyFeedback && <p role="status">{companyFeedback}</p>}
     {session.signedIn && !overview.data && !overview.error && <p role="status">{t("Unternehmen werden geladen …")}</p>}
     {overview.data && <>
       {section === 'overview' && <><div className="workspace-metrics" aria-label={t("Unternehmen in dieser Ansicht")}>
@@ -326,6 +329,10 @@ function Platform({ session }: { session: Session }) {
                   <CompanyFeatures companyPath={platformApi + '/companies/' + encodeURIComponent(item.slug)}
                     revision={item.revision} csrfToken={session.csrfToken} onChange={refresh}/>}
                 {item.lifecycle !== 'deactivated' && <CompanyEditor company={item} session={session} refresh={refresh}/>}
+                {expandedCompany === item.slug && item.lifecycle !== 'deactivated' &&
+                  <CompanyLogoEditor slug={item.slug} name={item.name} revision={item.revision}
+                    version={item.logoVersion} suspended={item.lifecycle === 'suspended'} token={session.csrfToken}
+                    onSaved={message => { setCompanyFeedback(message); refresh(); }}/>}
                 {item.lifecycle === 'active' && <InitialAdminSetup session={session} onChange={refresh}
                   companyUrl={platformApi + '/companies/' + encodeURIComponent(item.slug)}/>}
               </div>

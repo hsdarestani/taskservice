@@ -70,6 +70,7 @@ if (args is ["worker"])
 }
 
 builder.Services.AddDbContext<ServiceDb>(options => options.UseNpgsql(Connection("Runtime")));
+builder.Services.AddSingleton<InvoiceScanner, ClamAvScanner>();
 builder.Services.AddProblemDetails();
 builder.Services.AddOpenApi();
 builder.Services.AddSignalR(options =>
@@ -87,6 +88,7 @@ builder.Services.AddAntiforgery(options =>
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = 429;
+    options.AddConcurrencyLimiter("logo-upload", limiter => { limiter.PermitLimit = 1; limiter.QueueLimit = 0; });
     options.AddConcurrencyLimiter("invoice-upload", limiter => { limiter.PermitLimit = 3; limiter.QueueLimit = 0; });
     options.AddPolicy("native-auth", http => RateLimitPartition.GetFixedWindowLimiter(
         http.Connection.RemoteIpAddress?.ToString() ?? "local",

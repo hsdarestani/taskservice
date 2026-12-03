@@ -280,3 +280,29 @@ button.primary:disabled{background:var(--ui-subtle);color:var(--ui-muted)!import
   max-width: 22rem;
   margin-block: 0 1rem;
 }
+
+
+.wordmark-tenant img {
+  display: block;
+  width: auto;
+  max-width: 8rem;
+  height: 2rem;
+  object-fit: contain;
+  object-position: left center;
+}
+
+.company-logo-editor {
+  display: grid;
+  gap: .75rem;
+  margin-block: 1rem;
+}
+
+.company-logo-preview {
+  box-sizing: border-box;
+  width: 9rem;
+  height: 4.5rem;
+  padding: .5rem;
+  border: 1px solid currentColor;
+  border-radius: .5rem;
+  object-fit: contain;
+}

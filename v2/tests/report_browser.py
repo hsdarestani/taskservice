@@ -1,4 +1,5 @@
 """Exercise the report workflow against a disposable V2 app served by the .NET test assembly."""
+from base64 import b64decode
 import os
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -102,8 +103,19 @@ with sync_playwright() as playwright:
     expect(company.get_by_text("This branch name is already in use.", exact=True)).to_be_visible()
     platform_page.get_by_role("combobox", name="Language").select_option("de")
     expect(company.get_by_role("heading", name="Standorte und Zuordnungen")).to_be_visible()
+    sample_logo = b64decode("iVBORw0KGgoAAAANSUhEUgAAAAMAAAADCAYAAABWKLW/AAAAFUlEQVR4nGMUCZj9nwEKmBiQAAoHAEfNAgSbCjArAAAAAElFTkSuQmCC")
+    company.get_by_role("region", name="Firmenlogo").get_by_label("Firmenlogo", exact=True).set_input_files({"name": "synthetic.png", "mimeType": "image/png", "buffer": sample_logo})
+    expect(company.get_by_role("img", name="Logo von Servicewerkstatt Browserprüfung")).to_be_visible()
+    with platform_page.expect_response(lambda r: r.url.endswith("/logo") and r.request.method == "POST") as publication:
+        company.get_by_role("button", name="Logo veröffentlichen").click()
+    assert publication.value.ok, publication.value.text()
     public = browser.new_page(ignore_https_errors=True, viewport={"width": 390, "height": 844})
     public.goto(origin + "/unternehmen/" + slug)
+    logo = public.get_by_role("img", name="Servicewerkstatt Browserprüfung")
+    expect(logo).to_be_visible()
+    expect(logo).to_have_js_property("naturalWidth", 3)
+    assert public.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    public.screenshot(path=output / "company-logo-customer-390.png")
     public.get_by_role("button", name="Wallbox-Installation", exact=True).click()
     dialog = public.get_by_role("dialog")
     dialog.get_by_label("Titel deiner Anfrage").fill("Ladestation installieren")

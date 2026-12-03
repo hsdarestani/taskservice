@@ -678,6 +678,8 @@ public sealed class PlatformTests(Lab lab) : IClassFixture<Lab>
     public async Task SignedIntegrationInboxVerifiesRawBytesRotationTenantAndRevision()
     {
         var connection = Guid.NewGuid();
+        var legacyConnection = Guid.NewGuid();
+        var invalidScope = Guid.NewGuid();
         var firstKey = RandomNumberGenerator.GetBytes(32);
         var rotatedKey = RandomNumberGenerator.GetBytes(32);
         var prefix = $"Integration:Connections:{connection:D}:";
@@ -686,7 +688,15 @@ public sealed class PlatformTests(Lab lab) : IClassFixture<Lab>
             {
                 [prefix + "Enabled"] = "true", [prefix + "TenantSlug"] = "lab",
                 [prefix + "Keys:primary"] = "whsec_" + Convert.ToBase64String(firstKey),
-                [prefix + "Keys:rotating"] = "whsec_" + Convert.ToBase64String(rotatedKey)
+                [prefix + "Keys:rotating"] = "whsec_" + Convert.ToBase64String(rotatedKey),
+                [prefix + "AllowedEventTypes:0"] = "fixture.status.changed",
+                [$"Integration:Connections:{legacyConnection:D}:Enabled"] = "true",
+                [$"Integration:Connections:{legacyConnection:D}:TenantSlug"] = "lab",
+                [$"Integration:Connections:{legacyConnection:D}:Keys:primary"] = "whsec_" + Convert.ToBase64String(firstKey),
+                [$"Integration:Connections:{invalidScope:D}:Enabled"] = "true",
+                [$"Integration:Connections:{invalidScope:D}:TenantSlug"] = "lab",
+                [$"Integration:Connections:{invalidScope:D}:Keys:primary"] = "whsec_" + Convert.ToBase64String(firstKey),
+                [$"Integration:Connections:{invalidScope:D}:AllowedEventTypes"] = "fixture.status.changed"
             })));
         using var machine = host.CreateClient(new() { BaseAddress = new Uri("https://localhost") });
         using var staff = lab.Client("admin-a", mfa: true);
@@ -694,15 +704,15 @@ public sealed class PlatformTests(Lab lab) : IClassFixture<Lab>
         var resourceId = Guid.NewGuid();
         var id = Guid.NewGuid();
         var timestamp = DateTimeOffset.UtcNow;
-        byte[] Body(Guid eventId, int revision, string tenant = "lab") => JsonSerializer.SerializeToUtf8Bytes(new
+        byte[] Body(Guid eventId, int revision, string tenant = "lab", string type = "fixture.status.changed") => JsonSerializer.SerializeToUtf8Bytes(new
         {
-            id = eventId, type = "fixture.status.changed", schemaVersion = 1, occurredAt = timestamp,
+            id = eventId, type, schemaVersion = 1, occurredAt = timestamp,
             tenant, resourceId, revision, data = new { deliberatelyPrivate = "synthetic payload" }
         });
-        async Task<HttpResponseMessage> Send(Guid eventId, byte[] body, byte[] signingKey, long seconds)
+        async Task<HttpResponseMessage> Send(Guid eventId, byte[] body, byte[] signingKey, long seconds, Guid? target = null)
         {
             var signed = System.Text.Encoding.ASCII.GetBytes($"{eventId:D}.{seconds}.").Concat(body).ToArray();
-            using var request = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/inbound/{connection:D}");
+            using var request = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/inbound/{target ?? connection:D}");
             request.Headers.Add("webhook-id", eventId.ToString("D"));
             request.Headers.Add("webhook-timestamp", seconds.ToString());
             request.Headers.Add("webhook-signature", "v1," + Convert.ToBase64String(HMACSHA256.HashData(signingKey, signed)));
@@ -716,6 +726,10 @@ public sealed class PlatformTests(Lab lab) : IClassFixture<Lab>
         Assert.Equal(HttpStatusCode.Forbidden, (await Send(id, raw, RandomNumberGenerator.GetBytes(32), seconds)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await Send(id, raw, firstKey, seconds - 360)).StatusCode);
         Assert.Equal(HttpStatusCode.UnprocessableEntity, (await Send(id, Body(id, 2, "other"), firstKey, seconds)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Send(id, Body(id, 2, type: "fixture.status.changed.extra"), firstKey, seconds)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Send(id, Body(id, 2, type: "Fixture.status.changed"), rotatedKey, seconds)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Send(id, raw, firstKey, seconds, invalidScope)).StatusCode);
+        Assert.Equal(HttpStatusCode.Accepted, (await Send(id, Body(id, 2, type: "legacy.event"), firstKey, seconds, legacyConnection)).StatusCode);
         using var sample = InboundEventRequest.Create(connection, raw, "whsec_" + Convert.ToBase64String(firstKey), timestamp);
         var acknowledged = await machine.SendAsync(sample);
         Assert.Equal(HttpStatusCode.Accepted, acknowledged.StatusCode);

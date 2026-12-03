@@ -1,6 +1,6 @@
 # TaskService V2 development increment
 
-The original Cloudflare Worker and D1 schema at the repository root are the existing live prototype. V2 lives here and has no deployment trigger. See [V2 coverage and evidence](docs/V2-traceability.md) before using the code outside a test environment.
+The modular ASP.NET Core application in this directory powers the [synthetic TaskService demo](https://taskservice.smarbiz.sbs) through Publisher. The original Cloudflare Worker and D1 prototype remain at the repository root. See the [product landscape](docs/PRODUCT_LANDSCAPE.md), [release acceptance matrix](docs/RELEASE_ACCEPTANCE_MATRIX.md), [customer guide](docs/CUSTOMER_GUIDE.md), [platform administrator guide](docs/PLATFORM_ADMIN_GUIDE.md) and [demo scenario](docs/DEMO_SCENARIO.md).
 
 ## Build and verify
 
@@ -65,4 +65,4 @@ The inbox persists the envelope and audit record transactionally. Repeated event
 
 ## Production boundary
 
-V2 is under development. The [read-only audit script](ops/publisher-capacity.sh) is for a verified Publisher SSH session. Production deployment must be gated on current capacity, known-host verification, restore evidence, the full acceptance suite, environment-specific IdP/mail/storage configuration and approved data migration. There is no V2 cutover workflow in this increment.
+Publisher maintains the isolated synthetic demo workflow with verified revisions, encrypted checkpoints, isolated restore and application rollback. For commercial deployment, use current capacity measurements, independent off-host recovery, the full acceptance suite, environment-specific identity, email and storage configuration, and approved data migration. The [read-only audit script](ops/publisher-capacity.sh) is for a verified Publisher SSH session.

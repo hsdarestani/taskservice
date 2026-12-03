@@ -39,3 +39,27 @@ self.addEventListener('fetch', event => {
     return response;
   })());
 });
+
+
+// Privacy-preserving receiver for a future authenticated Web Push transport.
+// Do not display or follow arbitrary server-supplied text, identifiers or links.
+// An unknown envelope is not a TaskService notification.
+const notificationTag = 'taskservice-account-update';
+self.addEventListener('push', event => {
+  let payload;
+  try { payload = event.data?.json(); } catch { return; }
+  if (!payload || payload.version !== 1 || payload.type !== 'account-update') return;
+  event.waitUntil(self.registration.showNotification('TaskService', {
+    body: 'Es gibt Neuigkeiten. Öffne TaskService, um sie anzusehen.',
+    icon: '/icons/taskservice-192.png',
+    tag: notificationTag,
+  }));
+});
+
+self.addEventListener('notificationclick', event => {
+  if (event.notification.tag !== notificationTag) return;
+  event.notification.close();
+  // Only open the canonical entry point. The application resolves the account
+  // and enforces the current session; no tenant/request ID or URL is accepted.
+  event.waitUntil(self.clients.openWindow(new URL('/', self.location.origin).href));
+});

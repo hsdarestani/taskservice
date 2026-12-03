@@ -28,6 +28,7 @@ import { PolicyCenter, plans } from './PolicyCenter';
 import { CompanyFeatures } from './CompanyFeatures';
 import { NativeLogin } from './NativeLogin';
 import { NotificationPreferences } from './NotificationPreferences';
+import { clearPushNotifications } from './PushPreferences';
 import { AcceptInvitation, InitialAdminSetup, Team } from './Team';
 import './styles.css';
 import './portal.css';
@@ -103,7 +104,11 @@ function App() {
   const loginLink = '/api/v1/login?returnTo=' + encodeURIComponent(
     atCustomerHome ? base + '/konto' : location.pathname);
   async function logout() {
-    try { await send('/api/v1/logout', {}, session.data!.csrfToken); location.assign(base || '/'); }
+    try {
+      await send('/api/v1/logout', {}, session.data!.csrfToken);
+      if (portal === 'customer') await clearPushNotifications().catch(() => {});
+      location.assign(base || '/');
+    }
     catch { location.reload(); }
   }
   const demoBanner = session.data.demo && <><aside className="demo-bar" aria-label={t("Demoversion")}>
@@ -428,7 +433,7 @@ function Account({ session, loginLink, logout, intakeAvailable }: { intakeAvaila
         {requests.data?.nextCursor && <button onClick={() => setCursor(requests.data!.nextCursor!)}>{t("Weitere Anfragen")}</button>}
         {cursor && <button onClick={() => setCursor('')}>{t("Zur ersten Seite")}</button>}
       </Panel>}
-    {session.signedIn && <NotificationPreferences api={api} token={session.csrfToken}/>}
+    {session.signedIn && <NotificationPreferences api={api} token={session.csrfToken} push={session.native === true && !session.demo}/>}
   </>;
 }
 
@@ -1029,5 +1034,5 @@ initializeTheme();
 initializeLocale();
 createRoot(document.getElementById('root')!).render(<App/>);
 if ('serviceWorker' in navigator)
-  void navigator.serviceWorker.register('/sw.js?version=2', { updateViaCache: 'none' })
+  void navigator.serviceWorker.register('/sw.js?version=3', { updateViaCache: 'none' })
     .catch(() => { /* Online access remains available. */ });

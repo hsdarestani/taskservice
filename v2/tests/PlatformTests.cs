@@ -430,6 +430,144 @@ public sealed class PlatformTests(Lab lab) : IClassFixture<Lab>
     }
 
     [Fact]
+    public async Task NativePushIsBoundToCurrentTenantAndSessionAndRetriesEncryptedDelivery()
+    {
+        const string password = "TaskService-Synthetic-Only-32!";
+        const string email = "push-qa@example.invalid";
+        const string endpoint = "https://push.example.invalid/subscriptions/synthetic-a";
+        const string checkUrl = "/api/v1/push/session";
+        using var vapid = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
+        using var browserKey = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
+        static string PublicKey(ECDiffieHellman pair)
+        {
+            var key = pair.ExportParameters(false).Q;
+            return WebEncoders.Base64UrlEncode([4, ..key.X!, ..key.Y!]);
+        }
+        using var environment = new TestEnvironment(new()
+        {
+            ["Identity__Mode"] = "native", ["Demo__Enabled"] = "false", ["Mail__DeliveryMode"] = "disabled",
+            ["Push__Enabled"] = "true", ["Push__Subject"] = "mailto:push@example.invalid",
+            ["Push__PublicKey"] = PublicKey(vapid), ["Push__PrivateKey"] = WebEncoders.Base64UrlEncode(vapid.ExportParameters(true).D!),
+            ["Push__AllowedEndpoints__0"] = "https://push.example.invalid/subscriptions/"
+        });
+        await using var host = lab.IsolatedHost().WithWebHostBuilder(web => web.ConfigureServices(services =>
+            services.PostConfigure<AuthenticationOptions>(options => options.DefaultAuthenticateScheme = IdentitySessions.Selector)));
+        using var owner = Client();
+        using var stranger = Client();
+        using var technician = await Staff("push-technician", "technician");
+        using var reviewer = await Staff("push-reviewer", "dispatcher");
+        using var publisher = await Staff("push-publisher", "dispatcher");
+        var auth = WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(16));
+        var device = new PushRegistration(endpoint, PublicKey(browserKey), auth);
+        var subscription = lab.Base() + "/push/subscription";
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await owner.GetAsync(checkUrl)).StatusCode);
+        var cookie = await Register(owner, email);
+        await Register(stranger, "push-stranger@example.invalid");
+        var created = await lab.Post(owner, lab.Base() + "/requests", new { title = "Synthetic push request", description = "Synthetic report", email });
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var requestId = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        await lab.PreparePushReport(requestId);
+        Assert.True((await owner.GetFromJsonAsync<JsonElement>(subscription)).GetProperty("available").GetBoolean());
+        Assert.False((await stranger.GetFromJsonAsync<JsonElement>(subscription)).GetProperty("available").GetBoolean());
+        Assert.Equal(HttpStatusCode.Forbidden, (await owner.PostAsJsonAsync(subscription, device)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await lab.Post(owner, Lab.TenantUrl("other") + "/push/subscription", device)).StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity,
+            (await lab.Post(owner, subscription, device with { Endpoint = "https://push.example.invalid/unapproved" })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await lab.Post(owner, subscription, device)).StatusCode);
+        Assert.Equal(HttpStatusCode.Created, (await lab.Post(stranger, lab.Base() + "/requests", new
+        {
+            title = "Synthetic unrelated request", description = "Synthetic verification", email = "push-stranger@example.invalid"
+        })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await lab.Post(stranger, subscription, device)).StatusCode);
+
+        var protection = host.Services.GetRequiredService<IDataProtectionProvider>();
+        var (proof, receipt) = await lab.PushProof(protection, endpoint);
+        Assert.Equal(HttpStatusCode.OK, (await Verify(owner, receipt)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Verify(stranger, receipt)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await lab.Post(owner, subscription, device)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Verify(owner, receipt)).StatusCode);
+
+        var report = lab.Request(requestId) + "/report/commands";
+        Assert.Equal(HttpStatusCode.OK, (await lab.Post(technician, report, new
+        {
+            action = "submit", activities = new[] { new { description = "Synthetic work", minutes = 15 } },
+            result = "Synthetic result"
+        }, revision: 0)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await lab.Post(reviewer, report, new { action = "approve", version = 1 }, revision: 1)).StatusCode);
+        Assert.True(await lab.ProcessReport());
+        Assert.Equal(HttpStatusCode.OK, (await lab.Post(publisher, report, new { action = "publish", version = 1 }, revision: 2)).StatusCode);
+
+        var handler = new MockPushProvider(endpoint);
+        var transport = new PushTransport(handler, host.Services.GetRequiredService<IConfiguration>());
+        await using var worker = lab.PushWorkerServices();
+        var delivery = new PushWorker(worker.GetRequiredService<IServiceScopeFactory>(), protection, transport, NullLogger<PushWorker>.Instance);
+        await delivery.Dispatch(CancellationToken.None);
+        Assert.Equal(1, handler.Attempts);
+        Assert.True(await lab.PushState(proof.Tenant, "attempts=1 AND completed_at IS NULL AND dead_at IS NULL AND available_at > now() + interval '100 sec'"));
+        await delivery.Dispatch(CancellationToken.None);
+        Assert.Equal(1, handler.Attempts);
+        await lab.RetryPush(proof.Tenant);
+        await delivery.Dispatch(CancellationToken.None);
+        Assert.Equal(2, handler.Attempts);
+        Assert.True(await lab.PushState(proof.Tenant, "attempts=2 AND completed_at IS NOT NULL AND dead_at IS NULL"));
+
+        Assert.Equal(HttpStatusCode.NoContent, (await lab.Post(owner, subscription + "/remove", new { })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Verify(owner, receipt)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await lab.Post(owner, subscription, device)).StatusCode);
+        var (_, latestReceipt) = await lab.PushProof(protection, endpoint);
+        using var replay = host.CreateClient(new() { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false, HandleCookies = false });
+        replay.DefaultRequestHeaders.TryAddWithoutValidation("Cookie", cookie);
+        Assert.Equal(HttpStatusCode.OK, (await Verify(replay, latestReceipt)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await lab.Post(owner, "/api/v1/logout", new { })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Verify(replay, latestReceipt)).StatusCode);
+        return;
+
+        HttpClient Client() => host.CreateClient(new() { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
+        async Task<HttpClient> Staff(string name, string role)
+        {
+            var address = name + "@example.invalid";
+            var secret = role == "technician" ? null : RandomNumberGenerator.GetBytes(20);
+            await lab.OperateNativeAccount(host.Services, new
+            {
+                action = "provision", email = address, password, role, tenant = "lab", name,
+                totpSecretHex = secret is null ? null : Convert.ToHexString(secret)
+            });
+            var client = Client();
+            client.DefaultRequestHeaders.Add(IdentitySessions.ScopeHeader, IdentitySessions.WorkforceClaim);
+            var code = secret is null ? null : NativeIdentity.CodeAt(secret, DateTimeOffset.UtcNow.ToUnixTimeSeconds() / 30);
+            Assert.Equal(HttpStatusCode.NoContent,
+                (await lab.Post(client, "/api/v1/auth/login", new { email = address, password, workforce = true, code })).StatusCode);
+            return client;
+        }
+        async Task<string> Register(HttpClient client, string address)
+        {
+            var credentials = new { email = address, password };
+            Assert.Equal(HttpStatusCode.NoContent, (await lab.Post(client, "/api/v1/auth/register", credentials)).StatusCode);
+            var login = await lab.Post(client, "/api/v1/auth/login", credentials);
+            Assert.Equal(HttpStatusCode.NoContent, login.StatusCode);
+            return login.Headers.GetValues("Set-Cookie").Single(c => c.StartsWith("__Host-taskservice=")).Split(';')[0];
+        }
+        static async Task<HttpResponseMessage> Verify(HttpClient client, string value)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, checkUrl);
+            request.Headers.Add("X-TaskService-Push", value);
+            return await client.SendAsync(request);
+        }
+    }
+
+    [Fact]
+    public void PushProviderResponsesHaveBoundedRetrySemantics()
+    {
+        Assert.Equal(PushOutcome.Expired, PushTransport.Classify(HttpStatusCode.Gone, null).Outcome);
+        Assert.Equal(PushOutcome.Expired, PushTransport.Classify(HttpStatusCode.NotFound, null).Outcome);
+        Assert.Equal(PushOutcome.Permanent, PushTransport.Classify(HttpStatusCode.Unauthorized, null).Outcome);
+        Assert.Equal(PushOutcome.Permanent, PushTransport.Classify(HttpStatusCode.Redirect, null).Outcome);
+        Assert.Equal(PushOutcome.Retry, PushTransport.Classify(HttpStatusCode.RequestTimeout, null).Outcome);
+        Assert.Equal(PushOutcome.Retry, PushTransport.Classify(HttpStatusCode.ServiceUnavailable, null).Outcome);
+    }
+
+    [Fact]
     public async Task SignedIntegrationInboxVerifiesRawBytesRotationTenantAndRevision()
     {
         var connection = Guid.NewGuid();
@@ -1869,6 +2007,45 @@ public sealed class Lab : IAsyncLifetime
             new StringReader(JsonSerializer.Serialize(command)), CancellationToken.None);
     }
 
+    public async Task PreparePushReport(Guid request)
+    {
+        await using var db = new ServiceDb(new DbContextOptionsBuilder<ServiceDb>().UseNpgsql(admin).Options);
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            UPDATE ts.requests
+              SET state='in_progress', technician_id=(SELECT id FROM ts.members WHERE tenant_id={TenantA} AND name='push-technician')
+              WHERE tenant_id={TenantA} AND id={request};
+            INSERT INTO ts.report_permissions (tenant_id, member_id, permission)
+            SELECT tenant_id, id, CASE name WHEN 'push-reviewer' THEN 'report.approve' ELSE 'report.publish' END
+            FROM ts.members WHERE tenant_id={TenantA} AND name IN ('push-reviewer','push-publisher');
+            """);
+    }
+
+    internal async Task<(PushReceipt, string)> PushProof(IDataProtectionProvider protection, string endpoint)
+    {
+        await using var db = new ServiceDb(new DbContextOptionsBuilder<ServiceDb>().UseNpgsql(admin).Options);
+        var hash = PushSubscriptions.Hash(endpoint);
+        var row = await db.Set<PushDevice>().SingleAsync(d => d.TenantId == TenantA && d.EndpointHash == hash);
+        var proof = new PushReceipt(row.TenantId, row.Id, row.SessionId);
+        return (proof, PushSubscriptions.ReceiptProtector(protection).Protect(JsonSerializer.Serialize(proof)));
+    }
+
+    public ServiceProvider PushWorkerServices() => new ServiceCollection()
+        .AddDbContext<ServiceDb>(options => options.UseNpgsql(worker)).BuildServiceProvider();
+
+    public async Task<bool> PushState(Guid tenant, string expected)
+    {
+        await using var cn = new NpgsqlConnection(admin);
+        await cn.OpenAsync();
+        return await Read<bool>(cn, $"SELECT EXISTS (SELECT FROM ts.outbox WHERE tenant_id='{tenant}' AND kind='push_document' AND {expected})");
+    }
+
+    public async Task RetryPush(Guid tenant)
+    {
+        await using var db = new ServiceDb(new DbContextOptionsBuilder<ServiceDb>().UseNpgsql(admin).Options);
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"UPDATE ts.outbox SET available_at=now() WHERE tenant_id={tenant} AND kind='push_document' AND completed_at IS NULL");
+    }
+
     public async Task<long> DemoHeldMail(Guid tenant)
     {
         await using var cn = new NpgsqlConnection(admin);
@@ -2157,6 +2334,27 @@ public sealed class FixtureInvoiceScanner(bool clean) : InvoiceScanner
 public sealed class UnavailableInvoiceScanner : InvoiceScanner
 {
     public Task<bool> IsClean(byte[] content, CancellationToken ct) => throw new IOException("Synthetic scanner outage.");
+}
+
+internal sealed class MockPushProvider(string endpoint) : HttpMessageHandler, IHttpClientFactory
+{
+    public int Attempts { get; private set; }
+
+    public HttpClient CreateClient(string name) => new(this, disposeHandler: false);
+
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+    {
+        Assert.Equal(HttpMethod.Post, request.Method);
+        Assert.Equal(endpoint, request.RequestUri?.AbsoluteUri);
+        Assert.Equal("vapid", request.Headers.Authorization?.Scheme);
+        Assert.Equal("aes128gcm", Assert.Single(request.Content!.Headers.ContentEncoding));
+        Assert.DoesNotContain("account-update", await request.Content.ReadAsStringAsync(ct));
+        if (++Attempts > 1) return new(HttpStatusCode.Created);
+        return new(HttpStatusCode.TooManyRequests)
+        {
+            Headers = { RetryAfter = new RetryConditionHeaderValue(TimeSpan.FromSeconds(120)) }
+        };
+    }
 }
 
 internal sealed class FakeOidcProvider(string issuer, string clientId) : HttpMessageHandler

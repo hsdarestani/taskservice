@@ -2,10 +2,11 @@ import { useState } from 'react';
 import { send } from './api';
 import { useOwnerLocale } from './ownerLocale';
 import { useLoad } from './useLoad';
+import { PushPreferences } from './PushPreferences';
 
 type Preference = { documentEmail: boolean };
 
-export function NotificationPreferences({ api, token }: { api: string; token: string }) {
+export function NotificationPreferences({ api, token, push }: { api: string; token: string; push: boolean }) {
   const {t} = useOwnerLocale();
   const url = api + '/notification-preferences';
   const [revision, setRevision] = useState(0);
@@ -42,5 +43,6 @@ export function NotificationPreferences({ api, token }: { api: string; token: st
       {t('E-Mail für neue Dokumente')}
     </label>}
     {saved && <p role="status">{t('Benachrichtigungseinstellung gespeichert.')}</p>}
+    {push && <PushPreferences api={api} token={token}/>}
   </section>;
 }

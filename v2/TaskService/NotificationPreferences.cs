@@ -53,8 +53,10 @@ public static class DocumentNotifications
     internal static async Task Queue(ServiceDb db, Tenant tenant, ServiceRequest request, string kind, Guid objectId, int version,
         IDataProtectionProvider protection, IConfiguration config, CancellationToken ct)
     {
-        if (request.CustomerKey is not { } customer ||
-            !Uri.TryCreate(config["PublicBaseUrl"], UriKind.Absolute, out var publicBase) ||
+        if (request.CustomerKey is not { } customer) return;
+        var notice = new DocumentNotice(kind, request.Id, objectId, version, customer);
+        await PushSubscriptions.Queue(db, tenant.Id, notice, protection, config, ct);
+        if (!Uri.TryCreate(config["PublicBaseUrl"], UriKind.Absolute, out var publicBase) ||
             publicBase.Scheme != Uri.UriSchemeHttps || !string.IsNullOrEmpty(publicBase.UserInfo) ||
             string.IsNullOrWhiteSpace(config["Mail:Host"]) && !NativeIdentity.MailHeld(config) ||
             !await EmailEnabled(db, tenant.Id, customer, ct))
@@ -63,7 +65,7 @@ public static class DocumentNotifications
         var link = new Uri(publicBase, $"/unternehmen/{tenant.Slug}/konto");
         Workflow.QueueMail(db, tenant.Id, protection, request.ContactEmail, "Ein neues Dokument ist verfügbar",
             $"Melden Sie sich an, um Ihre Dokumente einzusehen: {link}", NativeIdentity.MailHeld(config),
-            new DocumentNotice(kind, request.Id, objectId, version, customer));
+            notice);
     }
 
     public static async Task<bool> CanDeliver(ServiceDb db, Guid tenant, MailPayload mail, CancellationToken ct)
@@ -75,6 +77,11 @@ public static class DocumentNotifications
                 r.CustomerKey == notice.CustomerKey && r.ContactEmail == mail.To, ct))
             return false;
 
+        return await IsPublished(db, tenant, notice, ct);
+    }
+
+    internal static async Task<bool> IsPublished(ServiceDb db, Guid tenant, DocumentNotice notice, CancellationToken ct)
+    {
         switch (notice.Kind)
         {
             case "inspection":

@@ -15,3 +15,16 @@ The live Worker response at `taskservice.smarbiz.sbs/` was saved without mutatio
 | Chat, scheduling, reports and invoices | Mixed viewport coverage | Pending additional combinations | Mixed viewport coverage | Existing SignalR, appointment, review, publication and private invoice test coverage remains in place. |
 
 Manual review follows the viewport screenshots for spacing, focus, service imagery, visible headings, contrast and scrolling. Physical-device keyboard and screen-reader review, legal content, design acceptance and production rollout remain open.
+
+## V3.2 native-session inspection acceptance, 3 December 2026
+
+The inspection acceptance harness runs against a disposable PostgreSQL 18 database with the deployed schema and actual native sign-ins in isolated HTTPS browser contexts. Temporary company, technician, independent reviewer, publisher, customer, unrelated customer and second-company accounts use synthetic data. Workforce uses the synthetic demo password-only configuration. The separate platform test verifies native operator TOTP and cookie revocation. External mail stays disabled, and the fixture asserts one held notification per successful publication.
+
+| Viewport | Verified state |
+| --- | --- |
+| 390 px | Dark technician evidence, feedback contrast, measured values and mobile deadline planning |
+| 768 px | Customer protocol selector, authenticated download and replacement and revocation behavior |
+| 1024 px | Company publication confirmation, newest version, download and layout |
+| 1440 px | Company register, QR passport, staff qualification and instrument setup, independent review and internal archive |
+
+A twenty-measurement fixture produced two A4 pages in each of four variants. Visual review covered all eight pages and found readable measurement rows and footers, balanced page breaks and no visible clipping in the fixture. The browser test checks page numbering and required text, original-file hash preservation and equality between the approved customer rendition and downloaded bytes. Cross-company, unrelated-customer and private-record access are denied. Clean reinspection completion and recurring deadlines are covered by the disposable API fixture. This run uses Chromium viewport emulation. Physical devices, production IAM and standards-specific protocols require separate evidence.

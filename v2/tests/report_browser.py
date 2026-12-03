@@ -15,6 +15,7 @@ if not origin.startswith("https://127.0.0.1:"):
 path = "/unternehmen/lab/anfragen/" + os.environ["TASKSERVICE_BROWSER_REQUEST"]
 output = Path(os.environ.get("TASKSERVICE_BROWSER_OUTPUT", "."))
 output.mkdir(parents=True, exist_ok=True)
+portal_viewports = ((390, 844), (768, 1024), (1024, 768), (1440, 900))
 
 with sync_playwright() as playwright:
     browser = playwright.chromium.launch(
@@ -22,7 +23,7 @@ with sync_playwright() as playwright:
         args=["--no-sandbox", "--ignore-certificate-errors"],
     )
 
-    platform = browser.new_context(viewport={"width": 1366, "height": 900}, ignore_https_errors=True,
+    platform = browser.new_context(viewport={"width": 1440, "height": 900}, ignore_https_errors=True,
         extra_http_headers={"X-Test-Subject": "platform-admin", "X-Test-Mfa": "1"})
     platform_page = platform.new_page()
     platform_page.goto(origin + "/plattform", wait_until="domcontentloaded")
@@ -126,7 +127,7 @@ with sync_playwright() as playwright:
     platform_page.get_by_role("link", name="Änderungsprotokoll", exact=True).click()
     expect(platform_page.get_by_text("Erste Administration eingeladen", exact=True)).to_be_visible()
     platform_page.get_by_role("link", name="Unternehmen", exact=True).click()
-    for width, height in ((390, 844), (768, 1024), (1366, 900)):
+    for width, height in portal_viewports:
         platform_page.set_viewport_size({"width": width, "height": height})
         assert platform_page.evaluate("document.documentElement.scrollWidth") <= width
         platform_page.screenshot(path=output / f"platform-companies-{width}.png")
@@ -187,11 +188,12 @@ with sync_playwright() as playwright:
         ("admin-a", "betrieb", "Serviceübersicht"), ("tech-a", "technik", "Meine Einsätze"),
         ("customer-a", "konto", "Meine Anfragen"),
     ):
-        for width, height in ((390, 844), (768, 1024), (1366, 900)):
+        for width, height in portal_viewports:
             headers = {"X-Test-Subject": role}
             if route == "betrieb":
                 headers["X-Test-Mfa"] = "1"
             desk = browser.new_context(viewport={"width": width, "height": height}, ignore_https_errors=True,
+                reduced_motion="reduce",
                 extra_http_headers=headers)
             desk_page = desk.new_page()
             desk_page.goto(origin + "/unternehmen/lab/" + route, wait_until="domcontentloaded")
@@ -208,6 +210,13 @@ with sync_playwright() as playwright:
                 expect(desk_page.get_by_role("heading", name=heading, exact=True)).to_be_visible()
             expect(desk_page.get_by_role("link", name="Testvorgang", exact=False).first).to_be_visible()
             assert desk_page.evaluate("document.documentElement.scrollWidth") <= width
+            if width == 1024:
+                desk_page.emulate_media(color_scheme="dark")
+                appearance = desk_page.get_by_role("combobox", name="Darstellung", exact=True)
+                appearance.select_option("system")
+                expect(desk_page.locator("html")).to_have_attribute("data-theme", "dark")
+                desk_page.emulate_media(color_scheme="light")
+                expect(desk_page.locator("html")).to_have_attribute("data-theme", "light")
             if width == 390:
                 appearance = desk_page.get_by_role("combobox", name="Darstellung", exact=True)
                 appearance.select_option("dark")
@@ -225,7 +234,7 @@ with sync_playwright() as playwright:
                 expect(desk_page.get_by_role("table")).to_be_visible()
                 desk_page.get_by_label("Vorgang suchen").clear()
                 expect(desk_page.get_by_role("link", name="Testvorgang", exact=False).first).to_be_visible()
-                if width == 1366:
+                if width == 1440:
                     desk_page.screenshot(path=output / "betrieb-overview-desktop.png")
                     desk_page.get_by_role("link", name="Team und Rechte", exact=True).click()
                     team = desk_page.locator("#team")
@@ -292,14 +301,13 @@ with sync_playwright() as playwright:
         return context, page, panel
 
 
-    # Full-role visual and responsive audit. No request for manually supplied screenshots:
-    # every major request view is captured from the synthetic browser fixture.
+    # Capture each authorized request view from the synthetic fixture.
     for role, staff, allowed_tabs in (
         ("admin-a", True, ("overview", "actions", "report", "invoices", "messages", "internal", "timeline")),
         ("tech-a", False, ("overview", "actions", "report", "messages", "internal", "timeline")),
         ("customer-a", False, ("overview", "actions", "report", "invoices", "messages", "timeline")),
     ):
-        for width, height in ((390, 844), (768, 1024), (1366, 900)):
+        for width, height in portal_viewports:
             headers = {"X-Test-Subject": role}
             if staff:
                 headers["X-Test-Mfa"] = "1"
@@ -311,6 +319,16 @@ with sync_playwright() as playwright:
             )
             page.goto(origin + workspace_path, wait_until="domcontentloaded")
             expect(page.locator(".request-workspace-title h1")).to_be_visible()
+            if width >= 1024:
+                first_tab = page.get_by_role("tab", name="Überblick", exact=True)
+                last_tab = page.get_by_role("tab", name="Verlauf", exact=True)
+                first_tab.focus()
+                first_tab.press("End")
+                expect(last_tab).to_be_focused()
+                expect(last_tab).to_have_attribute("aria-selected", "true")
+                last_tab.press("Home")
+                expect(first_tab).to_be_focused()
+                expect(first_tab).to_have_attribute("aria-selected", "true")
             for chosen in allowed_tabs:
                 # Only verify authorized UI sections; a user cannot access internal notes
                 # if the API has not granted that claim.

@@ -36,7 +36,7 @@ export function NotificationPreferences({ api, token }: { api: string; token: st
     {(response.error || error) && <p role="alert" className="notice">{response.error || error}</p>}
     {!response.data && !response.error && <p role="status">{t('Wird geladen …')}</p>}
     {response.error && <button className="text-button" onClick={() => setRevision(value => value + 1)}>{t('Aktualisieren')}</button>}
-    {response.data && <label>
+    {response.data && <label className="notification-email-choice">
       <input type="checkbox" checked={stored ?? response.data.documentEmail} disabled={busy}
         onChange={event => void save(event.currentTarget.checked)}/>
       {t('E-Mail für neue Dokumente')}

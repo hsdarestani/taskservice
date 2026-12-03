@@ -34,6 +34,7 @@ export function chooseLocale(value: string) {
 
 const english: Record<string,string> = {
   'Meine Termine':'My appointments',
+  'Heutige Einsätze':'Today’s assignments',
   'Einsatzkalender':'Dispatch calendar',
   'Geplant':'Planned',
   'Unterwegs':'En route',

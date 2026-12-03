@@ -11,11 +11,14 @@ const day = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Berlin' });
 
 const arrival: Record<string, string> = { planned: 'Geplant', departed: 'Unterwegs', delayed: 'Verspätet', arrived: 'Vor Ort' };
 
-export function DispatchCalendar({ api, detailBase, technician, csrfToken }: { csrfToken: string; api: string; detailBase: string; technician: boolean }) {
+export function DispatchCalendar({ api, detailBase, technician, csrfToken, todayOnly = false }: {
+  csrfToken: string; api: string; detailBase: string; technician: boolean; todayOnly?: boolean;
+}) {
   const lang = useLocale();
   const t = (key:string) => textFor(lang,key);
   const stamp = new Intl.DateTimeFormat(lang, { timeZone: 'Europe/Berlin', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
-  const [date, setDate] = useState(day.format(new Date()));
+  const [selectedDate, setDate] = useState(day.format(new Date()));
+  const date = todayOnly ? day.format(new Date()) : selectedDate;
   const [view, setView] = useState('day');
   const [cursor, setCursor] = useState('');
   const [reload, setReload] = useState(0);
@@ -63,15 +66,15 @@ export function DispatchCalendar({ api, detailBase, technician, csrfToken }: { c
     </li>;
   }
   return <section className="panel dispatch-calendar">
-    <div className="section-line"><h2><CalendarDays size={20} aria-hidden/> {t(technician ? 'Meine Termine' : 'Einsatzkalender')}</h2>
+    <div className="section-line"><h2><CalendarDays size={20} aria-hidden/> {t(todayOnly ? 'Heutige Einsätze' : technician ? 'Meine Termine' : 'Einsatzkalender')}</h2>
       <button onClick={() => setReload(r => r + 1)}>{t("Aktualisieren")}</button></div>
-    <div className="dispatch-controls">
+    {!todayOnly && <div className="dispatch-controls">
       <label>{t("Zeitraum")}<select aria-label={t("Zeitraum")} value={view} onChange={e => { setView(e.target.value); setCursor(''); }}>
         <option value="day">{t("Tag")}</option><option value="week">{t("Woche")}</option><option value="month">{t("Monat")}</option>
       </select></label>
       <label>{t("Datum")}<input type="date" min="1900-01-01" max="2100-12-31" value={date}
         onChange={e => { setDate(e.target.value); setCursor(''); }}/></label>
-    </div>
+    </div>}
     {!technician && date && <SlotAvailability key={date} api={api} date={date}/>}
     {!date && <p>{t("Bitte wählen Sie ein Datum.")}</p>}
     {date && !page.data && !page.error && <p role="status">{t("Termine werden geladen …")}</p>}

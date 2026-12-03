@@ -90,7 +90,7 @@ public static partial class Endpoints
             DispatchAvailable = (actor.IsCompany || actor.IsTechnician) && policy.AvailableFor(actor, ElectricalFeatures.Dispatch, true), Role = actor.Membership?.Role, PrivacyNoticeUrl = ReleaseGate.PrivacyNotice(config) });
     }
 
-    private static async Task<IResult> Requests(ServiceDb db, string slug, Guid? cursor, string? view, string? q, HttpContext http, CancellationToken ct)
+    private static async Task<IResult> Requests(ServiceDb db, string slug, Guid? cursor, string? view, string? q, string? queue, HttpContext http, CancellationToken ct)
     {
         if (await FindTenant(db, slug, ct) is not { } tenant)
             return ApiProblem.NotFound();
@@ -107,6 +107,23 @@ public static partial class Endpoints
             query = view == "staff"
                 ? query.Where(x => technician != null && x.TechnicianId == technician)
                 : query.Where(x => x.CustomerKey == actor.Key || (technician != null && x.TechnicianId == technician));
+        }
+        if (queue is not null)
+        {
+            if (view != "staff" || !actor.IsCompany) return ApiProblem.Denied();
+            switch (queue)
+            {
+                case "triage":
+                    query = query.Where(x => x.State == "verified");
+                    break;
+                case "dispatch":
+                    if (!(await ElectricalFeatures.LoadPolicy(db, tenant, ct)).AvailableFor(actor, ElectricalFeatures.Dispatch, true))
+                        return ApiProblem.NotFound();
+                    query = query.Where(x => x.State == "triage" || x.State == "assigned");
+                    break;
+                default:
+                    return ApiProblem.Error(422, "invalid_request_queue", "Wähle eine verfügbare Vorgangsliste.");
+            }
         }
         if (!string.IsNullOrWhiteSpace(q))
         {

@@ -273,3 +273,10 @@ button.primary:disabled{background:var(--ui-subtle);color:var(--ui-muted)!import
   margin:0;
   padding:0;
 }
+
+.work-queue-picker {
+  display: grid;
+  gap: .35rem;
+  max-width: 22rem;
+  margin-block: 0 1rem;
+}

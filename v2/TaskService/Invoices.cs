@@ -234,13 +234,7 @@ public static partial class Endpoints
                 current.RecipientKey = request.CustomerKey;
                 current.PublishedAt = now;
                 invoice.PublishedVersion = current.Version;
-                if (Uri.TryCreate(config["PublicBaseUrl"], UriKind.Absolute, out var publicBase) &&
-                    publicBase.Scheme == "https" && (!string.IsNullOrWhiteSpace(config["Mail:Host"]) || NativeIdentity.MailHeld(config)))
-                {
-                    var link = new Uri(publicBase, $"/unternehmen/{slug}/anfragen/{id}");
-                    Workflow.QueueMail(db, tenant.Id, protection, request.ContactEmail, "Eine Rechnung ist verfügbar",
-                        $"Melden Sie sich an, um Ihre Rechnung einzusehen: {link}", NativeIdentity.MailHeld(config));
-                }
+                await DocumentNotifications.Queue(db, tenant, request, "invoice", invoice.Id, current.Version, protection, config, ct);
                 break;
             case "revoke":
                 var released = await FindInvoiceVersion(db, invoice, body.Version, ct);

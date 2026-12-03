@@ -1,6 +1,7 @@
 """Exercise real inspection UI against the disposable test tenant only."""
 import os
 import hashlib
+import re
 import subprocess
 from uuid import uuid4
 from datetime import datetime, timedelta
@@ -13,6 +14,7 @@ from contrast_checks import assert_contrast
 origin = os.environ["TASKSERVICE_BROWSER_BASE"]
 assert origin.startswith("https://127.0.0.1:")
 request_id = os.environ["TASKSERVICE_BROWSER_REQUEST"]
+reinspection_id = os.environ["TASKSERVICE_BROWSER_REINSPECTION_REQUEST"]
 password = os.environ["TASKSERVICE_BROWSER_PASSWORD"]
 company_path = "/unternehmen/lab/betrieb"
 output = Path(os.environ.get("TASKSERVICE_BROWSER_OUTPUT", "."))
@@ -74,6 +76,13 @@ with sync_playwright() as p:
         subprocess.run(["pdftoppm", "-scale-to", "1200", "-png", str(file), str(file.with_suffix(""))], check=True)
         return extracted
 
+    def inspection_command(page, revision, body):
+        state = page.request.get(origin + "/api/v1/session?session=workforce").json()
+        response = page.request.post(origin + f"/api/v1/tenants/lab/requests/{reinspection_id}/inspection/commands",
+            data=body, headers={"Origin": origin, "X-CSRF-Token": state["csrfToken"], "X-TaskService-Session": "workforce",
+                "Idempotency-Key": str(uuid4()), "If-Match": f'"r{revision}"'})
+        assert response.ok, (body["action"], response.status)
+
     today = datetime.now(ZoneInfo("Europe/Berlin")).date()
     register, rp = sign_in("admin", 1440, company_path)
     rp.goto(origin + company_path + "#register", wait_until="domcontentloaded")
@@ -102,6 +111,7 @@ with sync_playwright() as p:
         form.get_by_label("Valid from").fill(str(today - timedelta(days=5)))
         form.get_by_label("Valid until").fill(str(today + timedelta(days=30)))
         form.get_by_label("Periodic inspection", exact=True).check()
+        form.get_by_label("Inspection after repair", exact=True).check()
         form.get_by_label(permission, exact=True).check()
         form.get_by_role("button", name="Save", exact=True).click()
         expect(member.get_by_text("QUAL-BROWSER-018", exact=False)).to_be_visible()
@@ -194,6 +204,21 @@ with sync_playwright() as p:
 
     customer_path = f"/unternehmen/lab/anfragen/{request_id}"
     cust, cp = sign_in("customer", 768, customer_path, workforce=False)
+    preferences = cust.new_page()
+    preferences.goto(origin + "/unternehmen/lab/konto", wait_until="domcontentloaded")
+    email_setting = preferences.get_by_role("checkbox", name="E-Mail für neue Dokumente")
+    expect(email_setting).to_be_checked()
+    email_setting.click()
+    expect(preferences.get_by_text("Benachrichtigungseinstellung gespeichert.")).to_be_visible()
+    expect(email_setting).not_to_be_checked()
+    preferences.reload(wait_until="domcontentloaded")
+    expect(email_setting).not_to_be_checked()
+    email_setting.click()
+    expect(preferences.get_by_text("Benachrichtigungseinstellung gespeichert.")).to_be_visible()
+    expect(email_setting).to_be_checked()
+    assert preferences.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    preferences.screenshot(path=output / "notification-preferences-customer-768.png")
+    preferences.close()
     assert cp.request.get(origin + internal_path).status == 404
     assert cp.request.get(origin + "/api/v1/tenants/lab/register?parent=" + asset_id).status == 403
     response = cp.request.get(origin + initial_path)
@@ -335,6 +360,29 @@ with sync_playwright() as p:
     expect(planning.get_by_text("Synthetic browser deadline", exact=True)).to_be_visible()
     assert plan_page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     assert_contrast(plan_page, [".inspection-schedules h2", ".inspection-schedules label", ".inspection-schedules .badge", ".inspection-schedules .primary"])
+    inspection_command(plan_page, 0, {"action": "create", "assetId": asset_id, "template": "repair"})
+    tech, tech_page = sign_in("tech", 390, "/unternehmen/lab/technik")
+    inspection_command(tech_page, 1, {"action": "submit", "evidence": {
+        "basis": "Synthetic reinspection basis", "instrument": "Synthetic manual instrument", "instrumentId": "QA-REPAIR",
+        "notes": "Synthetic reinspection evidence", "assessment": "pass", "defects": "",
+        "measurements": [{"label": "Synthetic result", "value": 1.25, "unit": "V", "note": ""}]
+    }})
+    tech.close()
+    reviewer, review_page = sign_in("reviewer", 1440, company_path)
+    inspection_command(review_page, 2, {"action": "approve", "reason": "Synthetic independent reinspection review", "attested": True})
+    reviewer.close()
+    planning.get_by_role("button", name="Neue Prüfung zuordnen").click()
+    form = planning.locator("form")
+    form.get_by_label("Neue geprüfte Prüfung").select_option(value=reinspection_id)
+    form.get_by_label("Begründung der Terminplanung").fill("Synthetic reinspection closed")
+    plan_page.once("dialog", lambda dialog: dialog.accept())
+    form.get_by_role("button", name="Speichern", exact=True).click()
+    expect(planning.get_by_text("Synthetic browser deadline", exact=True)).to_have_count(0)
+    planning.get_by_label("Fälligkeiten filtern").select_option("closed")
+    closed = planning.locator(".instrument-row").filter(has_text="Synthetic reinspection closed")
+    expect(closed.get_by_text("Abgeschlossen", exact=True)).to_be_visible()
+    expect(closed.get_by_role("link", name="Letzte zugeordnete Prüfung")).to_have_attribute("href", re.compile(reinspection_id))
+    plan_page.screenshot(path=output / "reinspection-closed-mobile.png")
     planner.close()
     browser.close()
 print("Native-session inspection, multi-page PDF archives, customer replacement/revocation and deadline planning passed.")

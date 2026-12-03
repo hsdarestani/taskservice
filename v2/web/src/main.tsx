@@ -27,6 +27,7 @@ import { DispatchCalendar } from './DispatchCalendar';
 import { PolicyCenter, plans } from './PolicyCenter';
 import { CompanyFeatures } from './CompanyFeatures';
 import { NativeLogin } from './NativeLogin';
+import { NotificationPreferences } from './NotificationPreferences';
 import { AcceptInvitation, InitialAdminSetup, Team } from './Team';
 import './styles.css';
 import './portal.css';
@@ -427,6 +428,7 @@ function Account({ session, loginLink, logout, intakeAvailable }: { intakeAvaila
         {requests.data?.nextCursor && <button onClick={() => setCursor(requests.data!.nextCursor!)}>{t("Weitere Anfragen")}</button>}
         {cursor && <button onClick={() => setCursor('')}>{t("Zur ersten Seite")}</button>}
       </Panel>}
+    {session.signedIn && <NotificationPreferences api={api} token={session.csrfToken}/>}
   </>;
 }
 

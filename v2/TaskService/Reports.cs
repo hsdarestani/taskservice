@@ -156,13 +156,7 @@ public static partial class Endpoints
                 current.PublishedAt = now;
                 report.PublishedVersion = current.Version;
                 report.Revision++;
-                if (Uri.TryCreate(config["PublicBaseUrl"], UriKind.Absolute, out var publicBase) &&
-                    publicBase.Scheme == "https" && (!string.IsNullOrWhiteSpace(config["Mail:Host"]) || NativeIdentity.MailHeld(config)))
-                {
-                    var link = new Uri(publicBase, $"/unternehmen/{slug}/anfragen/{id}");
-                    Workflow.QueueMail(db, tenant.Id, protection, request.ContactEmail, "Ein neuer Beleg ist verfügbar",
-                        $"Melden Sie sich an, um Ihre Belege einzusehen: {link}", NativeIdentity.MailHeld(config));
-                }
+                await DocumentNotifications.Queue(db, tenant, request, "report", id, current.Version, protection, config, ct);
                 break;
             case "revoke":
                 var revoked = await FindReportVersion(db, report!, target!.Value, ct);

@@ -124,7 +124,7 @@ dialog[open] { animation:ts-dialog-enter var(--ts-duration-normal) var(--ts-ease
 .demo-workspaces-links a[aria-current=page]{border-color:var(--ts-primary,#075aca);box-shadow:inset 0 0 0 1px var(--ts-primary,#075aca);}
 .demo-workspaces-links a:hover{border-color:var(--ts-primary,#075aca);}
 .company-workspace-links{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 16px;align-items:center;}.company-workspace-links a{display:inline-flex;gap:6px;align-items:center;min-height:40px;padding:8px 12px;border:1px solid var(--ts-border);border-radius:8px;}
-@media(max-width:760px){.demo-workspaces-links{grid-template-columns:repeat(2,minmax(0,1fr));}.demo-workspaces-links a{padding:8px;gap:6px;}.demo-workspaces-links a>svg:last-child{display:none;}}
+@media(max-width:900px){.demo-workspaces-links{grid-template-columns:repeat(2,minmax(0,1fr));}.demo-workspaces-links a{padding:8px;gap:6px;}.demo-workspaces-links a>svg:last-child{display:none;}}
 
 /* Product polish: neutral industrial surfaces and deliberately paired contrast colors. */
 :root{
@@ -255,3 +255,21 @@ button.primary:disabled{background:var(--ui-subtle);color:var(--ui-muted)!import
 .inspection-schedules .instrument-row{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;}.inspection-schedules .schedule-filters{display:flex;flex-wrap:wrap;gap:12px;margin-block:12px;}.inspection-schedules .schedule-filters label{flex:1;min-width:min(100%,190px);}.inspection-schedules fieldset label{display:block;margin-block:8px;}.inspection-schedules select,.inspection-schedules textarea{width:100%;max-width:100%;}
 
 .inspection-attestation{display:flex!important;gap:8px;align-items:flex-start;margin-block:12px;}.inspection-attestation input{flex:none;width:auto;}.protocol-checksum{overflow-wrap:anywhere;word-break:break-all;display:block;max-width:100%;}.inspection-follow-up .rows li{flex-wrap:wrap;gap:8px;}.inspection-follow-up .rows li>div{min-width:0;}
+
+.account-main .notification-email-choice {
+  display:flex;
+  align-items:center;
+  gap:.65rem;
+  min-height:44px;
+  max-width:100%;
+  width:max-content;
+  cursor:pointer;
+}
+.account-main .notification-email-choice input[type=checkbox] {
+  flex:none;
+  width:18px;
+  height:18px;
+  min-height:18px;
+  margin:0;
+  padding:0;
+}

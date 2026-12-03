@@ -216,6 +216,12 @@ with sync_playwright() as p:
     email_setting.click()
     expect(preferences.get_by_text("Benachrichtigungseinstellung gespeichert.")).to_be_visible()
     expect(email_setting).to_be_checked()
+    assert email_setting.evaluate("""el => {
+        const bounds = el.getBoundingClientRect();
+        return bounds.width === 18 && bounds.height === 18 && getComputedStyle(el.parentElement).display === 'flex';
+    }""")
+    assert preferences.locator(".demo-workspaces-links").evaluate(
+        "el => getComputedStyle(el).gridTemplateColumns.split(' ').length") == 2
     assert preferences.evaluate("document.documentElement.scrollWidth <= innerWidth")
     preferences.screenshot(path=output / "notification-preferences-customer-768.png")
     preferences.close()

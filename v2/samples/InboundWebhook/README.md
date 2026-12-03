@@ -23,11 +23,13 @@ Generate your own event and resource UUIDs and substitute the configured tenant 
 
 The versioned contract is served at `/api/openapi/v1.json`. The client signs `webhook-id.webhook-timestamp.` followed by the unchanged event bytes with HMAC-SHA256. It sends a canonical event UUID, a current Unix timestamp in seconds and a `v1,`-prefixed base64 signature in the three `webhook-*` headers. The server validates the timestamp within a five-minute window, checks the connection's tenant and requires a newer revision for a new event on the same resource.
 
+Set `Integration__Connections__CONNECTION_UUID__AllowedEventTypes__0=sample.acceptance` in the server configuration to restrict the sandbox connection to the sample event. Add numbered entries for other exact, case-sensitive event types. The scope applies equally to both rotation keys and repeats. Existing connections without the setting retain their current event types.
+
 | HTTP status | Meaning |
 | --- | --- |
 | 202 | New event stored in the company inbox |
 | 200 | Identical event already accepted |
-| 403 | Connection, tenant availability, timestamp or signature denied |
+| 403 | Connection, tenant availability, timestamp, signature or configured event scope denied |
 | 404 | Company integration inbox disabled for new events |
 | 409 | The same event ID has different bytes, or a revision is stale |
 | 413 or 415 | Body too large or unsupported media type |

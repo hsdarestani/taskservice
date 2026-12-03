@@ -68,6 +68,11 @@ public static partial class Endpoints
             body.OccurredAt == default || body.Data.ValueKind != JsonValueKind.Object)
             return ApiProblem.Error(422, "invalid_webhook_event", "Das Ereignis entspricht nicht dem vereinbarten Schema.");
 
+        var eventTypes = definition.GetSection("AllowedEventTypes");
+        if (eventTypes.Exists() && (eventTypes.Value is not null ||
+            !eventTypes.GetChildren().Any(entry => entry.Value == body.Type)))
+            return ApiProblem.Denied();
+
         if (await FindTenant(db, slug, ct) is not { } tenant)
             return ApiProblem.Denied();
         await using var tx = await db.ForTenant(tenant.Id, ct);

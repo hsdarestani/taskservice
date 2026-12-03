@@ -350,6 +350,60 @@ public sealed class PlatformTests(Lab lab) : IClassFixture<Lab>
     }
 
     [Fact]
+    public async Task CompanyLogoPublicationRequiresAssuranceAndServesOnlyCurrentTenantBrand()
+    {
+        const string image = "iVBORw0KGgoAAAANSUhEUgAAAAMAAAADCAYAAABWKLW/AAAAFUlEQVR4nGMUCZj9nwEKmBiQAAoHAEfNAgSbCjArAAAAAElFTkSuQmCC";
+        const string upload = "/api/v1/platform/companies/lab/logo";
+        await using var host = lab.IsolatedHost().WithWebHostBuilder(web => web.ConfigureServices(services =>
+            services.AddSingleton<InvoiceScanner>(new FixtureInvoiceScanner(clean: true))));
+        using var platform = Client("platform-admin", true);
+        using var company = Client("admin-a", true);
+        using var insufficient = Client("platform-admin", false);
+        using var guest = Client();
+        var body = new { action = "publish", content = image };
+        var features = await platform.GetFromJsonAsync<JsonElement>("/api/v1/platform/companies/lab/features");
+        var revision = features.GetProperty("revision").GetInt32();
+        Assert.Equal(HttpStatusCode.Forbidden, (await lab.Post(company, upload, body, revision: revision)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await lab.Post(insufficient, upload, body, revision: revision)).StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity,
+            (await lab.Post(platform, upload, new { action = "publish", content = "invalid" }, revision: revision)).StatusCode);
+
+        var key = Guid.NewGuid().ToString();
+        var result = await lab.Post(platform, upload, body, key, revision);
+        Assert.Equal(HttpStatusCode.OK, result.StatusCode);
+        var version = (await result.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("logoVersion").GetInt32();
+        Assert.Equal(revision + 1, version);
+        Assert.Equal(HttpStatusCode.OK, (await lab.Post(platform, upload, body, key, revision)).StatusCode);
+        Assert.Equal(HttpStatusCode.PreconditionFailed, (await lab.Post(platform, upload, body, revision: revision)).StatusCode);
+        var logo = lab.Base() + "/brand/logo/" + version;
+        var publicAsset = await guest.GetAsync(logo);
+        Assert.Equal(HttpStatusCode.OK, publicAsset.StatusCode);
+        Assert.Equal("image/png", publicAsset.Content.Headers.ContentType?.MediaType);
+        Assert.True(publicAsset.Headers.CacheControl?.NoStore);
+        Assert.Equal(Convert.FromBase64String(image), await publicAsset.Content.ReadAsByteArrayAsync());
+        Assert.Equal(HttpStatusCode.NotFound, (await guest.GetAsync(Lab.TenantUrl("other") + "/brand/logo/" + version)).StatusCode);
+        Assert.Equal(version, (await guest.GetFromJsonAsync<JsonElement>(lab.Base())).GetProperty("logoVersion").GetInt32());
+
+        var replaced = await lab.Post(platform, upload, body, revision: version);
+        Assert.Equal(HttpStatusCode.OK, replaced.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await guest.GetAsync(logo)).StatusCode);
+        var latest = lab.Base() + "/brand/logo/" + (version + 1);
+        Assert.Equal(HttpStatusCode.OK, (await guest.GetAsync(latest)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await lab.Post(platform, upload, new { action = "remove" }, revision: version + 1)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await guest.GetAsync(latest)).StatusCode);
+        Assert.Equal(JsonValueKind.Null, (await guest.GetFromJsonAsync<JsonElement>(lab.Base())).GetProperty("logoVersion").ValueKind);
+        return;
+
+        HttpClient Client(string? subject = null, bool mfa = false)
+        {
+            var client = host.CreateClient(new() { BaseAddress = new Uri("https://localhost") });
+            if (subject is not null) client.DefaultRequestHeaders.Add("X-Test-Subject", subject);
+            if (mfa) client.DefaultRequestHeaders.Add("X-Test-Mfa", "1");
+            return client;
+        }
+    }
+
+    [Fact]
     public async Task CompanyWorkQueuesPreserveTenantAndWorkforceScope()
     {
         using var company = lab.Client("admin-a", mfa: true);
@@ -2252,6 +2306,8 @@ public sealed class Lab : IAsyncLifetime
         {
             builder.UseWebRoot(webRoot);
             builder.ConfigureKestrel(server => server.Listen(IPAddress.Loopback, 0, listen => listen.UseHttps(certificate)));
+            builder.ConfigureServices(services =>
+                services.AddSingleton<InvoiceScanner>(LocalClamAv() ?? new FixtureInvoiceScanner(clean: true)));
             if (nativeInspection)
                 builder.ConfigureServices(services =>
                     services.PostConfigure<AuthenticationOptions>(o => o.DefaultAuthenticateScheme = IdentitySessions.Selector));

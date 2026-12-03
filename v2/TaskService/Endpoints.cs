@@ -20,6 +20,7 @@ public static partial class Endpoints
         var group = app.MapGroup("/api/v1/tenants/{slug}").AddEndpointFilter<CsrfFilter>();
         group.MapGet("", TenantView);
         group.MapGet("/manifest.webmanifest", TenantManifest);
+        group.MapGet("/brand/logo/{version:int}", DownloadCompanyLogo);
         group.MapGet("/requests", Requests);
         group.MapGet("/requests/{id:guid}", Request);
         group.MapPost("/requests", Submit).RequireRateLimiting("guest").WithMetadata(new RequestSizeLimitAttribute(1450000));
@@ -80,7 +81,7 @@ public static partial class Endpoints
         await using var tx = await db.ForTenant(tenant.Id, ct);
         var actor = await Actor.Read(db, tenant, http, ct);
         var policy = await ElectricalFeatures.LoadPolicy(db, tenant, ct);
-        return Results.Ok(new { tenant.Slug, tenant.Name, tenant.Accent, IntakeAvailable = policy.CanSubmit(null),
+        return Results.Ok(new { tenant.Slug, tenant.Name, tenant.Accent, tenant.LogoVersion, IntakeAvailable = policy.CanSubmit(null),
             IntegrationsAvailable = actor.Membership?.Role == "admin" && policy.AvailableFor(actor, ElectricalFeatures.IntegrationInbox, true),
             InspectionSchedulesAvailable = actor.IsCompany && policy.AvailableFor(actor, ElectricalFeatures.Inspections, false),
             QualificationsAvailable = actor.Membership?.Role == "admin" && policy.AvailableFor(actor, ElectricalFeatures.Inspections, false),

@@ -63,13 +63,16 @@ public static class Workflow
     }
 
     public static void QueueMail(ServiceDb db, Guid tenant, IDataProtectionProvider provider, string to,
-        string subject, string content, bool hold = false)
+        string subject, string content, bool hold = false, DocumentNotice? document = null)
     {
-        db.Outbox.Add(new(tenant, Guid.NewGuid(), hold ? "mail_held" : "mail", ProtectMail(provider, to, subject, content), DateTimeOffset.UtcNow));
+        var kind = hold ? "mail_held" : document is null ? "mail" : "mail_document";
+        db.Outbox.Add(new(tenant, Guid.NewGuid(), kind,
+            ProtectMail(provider, to, subject, content, document), DateTimeOffset.UtcNow));
     }
 
-    internal static string ProtectMail(IDataProtectionProvider provider, string to, string subject, string content) =>
-        provider.CreateProtector("taskservice-outbox-mail-v1").Protect(JsonSerializer.Serialize(new MailPayload(to, subject, content)));
+    internal static string ProtectMail(IDataProtectionProvider provider, string to, string subject, string content,
+        DocumentNotice? document = null) =>
+        provider.CreateProtector("taskservice-outbox-mail-v1").Protect(JsonSerializer.Serialize(new MailPayload(to, subject, content, document)));
 }
 
-public sealed record MailPayload(string To, string Subject, string Content);
+public sealed record MailPayload(string To, string Subject, string Content, DocumentNotice? Document = null);

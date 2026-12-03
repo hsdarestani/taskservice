@@ -45,7 +45,7 @@ public sealed class MailWorker(IServiceScopeFactory scopes, IDataProtectionProvi
             {
                 var due = await db.Outbox.FromSqlInterpolated($"""
                     SELECT * FROM ts.outbox
-                    WHERE tenant_id = {tenant} AND kind = 'mail' AND completed_at IS NULL AND dead_at IS NULL
+                    WHERE tenant_id = {tenant} AND kind IN ('mail', 'mail_document') AND completed_at IS NULL AND dead_at IS NULL
                       AND available_at <= now() AND (leased_until IS NULL OR leased_until <= now())
                     ORDER BY available_at, id LIMIT 1 FOR UPDATE SKIP LOCKED
                     """).ToListAsync(ct);
@@ -59,17 +59,17 @@ public sealed class MailWorker(IServiceScopeFactory scopes, IDataProtectionProvi
                 await tx.CommitAsync(ct);
             }
 
-            var sent = await Send(item, ct);
+            var completed = await Deliver(db, item, ct);
             db.ChangeTracker.Clear();
             await using var resultTx = await db.ForTenant(tenant, ct);
             var now = DateTimeOffset.UtcNow;
             var retryAt = now.AddSeconds(Math.Min(1800, 10 * Math.Pow(2, Math.Min(item.Attempts, 7))) + Random.Shared.Next(10));
-            var dead = !sent && item.Attempts >= 8;
+            var dead = !completed && item.Attempts >= 8;
             await db.Outbox.Where(x => x.TenantId == tenant && x.Id == item.Id && x.LeaseId == lease)
                 .ExecuteUpdateAsync(set => set
                     .SetProperty(x => x.LeaseId, (Guid?)null)
                     .SetProperty(x => x.LeasedUntil, (DateTimeOffset?)null)
-                    .SetProperty(x => x.CompletedAt, sent ? now : (DateTimeOffset?)null)
+                    .SetProperty(x => x.CompletedAt, completed ? now : (DateTimeOffset?)null)
                     .SetProperty(x => x.DeadAt, dead ? now : (DateTimeOffset?)null)
                     .SetProperty(x => x.AvailableAt, retryAt), ct);
             await resultTx.CommitAsync(ct);
@@ -78,12 +78,14 @@ public sealed class MailWorker(IServiceScopeFactory scopes, IDataProtectionProvi
         }
     }
 
-    private async Task<bool> Send(Outbox item, CancellationToken ct)
+    private async Task<bool> Deliver(ServiceDb db, Outbox item, CancellationToken ct)
     {
         try
         {
             var json = protection.CreateProtector("taskservice-outbox-mail-v1").Unprotect(item.Payload);
             var payload = JsonSerializer.Deserialize<MailPayload>(json)!;
+            if (!await DocumentNotifications.CanDeliver(db, item.TenantId, payload, ct))
+                return true; // Canceled by current preference, recipient binding or publication state.
             using var message = new MailMessage(config["Mail:From"]!, payload.To, payload.Subject, payload.Content);
             using var smtp = new SmtpClient(config["Mail:Host"]!, config.GetValue("Mail:Port", 587)) { EnableSsl = true };
             if (config["Mail:Username"] is { Length: > 0 } username)

@@ -1252,7 +1252,8 @@ public sealed class PlatformTests(Lab lab) : IClassFixture<Lab>
             Assert.Equal(HttpStatusCode.OK, (await lab.Post(publisher, publication + "/commands", Publish("publish", 6), key: publishKey, revision: 0)).StatusCode);
             var firstNotice = Assert.Single(await lab.InspectionPublicationMail(request));
             Assert.Equal("qa@example.invalid", firstNotice.To);
-            Assert.Equal($"Melden Sie sich an, um Ihre Dokumente einzusehen: https://localhost/unternehmen/{lab.Base().Split('/').Last()}/anfragen/{request}", firstNotice.Content);
+            Assert.Equal("Melden Sie sich an, um Ihre Dokumente einzusehen: https://localhost/unternehmen/lab/konto", firstNotice.Content);
+            Assert.True(await lab.CanDeliverDocumentMail(firstNotice));
             Assert.Equal(preview, await customer.GetByteArrayAsync(CustomerPdf(6)));
             Assert.Equal(HttpStatusCode.NotFound, (await unrelatedCustomer.GetAsync(CustomerPdf(6))).StatusCode);
             Assert.Equal(HttpStatusCode.NotFound, (await customer.GetAsync(originalPdfPath)).StatusCode);
@@ -1286,14 +1287,36 @@ public sealed class PlatformTests(Lab lab) : IClassFixture<Lab>
             Assert.Equal(Convert.ToHexString(SHA256.HashData(correctionPdf)).ToLowerInvariant(), corrected.GetProperty("protocols")[0].GetProperty("sha256").GetString());
             Assert.Equal(HttpStatusCode.NotFound, (await customer.GetAsync(CustomerPdf(10))).StatusCode);
             Assert.Equal(HttpStatusCode.Conflict, (await lab.Post(publisher, publication + "/commands", Publish("publish", 6), revision: 1)).StatusCode);
-            Assert.Equal(HttpStatusCode.OK, (await lab.Post(publisher, publication + "/commands", Publish("publish", 10), revision: 1)).StatusCode);
+            var preference = lab.Base() + "/notification-preferences";
+            using var guest = lab.Client();
+            using var preferenceCustomer = lab.Client("customer-a", customerRealm: true);
+            using var otherPreferenceCustomer = lab.Client("customer-b", customerRealm: true);
+            Assert.Equal(HttpStatusCode.Forbidden, (await guest.GetAsync(preference)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await admin.GetAsync(preference)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await preferenceCustomer.PostAsJsonAsync(preference, new { documentEmail = false })).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await lab.Post(preferenceCustomer, preference, new { documentEmail = false })).StatusCode);
+            try
+            {
+                Assert.False((await preferenceCustomer.GetFromJsonAsync<JsonElement>(preference)).GetProperty("documentEmail").GetBoolean());
+                Assert.True((await otherPreferenceCustomer.GetFromJsonAsync<JsonElement>(preference)).GetProperty("documentEmail").GetBoolean());
+                Assert.True((await preferenceCustomer.GetFromJsonAsync<JsonElement>(Lab.TenantUrl("other") + "/notification-preferences"))
+                    .GetProperty("documentEmail").GetBoolean());
+                Assert.False(await lab.CanDeliverDocumentMail(firstNotice));
+                Assert.Equal(HttpStatusCode.OK, (await lab.Post(publisher, publication + "/commands", Publish("publish", 10), revision: 1)).StatusCode);
+                Assert.Single(await lab.InspectionPublicationMail(request));
+            }
+            finally
+            {
+                Assert.Equal(HttpStatusCode.OK, (await lab.Post(preferenceCustomer, preference, new { documentEmail = true })).StatusCode);
+            }
+            Assert.False(await lab.CanDeliverDocumentMail(firstNotice));
             Assert.Equal(HttpStatusCode.NotFound, (await customer.GetAsync(CustomerPdf(6))).StatusCode);
             Assert.Equal(await publisher.GetByteArrayAsync(CustomerPdf(10)), await customer.GetByteArrayAsync(CustomerPdf(10)));
             Assert.Equal(HttpStatusCode.PreconditionFailed, (await lab.Post(publisher, publication + "/commands", Publish("revoke", 10), revision: 1)).StatusCode);
             Assert.Equal(HttpStatusCode.OK, (await lab.Post(publisher, publication + "/commands", Publish("revoke", 10), revision: 2)).StatusCode);
             Assert.Equal(HttpStatusCode.NotFound, (await customer.GetAsync(CustomerPdf(10))).StatusCode);
             Assert.Equal(JsonValueKind.Null, (await customer.GetFromJsonAsync<JsonElement>(publication)).GetProperty("published").ValueKind);
-            Assert.Equal(2, (await lab.InspectionPublicationMail(request)).Count);
+            Assert.Single(await lab.InspectionPublicationMail(request));
 
             Assert.Equal("approved", corrected.GetProperty("status").GetString());
             Assert.Equal("fail", corrected.GetProperty("evidence").GetProperty("assessment").GetString());
@@ -1776,7 +1799,7 @@ public sealed class Lab : IAsyncLifetime
 
     public WebApplicationFactory<Program> IsolatedHost() => factory.WithWebHostBuilder(_ => { });
 
-    public HttpClient Client(string? subject = null, bool mfa = false)
+    public HttpClient Client(string? subject = null, bool mfa = false, bool customerRealm = false)
     {
         var client = factory.CreateClient(new WebApplicationFactoryClientOptions
         {
@@ -1786,6 +1809,8 @@ public sealed class Lab : IAsyncLifetime
             client.DefaultRequestHeaders.Add("X-Test-Subject", subject);
         if (mfa)
             client.DefaultRequestHeaders.Add("X-Test-Mfa", "1");
+        if (customerRealm)
+            client.DefaultRequestHeaders.Add("X-Test-Customer", "1");
         return client;
     }
 
@@ -1884,7 +1909,7 @@ public sealed class Lab : IAsyncLifetime
     {
         await using var conn = new NpgsqlConnection(admin);
         await conn.OpenAsync();
-        await using var command = new NpgsqlCommand("SELECT payload FROM ts.outbox WHERE tenant_id=$1 AND kind='mail'", conn);
+        await using var command = new NpgsqlCommand("SELECT payload FROM ts.outbox WHERE tenant_id=$1 AND kind='mail_document'", conn);
         command.Parameters.Add(new NpgsqlParameter { Value = TenantA });
         await using var rows = await command.ExecuteReaderAsync();
         var protector = factory.Services.GetRequiredService<IDataProtectionProvider>().CreateProtector("taskservice-outbox-mail-v1");
@@ -1892,10 +1917,16 @@ public sealed class Lab : IAsyncLifetime
         while (await rows.ReadAsync())
         {
             var message = JsonSerializer.Deserialize<MailPayload>(protector.Unprotect(rows.GetString(0)))!;
-            if (message.Subject == "Ein neues Dokument ist verfügbar" && message.Content.Contains(request.ToString()))
+            if (message.Document is { Kind: "inspection" } notice && notice.RequestId == request)
                 result.Add(message);
         }
         return result;
+    }
+
+    public async Task<bool> CanDeliverDocumentMail(MailPayload message)
+    {
+        await using var db = new ServiceDb(new DbContextOptionsBuilder<ServiceDb>().UseNpgsql(worker).Options);
+        return await DocumentNotifications.CanDeliver(db, TenantA, message, CancellationToken.None);
     }
 
     public async Task<string> TokenFor(Guid request, IServiceProvider? services = null)
@@ -1937,7 +1968,7 @@ public sealed class Lab : IAsyncLifetime
         return id;
     }
 
-    private async Task<Guid> CreateNativeInspectionFixture(IServiceProvider services, string password)
+    private async Task<(Guid Request, Guid Reinspection)> CreateNativeInspectionFixture(IServiceProvider services, string password)
     {
         const string emailSuffix = "@taskservice-demo.invalid";
         foreach (var (name, role, tenant) in new[]
@@ -1967,7 +1998,7 @@ public sealed class Lab : IAsyncLifetime
             FROM ts.members WHERE tenant_id={TenantA} AND name IN ('inspection-reviewer','inspection-publisher');
             """);
         await SeedChatHistory(id);
-        return id;
+        return (id, await Insert("assigned", technician.Id));
     }
 
     public async Task SeedChatHistory(Guid request)
@@ -2008,7 +2039,7 @@ public sealed class Lab : IAsyncLifetime
         var origin = browserHost.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!
             .Addresses.Single(x => x.StartsWith("https://127.0.0.1:", StringComparison.Ordinal));
         var password = nativeInspection ? Convert.ToHexString(RandomNumberGenerator.GetBytes(24)) : null;
-        var id = password is null ? await Insert(invoice ? "in_progress" : "assigned", TechA)
+        var (id, reinspection) = password is null ? (await Insert(invoice ? "in_progress" : "assigned", TechA), Guid.Empty)
             : await CreateNativeInspectionFixture(browserHost.Services, password);
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
         var scanner = LocalClamAv() ?? new FixtureInvoiceScanner(clean: true);
@@ -2029,7 +2060,10 @@ public sealed class Lab : IAsyncLifetime
         args.Environment["TASKSERVICE_BROWSER_BASE"] = origin;
         args.Environment["TASKSERVICE_BROWSER_REQUEST"] = id.ToString();
         if (password is not null)
+        {
             args.Environment["TASKSERVICE_BROWSER_PASSWORD"] = password;
+            args.Environment["TASKSERVICE_BROWSER_REINSPECTION_REQUEST"] = reinspection.ToString();
+        }
         using var browser = Process.Start(args) ?? throw new InvalidOperationException("Could not start Playwright.");
         var stdout = browser.StandardOutput.ReadToEndAsync(timeout.Token);
         var stderr = browser.StandardError.ReadToEndAsync(timeout.Token);
@@ -2099,7 +2133,8 @@ public sealed class Lab : IAsyncLifetime
             if (sub.Length == 0)
                 return Task.FromResult(AuthenticateResult.NoResult());
             var claims = new List<System.Security.Claims.Claim>
-                { new("sub", sub), new("ts:issuer", Issuer), new("ts:realm", IdentitySessions.WorkforceClaim) };
+                { new("sub", sub), new("ts:issuer", Issuer),
+                    new("ts:realm", Request.Headers["X-Test-Customer"] == "1" ? "customer" : IdentitySessions.WorkforceClaim) };
             if (Request.Headers["X-Test-Email"].ToString() is { Length: > 0 } email)
                 claims.Add(new("email", email));
             if (Request.Headers["X-Test-Email-Verified"] == "1")

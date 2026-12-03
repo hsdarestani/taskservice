@@ -113,18 +113,8 @@ public static partial class Endpoints
         var sequence = (latest?.Sequence ?? 0) + 1;
         db.Add(new InspectionPublication(tenant.Id, id, sequence, body.Revision, body.Action, recipient, actor.Membership!.Id, body.Reason.Trim(), now));
         db.Audit.Add(new(tenant.Id, Guid.NewGuid(), actor.Key, $"inspection.publication.{body.Action}.v{body.Revision}", id, now));
-        // Match existing document notifications: a generic sign-in link, never a PDF or technical data.
-        // Queue atomically with the publication; an idempotent replay never creates another message.
-        if (body.Action == "publish" &&
-            Uri.TryCreate(config["PublicBaseUrl"], UriKind.Absolute, out var publicBase) &&
-            publicBase.Scheme == Uri.UriSchemeHttps && string.IsNullOrEmpty(publicBase.UserInfo) &&
-            (!string.IsNullOrWhiteSpace(config["Mail:Host"]) || NativeIdentity.MailHeld(config)))
-        {
-            var link = new Uri(publicBase, $"/unternehmen/{slug}/anfragen/{id}");
-            Workflow.QueueMail(db, tenant.Id, protection, request.ContactEmail,
-                "Ein neues Dokument ist verfügbar",
-                $"Melden Sie sich an, um Ihre Dokumente einzusehen: {link}", NativeIdentity.MailHeld(config));
-        }
+        if (body.Action == "publish")
+            await DocumentNotifications.Queue(db, current, request, "inspection", id, body.Revision, protection, config, ct);
         var command = new Command(tenant.Id, actor.Key, operation, key, hash, id,
             JsonSerializer.Serialize(new { revision = sequence, publishedRevision = body.Action == "publish" ? (int?)body.Revision : null }, Json), null, sequence, 200);
         db.Commands.Add(command);

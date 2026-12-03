@@ -469,6 +469,19 @@ function Account({ session, loginLink, logout, intakeAvailable }: { intakeAvaila
   </>;
 }
 
+const documentQueueLinks = {
+  'inspection-review': { label: 'Elektroprüfungen prüfen', tab: 'inspection' },
+  'inspection-publication': { label: 'Kundenprotokolle veröffentlichen', tab: 'inspection-publication' },
+  'report-publication': { label: 'Arbeitsberichte veröffentlichen', tab: 'report' },
+  'invoice-publication': { label: 'Rechnungen veröffentlichen', tab: 'invoices' },
+} as const;
+type DocumentQueue = keyof typeof documentQueueLinks;
+
+function requestedDocumentQueue(): DocumentQueue | undefined {
+  const queue = new URLSearchParams(location.search).get('queue');
+  return queue && Object.hasOwn(documentQueueLinks, queue) ? queue as DocumentQueue : undefined;
+}
+
 function Dashboard({ company, session, portal }: { company: Company; session: Session; portal: 'company' | 'technician' }) {
   const {t} = useOwnerLocale();
   const lang = useLocale();
@@ -477,8 +490,11 @@ function Dashboard({ company, session, portal }: { company: Company; session: Se
   const showRequests = section === 'requests' || (isCompany && section === 'overview');
   const showSchedule = company.dispatchAvailable && (section === 'schedule' || section === 'dispatch');
   const companyOverview = isCompany && section === 'overview';
-  const [queue, setQueue] = useState('');
-  const activeQueue = companyOverview ? queue : '';
+  const availableQueues = (Object.keys(documentQueueLinks) as DocumentQueue[])
+    .filter(key => company.documentQueues?.includes(key));
+  const [queue, setQueue] = useState<string>(() => requestedDocumentQueue() ?? '');
+  const activeQueue = companyOverview && (queue === 'triage' || queue === 'dispatch' && company.dispatchAvailable ||
+    availableQueues.includes(queue as DocumentQueue)) ? queue : '';
   const showToday = !isCompany && section === 'requests' && company.dispatchAvailable;
   const allowed = isCompany ? company.role === 'admin' || company.role === 'dispatcher' : company.role === 'technician';
   const [cursor, setCursor] = useState('');
@@ -498,7 +514,8 @@ function Dashboard({ company, session, portal }: { company: Company; session: Se
       : sort === 'appointment' ? (Date.parse(a.appointment?.startsAt ?? '') || Infinity) -
         (Date.parse(b.appointment?.startsAt ?? '') || Infinity) : Date.parse(b.createdAt) - Date.parse(a.createdAt));
   const filters = [...new Set(result.map(row => row.state))];
-  const detailPath = (row: RequestRow) => base + (isCompany ? '/betrieb' : '/technik') + '/anfragen/' + row.id;
+  const detailPath = (row: RequestRow) => base + (isCompany ? '/betrieb' : '/technik') + '/anfragen/' + row.id
+    + (availableQueues.includes(activeQueue as DocumentQueue) ? '?queue=' + activeQueue : '');
   if (!session.signedIn) return <Panel><h1>{isCompany ? t("Servicebetrieb") : t("Technik")}</h1><p>{t("Melden Sie sich mit Ihrem Arbeitskonto an.")}</p>
     <a href={login + '&mode=workforce'} className="primary">{t("Anmelden")}</a></Panel>;
   if (!allowed) return <Panel><h1>{t("Zugang zum Arbeitsbereich")}</h1><Notice text={t("Ihr Konto hat keinen Zugriff auf diesen Bereich.")}/></Panel>;
@@ -524,6 +541,7 @@ function Dashboard({ company, session, portal }: { company: Company; session: Se
           <option value="">{t('Alle Vorgänge')}</option>
           <option value="triage">{t('Eingang prüfen')}</option>
           {company.dispatchAvailable && <option value="dispatch">{t('Zuweisen oder terminieren')}</option>}
+          {availableQueues.map(key => <option key={key} value={key}>{t(documentQueueLinks[key].label)}</option>)}
         </select>
       </label>}
       <form className="workspace-filters" onSubmit={e => {e.preventDefault(); setCursor(''); setFilter(''); setQuery(search.trim());}}>
@@ -619,7 +637,8 @@ type RequestDetailTab = 'overview' | 'actions' | 'inspection' | 'inspection-publ
 function RequestDetail({ session, id, portal }: { session: Session; id: string; portal: Portal }) {
   const {t} = useOwnerLocale();
   const [revision, setRevision] = useState(0);
-  const [tab, setTab] = useState<RequestDetailTab>('overview');
+  const queue = portal === 'company' ? requestedDocumentQueue() : undefined;
+  const [tab, setTab] = useState<RequestDetailTab>(() => queue ? documentQueueLinks[queue].tab : 'overview');
   const detail = useLoad<Detail>(session.signedIn ? api + '/requests/' + id : undefined, revision);
   const row = detail.data;
   if (!session.signedIn) return <Panel><h1>{t("Servicevorgang")}</h1>
@@ -639,7 +658,8 @@ function RequestDetail({ session, id, portal }: { session: Session; id: string; 
     { id: 'timeline', label: 'Verlauf', icon: History },
   ];
   const selected = options.some(item => item.id === tab) ? tab : 'overview';
-  const back = base + (portal === 'company' ? '/betrieb#requests' : portal === 'technician' ? '/technik#requests' : '/konto');
+  const back = base + (portal === 'company' ? queue ? '/betrieb?queue=' + queue + '#overview' : '/betrieb#requests'
+    : portal === 'technician' ? '/technik#requests' : '/konto');
   const recentHistory = row.history.slice(-4).reverse();
   return <div className="request-workspace">
     <header className="request-workspace-header">

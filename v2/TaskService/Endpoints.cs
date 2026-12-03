@@ -81,7 +81,9 @@ public static partial class Endpoints
         await using var tx = await db.ForTenant(tenant.Id, ct);
         var actor = await Actor.Read(db, tenant, http, ct);
         var policy = await ElectricalFeatures.LoadPolicy(db, tenant, ct);
+        var documentQueues = await ReadDocumentQueues(db, tenant, actor, policy, ct);
         return Results.Ok(new { tenant.Slug, tenant.Name, tenant.Accent, tenant.LogoVersion, IntakeAvailable = policy.CanSubmit(null),
+            documentQueues = documentQueues.Available,
             IntegrationsAvailable = actor.Membership?.Role == "admin" && policy.AvailableFor(actor, ElectricalFeatures.IntegrationInbox, true),
             InspectionSchedulesAvailable = actor.IsCompany && policy.AvailableFor(actor, ElectricalFeatures.Inspections, false),
             QualificationsAvailable = actor.Membership?.Role == "admin" && policy.AvailableFor(actor, ElectricalFeatures.Inspections, false),
@@ -121,6 +123,18 @@ public static partial class Endpoints
                     if (!(await ElectricalFeatures.LoadPolicy(db, tenant, ct)).AvailableFor(actor, ElectricalFeatures.Dispatch, true))
                         return ApiProblem.NotFound();
                     query = query.Where(x => x.State == "triage" || x.State == "assigned");
+                    break;
+                case InspectionReviewQueue or InspectionPublicationQueue or ReportPublicationQueue or InvoicePublicationQueue:
+                    var policy = await ElectricalFeatures.LoadPolicy(db, tenant, ct);
+                    var documentQueues = await ReadDocumentQueues(db, tenant, actor, policy, ct);
+                    if (!documentQueues.Available.Contains(queue)) return ApiProblem.NotFound();
+                    query = queue switch
+                    {
+                        InspectionReviewQueue => InspectionReviewRequests(db, query, documentQueues.InspectionScopes, actor.Membership!.Id),
+                        InspectionPublicationQueue => InspectionPublicationRequests(db, query),
+                        ReportPublicationQueue => ReportPublicationRequests(db, query),
+                        _ => InvoicePublicationRequests(db, query)
+                    };
                     break;
                 default:
                     return ApiProblem.Error(422, "invalid_request_queue", "Wähle eine verfügbare Vorgangsliste.");

@@ -13,7 +13,7 @@ export function sessionUrl(url: string): string {
 
 export type Session = { signedIn: boolean; csrfToken: string; native?: boolean; demo?: boolean;
   mailEnabled?: boolean; demoTenant?: string; email?: string };
-export type Company = { inspectionSchedulesAvailable?: boolean; qualificationsAvailable?: boolean; instrumentsAvailable?: boolean; registerAvailable: boolean; integrationsAvailable: boolean; searchAvailable: boolean; dispatchAvailable: boolean; intakeAvailable: boolean; slug: string; name: string; accent: string; logoVersion?: number | null; role?: string; privacyNoticeUrl?: string };
+export type Company = { documentQueues?: string[]; inspectionSchedulesAvailable?: boolean; qualificationsAvailable?: boolean; instrumentsAvailable?: boolean; registerAvailable: boolean; integrationsAvailable: boolean; searchAvailable: boolean; dispatchAvailable: boolean; intakeAvailable: boolean; slug: string; name: string; accent: string; logoVersion?: number | null; role?: string; privacyNoticeUrl?: string };
 export type AppointmentView = {
   startsAt: string; endsAt: string; arrivalStatus: string; timeZone: string;
   updatedAt?: string; customerConfirmedAt?: string; customerNote?: string;

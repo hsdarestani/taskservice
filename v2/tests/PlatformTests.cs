@@ -257,9 +257,32 @@ public sealed class PlatformTests(Lab lab) : IClassFixture<Lab>
         var id = (await issued.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
         var token = await lab.TokenFor(id, host.Services);
         var accept = Lab.TenantUrl(slug) + "/team/invitations/" + id + "/accept";
+        Assert.Equal(id, (await platform.GetFromJsonAsync<JsonElement>(setup)).GetProperty("pendingId").GetGuid());
         Assert.Equal(HttpStatusCode.Forbidden, (await lab.Post(worker, accept, new { token })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await lab.Post(worker, setup + "/" + id + "/revoke", new { })).StatusCode);
+        var revoke = setup + "/" + id + "/revoke";
+        Assert.Equal(HttpStatusCode.Forbidden, (await platform.PostAsJsonAsync(revoke, new { })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await lab.Post(platform, "/api/v1/platform/companies/other/setup/" +
+            id + "/revoke", new { })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await lab.Post(platform, revoke, new { })).StatusCode);
+        Assert.Equal("missing", (await platform.GetFromJsonAsync<JsonElement>(setup)).GetProperty("state").GetString());
+        var tenant = await lab.TenantId(slug);
+        Assert.True(await lab.OutboxCompleted(tenant, id));
         worker.DefaultRequestHeaders.Add("X-Test-Mfa", "1");
-        Assert.Equal(HttpStatusCode.OK, (await lab.Post(worker, accept, new { token })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await lab.Post(worker, accept, new { token })).StatusCode);
+
+        var replacement = await lab.Post(platform, setup, form);
+        Assert.Equal(HttpStatusCode.Created, replacement.StatusCode);
+        var next = (await replacement.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        Assert.NotEqual(id, next);
+        Assert.Equal(HttpStatusCode.NoContent, (await lab.Post(platform, revoke, new { })).StatusCode);
+        Assert.Equal(next, (await platform.GetFromJsonAsync<JsonElement>(setup)).GetProperty("pendingId").GetGuid());
+        var nextToken = await lab.TokenFor(next, host.Services);
+        var nextAccept = Lab.TenantUrl(slug) + "/team/invitations/" + next + "/accept";
+        Assert.Equal(HttpStatusCode.OK, (await lab.Post(worker, nextAccept, new { token = nextToken })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await lab.Post(platform, setup + "/" + next + "/revoke", new { })).StatusCode);
+        var audit = (await platform.GetFromJsonAsync<JsonElement>("/api/v1/platform/audit")).GetProperty("items").EnumerateArray();
+        Assert.Single(audit, row => row.GetProperty("slug").GetString() == slug && row.GetProperty("action").GetString() == "initial_admin_revoked");
         Assert.Equal("active", (await platform.GetFromJsonAsync<JsonElement>(setup)).GetProperty("state").GetString());
         Assert.Equal(HttpStatusCode.Conflict, (await lab.Post(platform, setup, form)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await worker.GetAsync(Lab.TenantUrl(slug) + "/team")).StatusCode);
@@ -2281,6 +2304,13 @@ public sealed class Lab : IAsyncLifetime
     {
         await using var db = new ServiceDb(new DbContextOptionsBuilder<ServiceDb>().UseNpgsql(worker).Options);
         return await DocumentNotifications.CanDeliver(db, TenantA, message, CancellationToken.None);
+    }
+
+    public async Task<bool> OutboxCompleted(Guid tenant, Guid id)
+    {
+        await using var db = new ServiceDb(new DbContextOptionsBuilder<ServiceDb>().UseNpgsql(worker).Options);
+        await using var tx = await db.ForTenant(tenant, CancellationToken.None);
+        return await db.Outbox.AnyAsync(x => x.TenantId == tenant && x.Id == id && x.CompletedAt != null);
     }
 
     public async Task<string> TokenFor(Guid request, IServiceProvider? services = null)

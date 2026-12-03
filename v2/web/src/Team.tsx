@@ -114,21 +114,43 @@ function MemberEditor({ member, endpoint, session, onSave }: { member: Member; e
   </details>;
 }
 
-export function InitialAdminSetup({ companyUrl, session, onChange }: { companyUrl: string; session: Session; onChange: () => void }) {
+export function InitialAdminSetup({ companyUrl, session }: { companyUrl: string; session: Session }) {
   const {t} = useOwnerLocale();
   const [show, setShow] = useState(false);
-  const status = useLoad<{ state: 'active' | 'pending' | 'missing' | 'inactive' }>(show ? companyUrl + '/setup' : undefined);
+  const [revision, setRevision] = useState(0);
+  const status = useLoad<{ state: 'active' | 'pending' | 'missing' | 'inactive'; pendingId?: string }>(
+    show ? companyUrl + '/setup' : undefined, revision);
+  const pendingId = status.data?.pendingId;
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const key = useRef(crypto.randomUUID());
+
   async function sendInvite(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); setError(''); setBusy(true);
+    event.preventDefault();
+    setError(''); setNotice(''); setBusy(true);
     try {
       await send(companyUrl + '/setup', Object.fromEntries(new FormData(event.currentTarget)), session.csrfToken, key.current);
-      onChange();
+      key.current = crypto.randomUUID();
+      setRevision(value => value + 1);
+      setNotice(t('Erste Einladung erstellt.'));
     } catch (cause) { setError((cause as Error).message); }
     finally { setBusy(false); }
   }
+
+  async function revoke(id: string) {
+    if (!window.confirm(t('Die offene erste Einladung widerrufen?'))) return;
+    setError(''); setNotice(''); setBusy(true);
+    try {
+      await send(companyUrl + '/setup/' + encodeURIComponent(id) + '/revoke', {}, session.csrfToken);
+      setRevision(value => value + 1);
+      setNotice(t('Erste Einladung widerrufen.'));
+    } catch (cause) {
+      setError((cause as Error).message);
+      setRevision(value => value + 1);
+    } finally { setBusy(false); }
+  }
+
   return <div className="initial-admin">
     <button className="text-button" type="button" aria-expanded={show} onClick={() => setShow(!show)}>
       {show ? t("Ersteinrichtung ausblenden") : t("Ersteinrichtung anzeigen")}
@@ -137,7 +159,11 @@ export function InitialAdminSetup({ companyUrl, session, onChange }: { companyUr
       {status.error && <p className="notice" role="alert">{status.error}</p>}
       {!status.data && !status.error && <p role="status">{t("Ersteinrichtung wird geprüft …")}</p>}
       {status.data?.state === 'active' && <p>{t("Eine Unternehmensverwaltung ist aktiv.")}</p>}
-      {status.data?.state === 'pending' && <p>{t("Die erste Einladung wartet auf Annahme.")}</p>}
+      {status.data?.state === 'pending' && <>
+        <p>{t("Die erste Einladung wartet auf Annahme.")}</p>
+        {pendingId && <button type="button" disabled={busy}
+          onClick={() => void revoke(pendingId)}>{t('Erste Einladung widerrufen')}</button>}
+      </>}
       {status.data?.state === 'inactive' && <p>{t("Für die Ersteinrichtung muss das Portal aktiv sein.")}</p>}
       {status.data?.state === 'missing' && <form onSubmit={sendInvite} onInput={() => {key.current = crypto.randomUUID();}}>
         <h3>{t("Erste Administration einladen")}</h3>
@@ -146,6 +172,7 @@ export function InitialAdminSetup({ companyUrl, session, onChange }: { companyUr
         <button className="primary" disabled={busy}>{t("Erste Einladung erstellen")}</button>
       </form>}
       {error && <p className="notice" role="alert">{error}</p>}
+      {notice && <p role="status">{notice}</p>}
     </>}
   </div>;
 }

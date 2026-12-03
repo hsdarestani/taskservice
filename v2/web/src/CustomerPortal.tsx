@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { ArrowRight, Camera, Check, CheckCircle2, ClipboardList, Grid2X2, Home, MapPin, Search, ShieldCheck, Zap, Plug, Lightbulb, Cable, ScanLine, Network, Sun, Wrench, UserRound, X } from 'lucide-react';
 import { send } from './api';
+import { companyLogoUrl } from './CompanyLogoEditor';
 import { emptyForm } from './ServiceFormEditor';
 import type { ServiceForm } from './ServiceFormEditor';
 import type { Company, Session } from './api';
@@ -30,8 +31,13 @@ function ServiceSymbol({ id }: { id: string }) {
   return <Icon className="electrical-symbol" aria-hidden/>;
 }
 
-export function Wordmark({ href }: { href: string }) {
+export function Wordmark({ href, company }: { href: string; company?: Company }) {
   const {t} = useOwnerLocale();
+  const [failedVersion, setFailedVersion] = useState<number>();
+  const version = company?.logoVersion;
+  if (company && version && version !== failedVersion) return <a className="wordmark wordmark-tenant" href={href}>
+    <img src={companyLogoUrl(company.slug, version)} alt={company.name} onError={() => setFailedVersion(version)}/>
+  </a>;
   return <a className="wordmark" href={href} aria-label={t("TaskService – Startseite")}>taskservice<span>.</span></a>;
 }
 
@@ -43,7 +49,7 @@ export function CustomerHeader({ base, company, onRequest, query, onQuery }: {
     {onRequest && <div className="offer-strip">{t('Elektroservice von {name}',{name:company.name})}</div>}
     <header className="customer-header">
       <div className="customer-header-inner">
-        <Wordmark href={base}/>
+        <Wordmark href={base} company={company}/>
         <p className="customer-company"><MapPin size={17} aria-hidden/>{company.name}</p>
         {onQuery && <label className="service-search">
           <Search size={20} aria-hidden/><span className="sr-only">{t("Service suchen")}</span>

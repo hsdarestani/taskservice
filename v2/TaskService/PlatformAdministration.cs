@@ -12,6 +12,7 @@ public static partial class Endpoints
     private static void MapPlatform(WebApplication app)
     {
         var group = app.MapGroup("/api/v1/platform").AddEndpointFilter<CsrfFilter>();
+        MapCompanyBranding(group);
         group.MapGet("/policies/{scope}", ReadPolicy);
         group.MapPost("/policies/{scope}", SavePolicy).WithMetadata(new RequestSizeLimitAttribute(8192));
         group.MapGet("/overview", Platform);
@@ -25,14 +26,24 @@ public static partial class Endpoints
         group.MapPost("/companies/{slug}/commands", ModifyCompany).WithMetadata(new RequestSizeLimitAttribute(16384));
     }
 
-    private static async Task<IResult> Platform(Guid? cursor, HttpContext http, IConfiguration config, CancellationToken ct)
+    private static async Task<IResult> Platform(Guid? cursor, string? q, string? lifecycle,
+        HttpContext http, IConfiguration config, CancellationToken ct)
     {
         if (Operator(http, config) is null)
             return ApiProblem.Denied();
+        if (q is { Length: > 120 } || lifecycle is not (null or "active" or "suspended" or "deactivated"))
+            return ApiProblem.Error(422, "invalid_company_filter", "Prüfe Suchbegriff und Portalstatus.");
         await using var db = OpenPlatform(config);
         if (db is null)
             return PlatformUnavailable();
         var query = db.Tenants.AsNoTracking();
+        if (!string.IsNullOrWhiteSpace(q))
+        {
+            var term = q.Trim().ToLowerInvariant();
+            query = query.Where(t => t.Name.ToLower().Contains(term) || t.Slug.Contains(term));
+        }
+        if (lifecycle is not null)
+            query = query.Where(t => t.Lifecycle == lifecycle);
         if (cursor is { } after)
             query = query.Where(x => x.Id.CompareTo(after) > 0);
         var rows = await query.OrderBy(x => x.Id).Take(51).ToArrayAsync(ct);
@@ -79,7 +90,7 @@ public static partial class Endpoints
             : Task.FromResult(ApiProblem.Error(422, "invalid_company_action", "Diese Unternehmensaktion ist ungültig."));
 
     private static async Task<IResult> ApplyCompany(HttpContext http, IConfiguration config, string? slug, CompanyCommand body,
-        CancellationToken ct)
+        CancellationToken ct, InvoiceScanner? logoScanner = null)
     {
         if (Operator(http, config) is not { } actor)
             return ApiProblem.Denied();
@@ -153,7 +164,7 @@ public static partial class Endpoints
                 ("active", "suspend") => "suspended",
                 ("suspended", "activate") => "active",
                 ("active" or "suspended", "deactivate") => "deactivated",
-                ("active" or "suspended", "brand" or "feature" or "features" or "scoped_feature" or "branch" or "branch_assignment" or "plan" or "form") => tenant.Lifecycle,
+                ("active" or "suspended", "brand" or "feature" or "features" or "scoped_feature" or "branch" or "branch_assignment" or "plan" or "form" or "logo_publish" or "logo_remove") => tenant.Lifecycle,
                 _ => null
             };
             if (next is null)
@@ -165,6 +176,10 @@ public static partial class Endpoints
                 tenant.Name = body.Name!.Trim();
                 tenant.Accent = body.Accent!.ToLowerInvariant();
             }
+            if (body.Action == "logo_publish" && await PublishCompanyLogo(db, tenant, body.Logo!, logoScanner!, ct) is { } logoError)
+                return logoError;
+            if (body.Action == "logo_remove")
+                tenant.LogoVersion = null;
             if (body.Action == "form")
                 ServiceForms.Save(tenant, body.Form!);
             if (body.Action == "plan")
@@ -229,7 +244,7 @@ public static partial class Endpoints
         ApiProblem.Error(503, "platform_unavailable", "Die Plattformverwaltung ist vorübergehend nicht verfügbar.");
 
     private static PlatformCompany CompanyView(Tenant row) =>
-        new(row.Slug, row.Name, row.Accent, row.Active, row.Lifecycle, row.Revision, row.PlanCode);
+        new(row.Slug, row.Name, row.Accent, row.Active, row.Lifecycle, row.Revision, row.PlanCode, row.LogoVersion);
 
     private static IResult PlatformResponse(HttpContext http, PlatformCommand previous, byte[] fingerprint)
     {
@@ -258,5 +273,7 @@ public sealed record CompanyCommand(string Action, string? Name, string? Accent,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     BranchChange? Branch = null,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    BranchAssignmentChange? BranchAssignment = null);
-public sealed record PlatformCompany(string Slug, string Name, string Accent, bool Active, string Lifecycle, int Revision, string PlanCode);
+    BranchAssignmentChange? BranchAssignment = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    string? Logo = null);
+public sealed record PlatformCompany(string Slug, string Name, string Accent, bool Active, string Lifecycle, int Revision, string PlanCode, int? LogoVersion);

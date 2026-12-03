@@ -26,6 +26,7 @@ import { WorkspaceSearch } from './WorkspaceSearch';
 import { DispatchCalendar } from './DispatchCalendar';
 import { PolicyCenter, plans } from './PolicyCenter';
 import { CompanyFeatures } from './CompanyFeatures';
+import { CompanyLogoEditor } from './CompanyLogoEditor';
 import { NativeLogin } from './NativeLogin';
 import { NotificationPreferences } from './NotificationPreferences';
 import { clearPushNotifications } from './PushPreferences';
@@ -212,7 +213,7 @@ function Workspace({ portal, company, signedIn, logout, children }: {
   }, [defaultSection]);
   return <div className={'workspace workspace-' + portal + (requestId ? ' workspace-detail' : '')}>
     <aside className="workspace-sidebar" aria-label={t(workspaceLabels[portal])}>
-      <div className="workspace-brand"><Wordmark href={root}/><span className="workspace-brand-mark">ONE</span></div>
+      <div className="workspace-brand"><Wordmark href={root} company={company}/><span className="workspace-brand-mark">ONE</span></div>
       <p className="workspace-label">{t(workspaceLabels[portal])}</p>
       <div className="workspace-mobile-choose">
         <label htmlFor="workspace-section">{t('Bereich auswählen')}</label>
@@ -242,13 +243,13 @@ function Workspace({ portal, company, signedIn, logout, children }: {
 }
 
 type PlatformCompany = {
-  slug: string; name: string; accent: string; planCode: string; lifecycle: 'active' | 'suspended' | 'deactivated'; revision: number;
+  slug: string; name: string; accent: string; logoVersion?: number | null; planCode: string; lifecycle: 'active' | 'suspended' | 'deactivated'; revision: number;
 };
 type PlatformAuditEntry = { id: string; slug: string; action: string; reason?: string; recordedAt: string };
 const platformApi = '/api/v1/platform';
 const companyState = { active: 'Aktiv', suspended: 'Gesperrt', deactivated: 'Deaktiviert' };
 const platformAction: Record<string, string> = {
-  branch: 'Standort ändern', branch_assignment: 'Standortzuordnung ändern', scoped_feature: 'Funktionssperre ändern', features: 'Mehrere Funktionen konfigurieren', form: 'Anfrageformular ändern', plan: 'Tarif ändern', feature: 'Funktion konfigurieren', provision: 'Unternehmen anlegen', brand: 'Marke ändern', suspend: 'Portal sperren',
+  branch: 'Standort ändern', branch_assignment: 'Standortzuordnung ändern', scoped_feature: 'Funktionssperre ändern', features: 'Mehrere Funktionen konfigurieren', form: 'Anfrageformular ändern', plan: 'Tarif ändern', feature: 'Funktion konfigurieren', provision: 'Unternehmen anlegen', brand: 'Marke ändern', logo_publish: 'Firmenlogo veröffentlicht', logo_remove: 'Firmenlogo entfernt', suspend: 'Portal sperren',
   activate: 'Portal aktivieren', deactivate: 'Unternehmen deaktivieren', initial_admin_invited: 'Erste Administration eingeladen',
 };
 
@@ -256,11 +257,21 @@ function Platform({ session }: { session: Session }) {
   const {t,locale} = useOwnerLocale();
   const section = useContext(WorkspaceSectionContext);
   const [expandedCompany, setExpandedCompany] = useState<string | null>(null);
+  const [companyFeedback, setCompanyFeedback] = useState('');
   const [reload, setReload] = useState(0);
   const [cursor, setCursor] = useState('');
   const [auditCursor, setAuditCursor] = useState<{ id: string; before: string }>();
+  const [companySearch, setCompanySearch] = useState('');
+  const [companyQuery, setCompanyQuery] = useState('');
+  const [companyLifecycle, setCompanyLifecycle] = useState('');
+  const params = new URLSearchParams();
+  if (section === 'companies') {
+    if (cursor) params.set('cursor', cursor);
+    if (companyQuery) params.set('q', companyQuery);
+    if (companyLifecycle) params.set('lifecycle', companyLifecycle);
+  }
   const overview = useLoad<{ items: PlatformCompany[]; nextCursor?: string }>(session.signedIn
-    ? platformApi + '/overview' + (cursor ? '?cursor=' + encodeURIComponent(cursor) : '') : undefined, reload);
+    ? platformApi + '/overview' + (params.size ? '?' + params : '') : undefined, reload);
   const audit = useLoad<{ items: PlatformAuditEntry[]; next?: { id: string; before: string } }>(overview.data && section === 'audit'
     ? platformApi + '/audit' + (auditCursor ? '?' + new URLSearchParams({ cursor: auditCursor.id, before: auditCursor.before }) : '') : undefined, reload);
   const refresh = () => { setCursor(''); setAuditCursor(undefined); setReload(x => x + 1); };
@@ -275,7 +286,26 @@ function Platform({ session }: { session: Session }) {
     {!session.signedIn && <Panel><h2>{t("Anmelden")}</h2><p>{t("Für die Verwaltung benötigen Sie ein berechtigtes Verwaltungskonto.")}</p>
       <a className="primary" href={login + '&mode=workforce'}>{t("Zur Anmeldung")}</a></Panel>}
     <Notice text={overview.error}/>
+    {section === 'companies' && companyFeedback && <p role="status">{companyFeedback}</p>}
     {session.signedIn && !overview.data && !overview.error && <p role="status">{t("Unternehmen werden geladen …")}</p>}
+    {section === 'companies' && session.signedIn && <Panel>
+      <form className="workspace-filters" onSubmit={event => {
+        event.preventDefault(); setCursor(''); setExpandedCompany(null); setCompanyQuery(companySearch.trim());
+      }}>
+        <label>{t('Unternehmen suchen')}<input type="search" maxLength={120} value={companySearch}
+          onChange={event => setCompanySearch(event.currentTarget.value)}/></label>
+        <label>{t('Portalstatus')}<select value={companyLifecycle} onChange={event => {
+          setCursor(''); setExpandedCompany(null); setCompanyLifecycle(event.currentTarget.value);
+        }}>
+          <option value="">{t('Alle Status')}</option>
+          {Object.entries(companyState).map(([state, label]) => <option key={state} value={state}>{t(label)}</option>)}
+        </select></label>
+        <button type="submit" className="primary">{t('Suchen')}</button>
+        {(companyQuery || companyLifecycle) && <button type="button" onClick={() => {
+          setCompanySearch(''); setCompanyQuery(''); setCompanyLifecycle(''); setCursor(''); setExpandedCompany(null);
+        }}>{t('Suche zurücksetzen')}</button>}
+      </form>
+    </Panel>}
     {overview.data && <>
       {section === 'overview' && <><div className="workspace-metrics" aria-label={t("Unternehmen in dieser Ansicht")}>
         <div><Building2 aria-hidden/><span>{t("Unternehmen")}</span><strong>{overview.data.items.length}</strong></div>
@@ -308,7 +338,8 @@ function Platform({ session }: { session: Session }) {
             <p className="muted">{t("Alle Portale, Zugänge und Marken an einem Ort.")}</p></div>
             <span className="company-record-count">{t('{count} erfasst',{count:overview.data.items.length})}</span>
           </div>
-          {overview.data.items.length === 0 && <p className="muted">{t("Es wurden noch keine Unternehmen angelegt.")}</p>}
+          {overview.data.items.length === 0 && <p className="muted">{t(companyQuery || companyLifecycle
+            ? 'Keine passenden Unternehmen gefunden.' : 'Es wurden noch keine Unternehmen angelegt.')}</p>}
           <div className="report-history company-directory">{overview.data.items.map(item =>
             <details key={item.slug} className="company-record" open={expandedCompany === item.slug}
               onToggle={event => {
@@ -326,6 +357,10 @@ function Platform({ session }: { session: Session }) {
                   <CompanyFeatures companyPath={platformApi + '/companies/' + encodeURIComponent(item.slug)}
                     revision={item.revision} csrfToken={session.csrfToken} onChange={refresh}/>}
                 {item.lifecycle !== 'deactivated' && <CompanyEditor company={item} session={session} refresh={refresh}/>}
+                {expandedCompany === item.slug && item.lifecycle !== 'deactivated' &&
+                  <CompanyLogoEditor slug={item.slug} name={item.name} revision={item.revision}
+                    version={item.logoVersion} suspended={item.lifecycle === 'suspended'} token={session.csrfToken}
+                    onSaved={message => { setCompanyFeedback(message); refresh(); }}/>}
                 {item.lifecycle === 'active' && <InitialAdminSetup session={session} onChange={refresh}
                   companyUrl={platformApi + '/companies/' + encodeURIComponent(item.slug)}/>}
               </div>

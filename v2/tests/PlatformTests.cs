@@ -349,6 +349,34 @@ public sealed class PlatformTests(Lab lab) : IClassFixture<Lab>
     }
 
     [Fact]
+    public async Task CompanyWorkQueuesPreserveTenantAndWorkforceScope()
+    {
+        using var company = lab.Client("admin-a", mfa: true);
+        using var technician = lab.Client("tech-a");
+        using var customer = lab.Client("customer-a", customerRealm: true);
+        var triage = await lab.Insert("verified");
+        var dispatch = await lab.Insert("assigned", lab.TechA);
+        var completed = await lab.Insert("completed", lab.TechA);
+        var foreign = await lab.Insert("assigned", tenant: lab.TenantB);
+        var url = lab.Base() + "/requests?view=staff&queue=";
+        var needsReview = await Read("triage");
+        Assert.Contains(triage, needsReview);
+        Assert.DoesNotContain(dispatch, needsReview);
+        var needsDispatch = await Read("dispatch");
+        Assert.Contains(dispatch, needsDispatch);
+        Assert.DoesNotContain(triage, needsDispatch);
+        Assert.DoesNotContain(completed, needsDispatch);
+        Assert.DoesNotContain(foreign, needsDispatch);
+        Assert.Equal(HttpStatusCode.Forbidden, (await technician.GetAsync(url + "dispatch")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await customer.GetAsync(url + "triage")).StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await company.GetAsync(url + "completed")).StatusCode);
+
+        async Task<Guid[]> Read(string queue) =>
+            (await company.GetFromJsonAsync<JsonElement>(url + queue + "&q=Testvorgang"))
+                .GetProperty("items").EnumerateArray().Select(row => row.GetProperty("id").GetGuid()).ToArray();
+    }
+
+    [Fact]
     public async Task NativeDemoProtectsOwnershipSessionsAndPrivilegedTotp()
     {
         const string password = "TaskService-Test-Only-28!";

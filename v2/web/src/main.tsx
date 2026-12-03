@@ -397,9 +397,6 @@ function CompanyEditor({ session, refresh, company }: { session: Session; refres
 }
 
 type RequestPage = { items: RequestRow[]; nextCursor?: string };
-const berlinDay = (value: string | Date) => new Intl.DateTimeFormat('sv-SE', {
-  year: 'numeric', month: '2-digit', day: '2-digit', timeZone: 'Europe/Berlin',
-}).format(new Date(value));
 const berlinTime = (value: string) => new Intl.DateTimeFormat('de-DE', {
   timeStyle: 'short', timeZone: 'Europe/Berlin',
 }).format(new Date(value));
@@ -444,7 +441,10 @@ function Dashboard({ company, session, portal }: { company: Company; session: Se
   const isCompany = portal === 'company';
   const showRequests = section === 'requests' || (isCompany && section === 'overview');
   const showSchedule = company.dispatchAvailable && (section === 'schedule' || section === 'dispatch');
-  const showMetrics = (isCompany && section === 'overview') || (!isCompany && section === 'requests');
+  const companyOverview = isCompany && section === 'overview';
+  const [queue, setQueue] = useState('');
+  const activeQueue = companyOverview ? queue : '';
+  const showToday = !isCompany && section === 'requests' && company.dispatchAvailable;
   const allowed = isCompany ? company.role === 'admin' || company.role === 'dispatcher' : company.role === 'technician';
   const [cursor, setCursor] = useState('');
   const [search, setSearch] = useState('');
@@ -452,14 +452,12 @@ function Dashboard({ company, session, portal }: { company: Company; session: Se
   const [filter, setFilter] = useState('');
   const [sort, setSort] = useState(isCompany ? 'recent' : 'appointment');
   const list = useLoad<RequestPage>(session.signedIn && allowed && showRequests ? api + '/requests?view=staff'
-    + (cursor ? '&cursor=' + encodeURIComponent(cursor) : '') + (query ? '&q=' + encodeURIComponent(query) : '') : undefined);
+    + (cursor ? '&cursor=' + encodeURIComponent(cursor) : '') + (query ? '&q=' + encodeURIComponent(query) : '')
+    + (activeQueue ? '&queue=' + activeQueue : '') : undefined);
   const technicians = useLoad<{ id: string; name: string }[]>(session.signedIn && allowed && isCompany && section === 'technicians' ? api + '/technicians' : undefined);
   const selectedTech = new URLSearchParams(location.search).get('fachkraft');
   const directory = technicians.data?.filter(t => !selectedTech || t.id === selectedTech);
   const result = list.data?.items ?? [];
-  const today = berlinDay(new Date());
-  const daily = result.filter(row => row.appointment && berlinDay(row.appointment.startsAt) === today)
-    .sort((a, b) => Date.parse(a.appointment!.startsAt) - Date.parse(b.appointment!.startsAt));
   const visible = result.filter(row => !filter || row.state === filter).sort((a, b) =>
     sort === 'title' ? a.title.localeCompare(b.title, 'de')
       : sort === 'appointment' ? (Date.parse(a.appointment?.startsAt ?? '') || Infinity) -
@@ -478,15 +476,21 @@ function Dashboard({ company, session, portal }: { company: Company; session: Se
         : ({ requests: 'Meine Einsätze', schedule: 'Tagesplan', conversations: 'Teamchat' } as Record<string,string>)[section] || t("Technik"))}</h1>
 
     </div>
-    {showMetrics && list.data && <div className="workspace-metrics" aria-label={t("Vorgänge in dieser Ansicht")}>
-      <div><ClipboardList aria-hidden/><span>{isCompany ? t("Vorgänge") : t("Zugewiesene Einsätze")}</span><strong>{result.length}</strong></div>
-      <div><CalendarDays aria-hidden/><span>{t("Heute geplant")}</span><strong>{daily.length}</strong></div>
-      <div><Activity aria-hidden/><span>{t("In Arbeit")}</span><strong>{result.filter(r => r.state === 'in_progress').length}</strong></div>
-    </div>}
+    {showToday && <DispatchCalendar api={api} csrfToken={session.csrfToken} technician todayOnly
+      detailBase={base + '/technik/anfragen/'}/>}
     {showSchedule && <DispatchCalendar api={api} csrfToken={session.csrfToken} technician={!isCompany}
       detailBase={base + (isCompany ? '/betrieb' : '/technik') + '/anfragen/'}/>}
     {showRequests && <section id="requests" className="panel operations-list">
       <div className="section-line"><h2>{isCompany ? t("Servicevorgänge") : t("Zugewiesene Aufträge")}</h2></div>
+      {companyOverview && <label className="work-queue-picker">{t('Vorgangsliste')}
+        <select value={activeQueue} onChange={event => {
+          setQueue(event.currentTarget.value); setCursor(''); setFilter('');
+        }}>
+          <option value="">{t('Alle Vorgänge')}</option>
+          <option value="triage">{t('Eingang prüfen')}</option>
+          {company.dispatchAvailable && <option value="dispatch">{t('Zuweisen oder terminieren')}</option>}
+        </select>
+      </label>}
       <form className="workspace-filters" onSubmit={e => {e.preventDefault(); setCursor(''); setFilter(''); setQuery(search.trim());}}>
         <label>{t("Vorgang suchen")}<input type="search" value={search} maxLength={160} placeholder={t("Titel eingeben")} onChange={e => {
           setSearch(e.target.value); if (!e.target.value) {setCursor(''); setQuery('');}

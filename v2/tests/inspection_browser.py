@@ -85,6 +85,12 @@ with sync_playwright() as p:
 
     today = datetime.now(ZoneInfo("Europe/Berlin")).date()
     register, rp = sign_in("admin", 1440, company_path)
+    queue = rp.get_by_label("Vorgangsliste")
+    expect(queue).to_be_visible()
+    with rp.expect_response(lambda response: "queue=dispatch" in response.url) as dispatch_list:
+        queue.select_option("dispatch")
+    assert dispatch_list.value.ok
+    assert all(row["state"] in ("triage", "assigned") for row in dispatch_list.value.json()["items"])
     rp.goto(origin + company_path + "#register", wait_until="domcontentloaded")
     records = rp.locator(".asset-register")
     for label in ("Inspection browser customer", "Inspection browser building", "Inspection browser asset"):
@@ -167,6 +173,9 @@ with sync_playwright() as p:
     expect(panel.get_by_role("button", name="Submit for review")).to_have_count(0)
     expect(panel.get_by_label("Assessment by the inspecting person")).to_be_disabled()
     expect(panel.get_by_role("button", name="Approve documentation")).to_have_count(0)
+    page.goto(origin + "/unternehmen/lab/technik", wait_until="domcontentloaded")
+    expect(page.get_by_role("heading", name="Today’s assignments")).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     tech.close()
 
     reviewer, page, panel = open_as("reviewer", "betrieb")

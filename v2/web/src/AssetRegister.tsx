@@ -7,7 +7,8 @@ import { ApiError, send } from './api';
 import { useLoad } from './useLoad';
 
 type Kind = 'customer' | 'building' | 'asset';
-type Entry = { id: string; parentId?: string; kind: Kind; label: string; reference: string; details: string; revision: number };
+type Passport = { id: string; label: string; reference: string; details: string; revision: number };
+type Entry = Passport & { parentId?: string; kind: Kind };
 type Page = { current?: Entry; canEdit: boolean; items: Pick<Entry,'id'|'kind'|'label'|'reference'>[]; next?: string };
 const words = {
   de: { customer:'Kunde', building:'Gebäude', asset:'Anlage', customers:'Kunden', buildings:'Gebäude', assets:'Anlagen', passport:'Anlagenpass',
@@ -22,7 +23,24 @@ const words = {
 const icons = { customer:UserRound, building:Building2, asset:ClipboardList };
 const link = (id?: string) => location.pathname + (id ? '?register=' + encodeURIComponent(id) : '') + '#register';
 
-export function AssetRegister({ api, token }: { api: string; token: string }) {
+export function AssetPassport({ api, id }: { api: string; id: string }) {
+  const lang = useLocale();
+  const t = words[lang];
+  const passport = useLoad<Passport>(api + '/register/assets/' + encodeURIComponent(id) + '/passport');
+  const asset = passport.data;
+  return <section className="panel asset-register" lang={lang}>
+    <h1>{t.passport}</h1>
+    {passport.error && <p className="notice" role="alert">{passport.error}</p>}
+    {!asset && !passport.error && <p role="status">{t.loading}</p>}
+    {asset && <div className="register-detail"><div>
+      <h2>{asset.label}</h2>
+      {asset.reference && <p>{t.reference} · {asset.reference}</p>}
+      {asset.details && <p className="register-notes">{asset.details}</p>}
+    </div></div>}
+  </section>;
+}
+
+export function AssetRegister({ api, base, token }: { api: string; base: string; token: string }) {
   const lang = useLocale();
   const t = words[lang];
   const id = new URLSearchParams(location.search).get('register') ?? '';
@@ -43,10 +61,10 @@ export function AssetRegister({ api, token }: { api: string; token: string }) {
   const [qr, setQr] = useState('');
   useEffect(() => {
     let active = true; setQr('');
-    if (current?.kind === 'asset') QRCode.toDataURL(new URL(link(current.id),location.origin).href, {width:256, margin:4})
+    if (current?.kind === 'asset') QRCode.toDataURL(new URL(base + '/anlagen/' + current.id, location.origin).href, {width:256, margin:4})
       .then(src => { if (active) setQr(src); }).catch(() => { if (active) setError(t.qr); });
     return () => {active=false;};
-  }, [current?.id,current?.kind,t.qr]);
+  }, [base,current?.id,current?.kind,t.qr]);
   async function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault(); if (busy) return;
     const form = new FormData(e.currentTarget);

@@ -22,7 +22,7 @@ import { InspectionSchedules } from './InspectionSchedules';
 import { LanguageControl } from './LanguageControl';
 import { useOwnerLocale } from './ownerLocale';
 import { initializeTheme } from './theme';
-import { AssetRegister } from './AssetRegister';
+import { AssetPassport, AssetRegister } from './AssetRegister';
 import { WorkspaceSearch } from './WorkspaceSearch';
 import { DispatchCalendar } from './DispatchCalendar';
 import { PolicyCenter, plans } from './PolicyCenter';
@@ -64,6 +64,7 @@ const login = '/api/v1/login?returnTo=' + encodeURIComponent(location.pathname);
 const staffRequest = (path[2] === 'betrieb' || path[2] === 'technik') && path[3] === 'anfragen';
 const requestId = path[2] === 'anfragen' ? path[3] : staffRequest ? path[4] : undefined;
 const isClaimLink = path[2] === 'anfragen' && path[4] === 'bestaetigen';
+const passportId = path[2] === 'anlagen' ? path[3] : undefined;
 
 function Notice({ text }: { text: string }) {
   return text ? <p className="notice" role="alert">{text}</p> : null;
@@ -89,8 +90,8 @@ function App() {
   const requestedView = new URLSearchParams(location.search).get('ansicht');
   const staffDetail = requestId && !isClaimLink && requestedView !== 'konto';
   const portal: Portal = path[0] === 'plattform' ? 'platform'
-    : path[2] === 'technik' || staffDetail && (requestedView === 'technik' || role === 'technician') ? 'technician'
-    : path[2] === 'betrieb' || staffDetail && (requestedView === 'betrieb' || role === 'admin' || role === 'dispatcher') ? 'company'
+    : path[2] === 'technik' || passportId && role === 'technician' || staffDetail && (requestedView === 'technik' || role === 'technician') ? 'technician'
+    : path[2] === 'betrieb' || passportId || staffDetail && (requestedView === 'betrieb' || role === 'admin' || role === 'dispatcher') ? 'company'
     : 'customer';
   const atCustomerHome = portal === 'customer' && !path[2] && Boolean(slug);
   const workspaceAccess = resolveWorkspaceAccess(portal, !!session.data?.signedIn, role,
@@ -137,6 +138,7 @@ function App() {
     ? <AcceptInvitation endpoint={api} base={base} login={loginLink + '&mode=workforce'} session={session.data} id={path[3]}/>
     : requestId && isClaimLink
     ? <ClaimRequest session={session.data} id={requestId}/>
+    : passportId ? <AssetPassport api={api} id={passportId}/>
     : requestId ? <RequestDetail session={session.data} id={requestId} portal={portal}/>
     : portal === 'platform' ? <Platform session={session.data}/>
     : company.data && portal !== 'customer'
@@ -582,7 +584,7 @@ function Dashboard({ company, session, portal }: { company: Company; session: Se
     {isCompany && company.inspectionSchedulesAvailable && section === 'inspection-schedules' && <InspectionSchedules api={api} token={session.csrfToken} base={base}/>}
     {isCompany && company.qualificationsAvailable && section === 'qualifications' && <QualificationRegister api={api} token={session.csrfToken}/>}
     {isCompany && company.instrumentsAvailable && section === 'instruments' && <InstrumentRegister api={api} token={session.csrfToken}/>}
-    {isCompany && company.registerAvailable && section === 'register' && <AssetRegister api={api} token={session.csrfToken}/>}
+    {isCompany && company.registerAvailable && section === 'register' && <AssetRegister api={api} base={base} token={session.csrfToken}/>}
     {isCompany && company.role === 'admin' && section === 'team' && <Team api={api} session={session}/>}
     {isCompany && company.integrationsAvailable && section === 'integrations' && <IntegrationInbox/>}
     {section === 'conversations' && <div id="conversations"><Chat session={session} channel="company" title="Unternehmenschat"/></div>}
@@ -756,7 +758,7 @@ function RequestDetail({ session, id, portal }: { session: Session; id: string; 
       {selected === 'actions' && row.actions.length > 0 && <div className="ticket-focus-view ticket-actions-view">
         <Commands key={row.revision} row={row} session={session} refresh={() => setRevision(value => value + 1)}/>
       </div>}
-      {selected === 'inspection' && row.inspectionAvailable && <div className="ticket-focus-view"><InspectionPanel api={api} id={id} token={session.csrfToken}/></div>}
+      {selected === 'inspection' && row.inspectionAvailable && <div className="ticket-focus-view"><InspectionPanel api={api} base={base} id={id} token={session.csrfToken}/></div>}
       {selected === 'inspection-publication' && row.inspectionPublicationAvailable && <div className="ticket-focus-view"><InspectionPublicationPanel api={api} id={id} token={session.csrfToken}/></div>}
       {selected === 'report' && <div className="ticket-focus-view">
         <ReportPanel id={id} session={session}/></div>}

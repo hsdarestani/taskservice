@@ -3,7 +3,7 @@ import { ownerText } from './ownerLocale';
 const route = location.pathname.split('/').filter(Boolean);
 const view = new URLSearchParams(location.search).get('ansicht');
 const workforce = route[0] === 'anmelden' && new URLSearchParams(location.search).get('mode') === 'workforce' ||
-  route[0] === 'plattform' || ['betrieb', 'technik', 'einladungen'].includes(route[2]) ||
+  route[0] === 'plattform' || ['betrieb', 'technik', 'einladungen', 'anlagen'].includes(route[2]) ||
   route[2] === 'anfragen' && (view === 'betrieb' || view === 'technik');
 const sessionHeaders: Record<string, string> = workforce ? { 'X-TaskService-Session': 'workforce' } : {};
 

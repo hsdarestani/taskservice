@@ -149,6 +149,13 @@ with sync_playwright() as playwright:
     with platform_page.expect_response(lambda r: r.url.endswith("/setup") and r.request.method == "POST") as onboarding:
         platform_page.get_by_role("button", name="Erste Einladung erstellen").click()
     assert onboarding.value.status == 201
+    expect(platform_page.get_by_text("Die erste Einladung wartet auf Annahme.")).to_be_visible()
+    platform_page.once("dialog", lambda dialog: dialog.accept())
+    with platform_page.expect_response(lambda r: r.url.endswith("/revoke") and r.request.method == "POST") as revoke:
+        platform_page.get_by_role("button", name="Erste Einladung widerrufen", exact=True).click()
+    assert revoke.value.status == 204
+    expect(platform_page.get_by_text("Erste Einladung widerrufen.")).to_be_visible()
+    expect(platform_page.get_by_label("E-Mail-Adresse der Administration")).to_be_visible()
     # Invitations are audited in their own dedicated section, not appended below the company editor.
     platform_page.get_by_role("link", name="Änderungsprotokoll", exact=True).click()
     expect(platform_page.get_by_text("Erste Administration eingeladen", exact=True)).to_be_visible()

@@ -19,7 +19,31 @@ public static partial class Endpoints
         if (await db.Tenants.SingleOrDefaultAsync(x => x.Slug == slug, ct) is not { } tenant)
             return ApiProblem.NotFound();
         var state = await db.Database.SqlQuery<string>($"SELECT ts.initial_admin_state({tenant.Id}) AS \"Value\"").SingleAsync(ct);
-        return Results.Ok(new { state });
+        var pendingId = state == "pending"
+            ? await db.Database.SqlQuery<Guid?>($"SELECT ts.pending_initial_admin({tenant.Id}) AS \"Value\"").SingleAsync(ct)
+            : null;
+        return Results.Ok(new { state, pendingId });
+    }
+
+    private static async Task<IResult> RevokeInitialAdmin(string slug, Guid id, HttpContext http,
+        IConfiguration config, CancellationToken ct)
+    {
+        if (Operator(http, config) is not { } actor)
+            return ApiProblem.Denied();
+        await using var db = OpenPlatform(config);
+        if (db is null)
+            return PlatformUnavailable();
+
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await Lock(db, $"platform:{slug}", ct);
+        if (await db.Tenants.SingleOrDefaultAsync(x => x.Slug == slug && x.Active, ct) is not { } tenant)
+            return ApiProblem.NotFound();
+        if (!await db.Database.SqlQuery<bool>(
+            $"SELECT ts.revoke_initial_admin({tenant.Id},{id},{actor}) AS \"Value\"").SingleAsync(ct))
+            return ApiProblem.NotFound();
+
+        await tx.CommitAsync(ct);
+        return Results.NoContent();
     }
 
     private static async Task<IResult> InviteInitialAdmin(string slug, InitialAdminInvite body, HttpContext http,

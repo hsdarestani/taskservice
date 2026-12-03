@@ -251,7 +251,7 @@ const platformApi = '/api/v1/platform';
 const companyState = { active: 'Aktiv', suspended: 'Gesperrt', deactivated: 'Deaktiviert' };
 const platformAction: Record<string, string> = {
   branch: 'Standort ändern', branch_assignment: 'Standortzuordnung ändern', scoped_feature: 'Funktionssperre ändern', features: 'Mehrere Funktionen konfigurieren', form: 'Anfrageformular ändern', plan: 'Tarif ändern', feature: 'Funktion konfigurieren', provision: 'Unternehmen anlegen', brand: 'Marke ändern', logo_publish: 'Firmenlogo veröffentlicht', logo_remove: 'Firmenlogo entfernt', suspend: 'Portal sperren',
-  activate: 'Portal aktivieren', deactivate: 'Unternehmen deaktivieren', initial_admin_invited: 'Erste Administration eingeladen',
+  activate: 'Portal aktivieren', deactivate: 'Unternehmen deaktivieren', initial_admin_invited: 'Erste Administration eingeladen', initial_admin_revoked: 'Erste Einladung wurde widerrufen',
 };
 
 function Platform({ session }: { session: Session }) {
@@ -363,7 +363,7 @@ function Platform({ session }: { session: Session }) {
                   <CompanyLogoEditor slug={item.slug} name={item.name} revision={item.revision}
                     version={item.logoVersion} suspended={item.lifecycle === 'suspended'} token={session.csrfToken}
                     onSaved={message => { setCompanyFeedback(message); refresh(); }}/>}
-                {item.lifecycle === 'active' && <InitialAdminSetup session={session} onChange={refresh}
+                {item.lifecycle === 'active' && <InitialAdminSetup session={session}
                   companyUrl={platformApi + '/companies/' + encodeURIComponent(item.slug)}/>}
               </div>
             </details>)}</div>

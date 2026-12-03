@@ -21,3 +21,12 @@ Signed-in customers manage document emails per company from their account. The d
 Inspection, work report and invoice publication all queue the same generic sign-in notice with the customer account URL only. The encrypted worker metadata carries the publication and recipient binding. Before each delivery attempt, the worker verifies the tenant, current preference, linked customer, intended contact and exact published revision. A stale or opted-out notice is completed without SMTP. Mail already accepted by an external server cannot be recalled.
 
 New document notices use the `mail_document` outbox kind so an older worker will leave them pending during a rollback. Existing legacy messages still use the original delivery contract. In the demo, both kinds of notices are held as `mail_held`; external SMTP remains disabled. A production rollback across this migration requires holding outbound mail while operators verify policy compatibility.
+
+
+## Account-bound Web Push
+
+The account settings offer device opt-in only after the native customer has a request at that company. The customer requests browser permission explicitly. Each browser subscription belongs to a single native sign-in session and tenant, and the same provider endpoint cannot be registered to another account. Signing out revokes the native session. A new sign-in requires new opt-in. Removing the preference revokes the server subscription before the browser cleans up its own endpoint.
+
+Document publication writes a protected job in the same transaction. The worker rechecks the account, device, session and published version, then sends a generic encrypted signal with VAPID. Provider 404 or 410 removes the expired device. Timeouts, 408, 429 and server errors retry with bounded backoff and provider retry delays. Permanent failures and exhausted retries go to the outbox dead-letter state. The browser worker verifies the current session and exact registered device again before display and on click. Worker version 3 uses the same canonical application scope.
+
+The synthetic demo holds external push regardless of configuration. To validate actual delivery in an authorized environment, set `Push:Enabled` on the API and worker, configure the same `Push:PublicKey`, `Push:Subject` and exact HTTPS provider path prefixes in `Push:AllowedEndpoints`, and provide `Push:PrivateKey` to the worker through its secret configuration. Exercise opt-in, arrival, unsubscribe and logout with an authorized synthetic recipient. Keep the private key out of the API, client and logs.

@@ -41,25 +41,41 @@ self.addEventListener('fetch', event => {
 });
 
 
-// Privacy-preserving receiver for a future authenticated Web Push transport.
-// Do not display or follow arbitrary server-supplied text, identifiers or links.
-// An unknown envelope is not a TaskService notification.
 const notificationTag = 'taskservice-account-update';
+async function sessionMatches(data) {
+  const { binding, receipt } = data ?? {};
+  if (typeof binding !== 'string' || !/^[a-f0-9]{64}$/.test(binding) ||
+      typeof receipt !== 'string' || !/^[A-Za-z0-9_-]{1,512}$/.test(receipt)) return false;
+  try {
+    const response = await fetch('/api/v1/push/session', {
+      credentials: 'same-origin', cache: 'no-store', redirect: 'error', headers: { 'X-TaskService-Push': receipt },
+    });
+    return response.ok && (await response.json()).binding === binding;
+  } catch {
+    return false;
+  }
+}
+
 self.addEventListener('push', event => {
   let payload;
   try { payload = event.data?.json(); } catch { return; }
-  if (!payload || payload.version !== 1 || payload.type !== 'account-update') return;
-  event.waitUntil(self.registration.showNotification('TaskService', {
-    body: 'Es gibt Neuigkeiten. Öffne TaskService, um sie anzusehen.',
-    icon: '/icons/taskservice-192.png',
-    tag: notificationTag,
-  }));
+  if (!payload || payload.version !== 2 || payload.type !== 'account-update') return;
+  event.waitUntil((async () => {
+    if (!await sessionMatches(payload)) return;
+    await self.registration.showNotification('TaskService', {
+      body: 'Es gibt Neuigkeiten. Öffne TaskService, um sie anzusehen.',
+      icon: '/icons/taskservice-192.png',
+      tag: notificationTag,
+      data: { binding: payload.binding, receipt: payload.receipt },
+    });
+  })());
 });
 
 self.addEventListener('notificationclick', event => {
   if (event.notification.tag !== notificationTag) return;
   event.notification.close();
-  // Only open the canonical entry point. The application resolves the account
-  // and enforces the current session; no tenant/request ID or URL is accepted.
-  event.waitUntil(self.clients.openWindow(new URL('/', self.location.origin).href));
+  event.waitUntil((async () => {
+    if (await sessionMatches(event.notification.data))
+      await self.clients.openWindow(new URL('/', self.location.origin).href);
+  })());
 });

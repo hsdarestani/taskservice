@@ -19,7 +19,7 @@ public static class NativeIdentity
     internal const string Issuer = "urn:taskservice:local:v1";
     internal const string MfaAssurance = "local-totp";
     internal const string DemoPasswordOnlyAssurance = "demo-password-only";
-    private const string SessionClaim = "ts:session";
+    internal const string SessionClaim = "ts:session";
     private const string RecoveryMessage = "Diese Funktion ist in der Demoversion noch nicht verfügbar.";
     private static readonly SemaphoreSlim PasswordSlots = new(2);
     private static readonly PasswordHasher<NativeAccount> Hasher = new(

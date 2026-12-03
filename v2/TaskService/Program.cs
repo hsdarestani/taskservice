@@ -54,6 +54,14 @@ if (args is ["worker"])
     builder.Services.AddDbContext<ServiceDb>(options => options.UseNpgsql(Connection("Worker")));
     if (!NativeIdentity.MailHeld(builder.Configuration))
         builder.Services.AddHostedService<MailWorker>();
+    if (PushSettings.Available(builder.Configuration))
+    {
+        builder.Services.AddHttpClient("web-push", client => client.Timeout = TimeSpan.FromSeconds(15))
+            .ConfigurePrimaryHttpMessageHandler(PushTransport.CreateHandler)
+            .RemoveAllLoggers();
+        builder.Services.AddSingleton<PushTransport>();
+        builder.Services.AddHostedService<PushWorker>();
+    }
     builder.Services.AddHostedService<ReportWorker>();
     builder.Services.AddSingleton<InvoiceScanner, ClamAvScanner>();
     builder.Services.AddHostedService<InvoiceScanWorker>();
@@ -205,6 +213,7 @@ app.MapPost("/api/v1/logout", async (HttpContext http, ServiceDb db, Cancellatio
 }).AddEndpointFilter<CsrfFilter>();
 if (nativeIdentity)
     app.MapNativeIdentity();
+Endpoints.MapPushSession(app);
 app.MapTaskService();
 app.MapHub<ConversationHub>("/hubs/conversations", options =>
 {

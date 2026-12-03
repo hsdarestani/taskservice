@@ -1,3 +1,4 @@
+import { PlatformSystemStatus } from './PlatformSystemStatus';
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -306,6 +307,7 @@ function Platform({ session }: { session: Session }) {
         }}>{t('Suche zurücksetzen')}</button>}
       </form>
     </Panel>}
+    {section === 'overview' && session.signedIn && <PlatformSystemStatus api={platformApi}/>}
     {overview.data && <>
       {section === 'overview' && <><div className="workspace-metrics" aria-label={t("Unternehmen in dieser Ansicht")}>
         <div><Building2 aria-hidden/><span>{t("Unternehmen")}</span><strong>{overview.data.items.length}</strong></div>

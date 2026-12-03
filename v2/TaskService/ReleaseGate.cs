@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Diagnostics.Metrics;
 using System.Net.Mail;
 using System.Net.Sockets;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
@@ -7,8 +9,21 @@ using TaskService.Database;
 
 namespace TaskService;
 
-public static class ReleaseGate
+public sealed class ReleaseGate
 {
+    internal const string MeterName = "TaskService.Operations";
+    private readonly ILogger<ReleaseGate> logger;
+    private readonly Counter<long> checks;
+    private readonly Histogram<double> duration;
+
+    public ReleaseGate(IMeterFactory meters, ILogger<ReleaseGate> logger)
+    {
+        this.logger = logger;
+        var meter = meters.Create(MeterName);
+        checks = meter.CreateCounter<long>("taskservice.readiness.checks", "{check}");
+        duration = meter.CreateHistogram<double>("taskservice.readiness.duration", "s");
+    }
+
     private static DateTimeOffset lastFailure;
 
     public static string? PrivacyNotice(IConfiguration config) => HttpsUrl(config["Privacy:NoticeUrl"])?.AbsoluteUri;
@@ -30,11 +45,22 @@ public static class ReleaseGate
         Uri.TryCreate(value, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps &&
         uri.UserInfo.Length == 0 ? uri : null;
 
-    public static async Task<bool> IsReady(ServiceDb db, IConfiguration config,
-        IOptionsMonitor<OpenIdConnectOptions> oidc, ILogger logger, CancellationToken ct)
+    public async Task<string?> Check(ServiceDb db, IConfiguration config, IOptionsMonitor<OpenIdConnectOptions> oidc,
+        CancellationToken ct)
+    {
+        var started = Stopwatch.GetTimestamp();
+        var blockedAt = await FindBlocker(db, config, oidc, ct);
+        var tags = new TagList { { "outcome", blockedAt is null ? "ready" : "blocked" }, { "stage", blockedAt ?? "complete" } };
+        checks.Add(1, tags);
+        duration.Record(Stopwatch.GetElapsedTime(started).TotalSeconds, tags);
+        return blockedAt;
+    }
+
+    private async Task<string?> FindBlocker(ServiceDb db, IConfiguration config,
+        IOptionsMonitor<OpenIdConnectOptions> oidc, CancellationToken ct)
     {
         if (!HasSettings(config))
-            return Unavailable(logger, "configuration", "Missing");
+            return Unavailable("configuration", "Missing");
         var phase = "tenant";
 
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -44,13 +70,13 @@ public static class ReleaseGate
             var token = deadline.Token;
             var slug = config["Routing:DefaultTenantSlug"];
             if (!await db.Tenants.AnyAsync(t => t.Active && t.Slug == slug, token))
-                return Unavailable(logger, phase, "Missing");
+                return Unavailable(phase, "Missing");
 
             phase = "identity";
             if (NativeIdentity.Enabled(config))
             {
                 if (!await db.NativeAccounts.AnyAsync(a => a.Workforce && a.PlatformAdmin && a.TotpCipher != null, token))
-                    return Unavailable(logger, phase, "Missing");
+                    return Unavailable(phase, "Missing");
             }
             else
             {
@@ -58,7 +84,7 @@ public static class ReleaseGate
                     .GetConfigurationAsync(token).WaitAsync(token);
                 if (HttpsUrl(identities.AuthorizationEndpoint) is null || HttpsUrl(identities.TokenEndpoint) is null ||
                     identities.SigningKeys.Count == 0)
-                    return false;
+                    return Unavailable(phase, "InvalidMetadata");
             }
 
             phase = "scanner";
@@ -69,20 +95,20 @@ public static class ReleaseGate
             var reply = new byte[5];
             await stream.ReadExactlyAsync(reply, token);
             if (!reply.AsSpan().SequenceEqual("PONG\0"u8))
-                return Unavailable(logger, phase, "InvalidReply");
+                return Unavailable(phase, "InvalidReply");
             phase = "scanner-signatures";
             await ClamAvScanner.RequireCurrentSignatures(config, token);
-            return true;
+            return null;
         }
         catch (Exception ex) when (!ct.IsCancellationRequested && ex is not OutOfMemoryException)
         {
-            return Unavailable(logger, phase, ex.GetType().Name);
+            return Unavailable(phase, ex.GetType().Name);
         }
     }
 
     private static readonly object FailureLogLock = new();
 
-    private static bool Unavailable(ILogger logger, string phase, string kind)
+    private string Unavailable(string phase, string kind)
     {
         lock (FailureLogLock)
         {
@@ -93,6 +119,6 @@ public static class ReleaseGate
                 logger.LogWarning("TaskService readiness blocked at {Phase} ({ReasonType})", phase, kind);
             }
         }
-        return false;
+        return phase;
     }
 }

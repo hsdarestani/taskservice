@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Diagnostics;
+using System.Diagnostics.Metrics;
 using System.Net;
 using System.Net.Http.Json;
 using System.Net.Http.Headers;
@@ -1945,6 +1946,50 @@ public sealed class PlatformTests(Lab lab) : IClassFixture<Lab>
         var blockedWrite = await Assert.ThrowsAsync<PostgresException>(() =>
             Lab.Execute(normal, "update ts.tenants set name='Forbidden'"));
         Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, blockedWrite.SqlState);
+    }
+
+    [Fact]
+    public async Task PlatformSystemStatusRequiresAssuranceAndReportsOnlySanitizedReadiness()
+    {
+        const string endpoint = "/api/v1/platform/system-status";
+        using var guest = lab.Client();
+        using var company = lab.Client("admin-a", mfa: true);
+        using var noMfa = lab.Client("platform-admin");
+        using var platform = lab.Client("platform-admin", mfa: true);
+        using var listener = new MeterListener();
+        KeyValuePair<string, object?>[]? captured = null;
+        double? elapsed = null;
+        listener.InstrumentPublished = (instrument, current) =>
+        {
+            if (instrument.Meter.Name == ReleaseGate.MeterName) current.EnableMeasurementEvents(instrument);
+        };
+        listener.SetMeasurementEventCallback<long>((instrument, value, tags, _) =>
+        {
+            if (instrument.Name == "taskservice.readiness.checks" && value == 1) captured = tags.ToArray();
+        });
+        listener.SetMeasurementEventCallback<double>((instrument, value, _, _) =>
+        {
+            if (instrument.Name == "taskservice.readiness.duration") elapsed = value;
+        });
+        listener.Start();
+
+        foreach (var actor in new[] { guest, company, noMfa })
+            Assert.Equal(HttpStatusCode.Forbidden, (await actor.GetAsync(endpoint)).StatusCode);
+        Assert.Null(captured);
+        using var response = await platform.GetAsync(endpoint);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True(response.Headers.CacheControl?.NoStore);
+        var status = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("blocked", status.GetProperty("readiness").GetString());
+        Assert.Equal("configuration", status.GetProperty("blockedAt").GetString());
+        Assert.False(status.GetProperty("enforced").GetBoolean());
+        Assert.True(status.GetProperty("pushHeld").GetBoolean());
+        Assert.Equal(new[] { "blockedAt", "checkedAt", "demo", "enforced", "mailHeld", "pushHeld", "readiness" },
+            status.EnumerateObject().Select(x => x.Name).Order(StringComparer.Ordinal));
+        Assert.NotNull(captured);
+        Assert.Equal(new[] { "outcome", "stage" }, captured.Select(x => x.Key));
+        Assert.Equal(new object?[] { "blocked", "configuration" }, captured.Select(x => x.Value));
+        Assert.True(elapsed >= 0);
     }
 
     [Fact]

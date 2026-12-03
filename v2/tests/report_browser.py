@@ -29,6 +29,12 @@ with sync_playwright() as playwright:
     platform_page = platform.new_page()
     platform_page.goto(origin + "/plattform", wait_until="domcontentloaded")
     expect(platform_page.get_by_role("heading", name="Plattformübersicht")).to_be_visible()
+    operational = platform_page.get_by_role("region", name="Systemstatus")
+    expect(operational.get_by_text("Bereitschaft blockiert")).to_be_visible()
+    expect(operational.get_by_text("Bereitstellungskonfiguration")).to_be_visible()
+    with platform_page.expect_response(lambda response: response.url.endswith("/system-status")) as readiness:
+        operational.get_by_role("button", name="Status aktualisieren").click()
+    assert readiness.value.status == 200 and readiness.value.json()["readiness"] == "blocked"
     appearance = platform_page.get_by_role("combobox", name="Darstellung", exact=True)
     appearance.select_option("dark")
     expect(platform_page.locator("html")).to_have_attribute("data-theme", "dark")

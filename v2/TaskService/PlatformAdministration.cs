@@ -1,8 +1,10 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using TaskService.Database;
 
 namespace TaskService;
@@ -16,6 +18,7 @@ public static partial class Endpoints
         group.MapGet("/policies/{scope}", ReadPolicy);
         group.MapPost("/policies/{scope}", SavePolicy).WithMetadata(new RequestSizeLimitAttribute(8192));
         group.MapGet("/overview", Platform);
+        group.MapGet("/system-status", ReadPlatformSystemStatus).RequireRateLimiting("platform-status");
         group.MapGet("/companies/{slug}/features", CompanyFeatures);
         group.MapGet("/companies/{slug}/scoped-features", ScopedFeatures);
         group.MapGet("/companies/{slug}/branches", CompanyBranches);
@@ -24,6 +27,24 @@ public static partial class Endpoints
         group.MapPost("/companies/{slug}/setup", InviteInitialAdmin).WithMetadata(new RequestSizeLimitAttribute(4096)).RequireRateLimiting("invitations");
         group.MapPost("/companies", CreateCompany).WithMetadata(new RequestSizeLimitAttribute(4096));
         group.MapPost("/companies/{slug}/commands", ModifyCompany).WithMetadata(new RequestSizeLimitAttribute(16384));
+    }
+
+    private static async Task<IResult> ReadPlatformSystemStatus(ServiceDb db, HttpContext http, IConfiguration config,
+        IOptionsMonitor<OpenIdConnectOptions> oidc, ReleaseGate gate, CancellationToken ct)
+    {
+        if (Operator(http, config) is null) return ApiProblem.Denied();
+
+        var blockedAt = await gate.Check(db, config, oidc, ct);
+        return Results.Ok(new
+        {
+            readiness = blockedAt is null ? "ready" : "blocked",
+            blockedAt,
+            checkedAt = DateTimeOffset.UtcNow,
+            enforced = config.GetValue<bool>("Operations:RequireProductionReadiness"),
+            demo = NativeIdentity.Demo(config),
+            mailHeld = NativeIdentity.MailHeld(config),
+            pushHeld = !PushSettings.Available(config)
+        });
     }
 
     private static async Task<IResult> Platform(Guid? cursor, string? q, string? lifecycle,

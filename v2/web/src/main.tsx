@@ -1,13 +1,13 @@
-import { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { HubConnectionBuilder, HttpTransportType, LogLevel } from '@microsoft/signalr';
 import { send, sessionUrl, uploadInvoice } from './api';
-import type { Company, Detail, InvoiceItem, InvoiceVersion, Message, ReportView, RequestRow, Session } from './api';
+import type { Company, Detail, InvoiceItem, InvoiceVersion, ReportView, RequestRow, Session } from './api';
 import { Activity, ArrowLeft, Building2, CalendarDays, ChevronRight, ClipboardList, FileText, History, LayoutDashboard, LockKeyhole, LogOut, MessagesSquare, Plug, Plus, Receipt, ShieldCheck, UploadCloud, UserRound, UsersRound } from 'lucide-react';
 import { CustomerHeader, CustomerHome, CustomerNav, Wordmark } from './CustomerPortal';
 import type { ServiceCategory } from './CustomerPortal';
 import { useLoad } from './useLoad';
+import { useConversation } from './useConversation';
 import { navigationForRole, resolveWorkspaceAccess } from './workspaceAccess';
 import { SearchableSelect } from './SearchableSelect';
 import { useLocale, textFor, initializeLocale, currentLocale } from './locale';
@@ -982,56 +982,36 @@ function Commands({ row, session, refresh }: { row: Detail; session: Session; re
 function Chat({ session, id, channel, title }: { session: Session; id?: string; channel: string; title: string }) {
   const {t} = useOwnerLocale();
   const baseUrl = api + '/rooms/' + channel + (id ? '?requestId=' + id : '');
-  const [after, setAfter] = useState<number>();
-  const url = after ? baseUrl + (id ? '&' : '?') + 'after=' + after : baseUrl;
-  const [tick, setTick] = useState(0);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const payload = useLoad<{ items: Message[]; next?: number }>(url, tick);
-
-  useEffect(() => {
-    if (!slug) return;
-    const hub = new HubConnectionBuilder()
-      .withUrl(sessionUrl('/hubs/conversations'), { skipNegotiation: true, transport: HttpTransportType.WebSockets })
-      .configureLogging(LogLevel.None)
-      .withAutomaticReconnect()
-      .build();
-    let disposed = false;
-    let latest = 0;
-    function subscribe() {
-      if (disposed) return;
-      hub.stream<number>('Watch', slug, channel, id ?? null, latest).subscribe({
-        next: value => {
-          latest = value;
-          setTick(x => x + 1);
-        },
-        error: () => { if (!disposed) setTick(x => x + 1); },
-        complete: () => {},
-      });
-    }
-    hub.onreconnected(() => { setTick(x => x + 1); subscribe(); });
-    void hub.start().then(subscribe).catch(() => { /* REST and manual refresh remain available. */ });
-    return () => { disposed = true; void hub.stop(); };
-  }, [channel, id]);
+  const {items, error: roomError, older, loadingOlder, live, actions} = useConversation(slug, channel, id, baseUrl);
+  const retry = useRef<{ url: string; body: string; key: ReturnType<typeof crypto.randomUUID> } | undefined>(undefined);
   async function sendMessage(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault(); setError(''); setBusy(true);
+    e.preventDefault();
+    if (busy) return;
+    setError(''); setBusy(true);
     const form = e.currentTarget;
+    const body = String(new FormData(form).get('body') ?? '');
+    if (retry.current?.url !== baseUrl || retry.current.body !== body)
+      retry.current = { url: baseUrl, body, key: crypto.randomUUID() };
     try {
-      await send(baseUrl, { body: new FormData(form).get('body') }, session.csrfToken);
-      form.reset(); setTick(x => x + 1);
+      await send(baseUrl, { body }, session.csrfToken, retry.current.key);
+      retry.current = undefined;
+      form.reset();
+      actions.current.refresh();
     } catch (x) { setError((x as Error).message); }
     finally { setBusy(false); }
   }
-  return <Panel><div className="panel-heading"><h2>{t(title)}</h2><button className="link" onClick={() => setTick(x => x + 1)}>{t("Aktualisieren")}</button></div>
-    <Notice text={payload.error || error}/>
-    {!payload.data && !payload.error && <p role="status">{t("Nachrichten werden geladen …")}</p>}
-    {payload.data && <>
-      {payload.data.items.length === 0 && <p className="muted">{t("Noch keine Nachrichten.")}</p>}
-      <ul className="messages">{payload.data.items.map(m => <li key={m.sequence}>
+  return <Panel><div className="panel-heading"><h2>{t(title)}</h2><button className="link" onClick={() => actions.current.refresh()}>{t("Aktualisieren")}</button></div>
+    <Notice text={roomError ? t(roomError) : error}/>
+    {!items && !roomError && <p role="status">{t("Nachrichten werden geladen …")}</p>}
+    {items && <>
+      {!live && <p className="muted" role="status">{t("Live-Verbindung wird wiederhergestellt.")}</p>}
+      {older && <button disabled={loadingOlder} onClick={() => actions.current.loadOlder()}>{t("Ältere Nachrichten")}</button>}
+      {items.length === 0 && <p className="muted">{t("Noch keine Nachrichten.")}</p>}
+      <ul className="messages">{items.map(m => <li key={m.sequence}>
         <strong>{m.author}</strong><small>{date(m.sentAt)}</small><p className="preserve">{m.body}</p>
       </li>)}</ul>
-      {payload.data.next && <button onClick={() => setAfter(payload.data!.next)}>{t("Weitere Nachrichten")}</button>}
-      {after && <button onClick={() => setAfter(undefined)}>{t("Zum Anfang")}</button>}
       <form onSubmit={sendMessage}>
         <label>{t("Nachricht")}<textarea name="body" rows={2} maxLength={2000} required/></label>
         <button className="primary" disabled={busy}>{t("Nachricht senden")}</button>
@@ -1047,4 +1027,5 @@ initializeTheme();
 initializeLocale();
 createRoot(document.getElementById('root')!).render(<App/>);
 if ('serviceWorker' in navigator)
-  void navigator.serviceWorker.register('/sw.js').catch(() => { /* Online access remains available. */ });
+  void navigator.serviceWorker.register('/sw.js?version=2', { updateViaCache: 'none' })
+    .catch(() => { /* Online access remains available. */ });

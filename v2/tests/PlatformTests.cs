@@ -942,6 +942,37 @@ public sealed class PlatformTests(Lab lab) : IClassFixture<Lab>
     }
 
     [Fact]
+    public async Task ChatHistorySupportsStableOlderPagesAndForwardCatchUp()
+    {
+        var id = await lab.Insert("assigned", lab.TechA);
+        await lab.SeedChatHistory(id);
+        using var customer = lab.Client("customer-a");
+        using var unrelated = lab.Client("customer-b");
+        var url = lab.Base() + "/rooms/customer?requestId=" + id;
+        var recent = await customer.GetFromJsonAsync<JsonElement>(url + "&recent=true");
+        var items = recent.GetProperty("items").EnumerateArray().ToArray();
+        Assert.Equal(100, items.Length);
+        Assert.Equal("Synthetic chat history 6", items[0].GetProperty("body").GetString());
+        Assert.Equal("Synthetic chat history 105", items[^1].GetProperty("body").GetString());
+        var before = recent.GetProperty("next").GetInt64();
+        Assert.Equal(items[0].GetProperty("sequence").GetInt64(), before);
+        var previous = await customer.GetFromJsonAsync<JsonElement>(url + "&before=" + before);
+        Assert.Equal(JsonValueKind.Null, previous.GetProperty("next").ValueKind);
+        Assert.Equal(5, previous.GetProperty("items").GetArrayLength());
+
+        var key = Guid.NewGuid().ToString();
+        Assert.Equal(HttpStatusCode.Created, (await lab.Post(customer, url, new { body = "Catch-up message" }, key)).StatusCode);
+        Assert.Equal(HttpStatusCode.Created, (await lab.Post(customer, url, new { body = "Catch-up message" }, key)).StatusCode);
+        var after = items[^1].GetProperty("sequence").GetInt64();
+        var missed = await customer.GetFromJsonAsync<JsonElement>(url + "&after=" + after);
+        Assert.Equal("Catch-up message", Assert.Single(missed.GetProperty("items").EnumerateArray()).GetProperty("body").GetString());
+        var legacy = await customer.GetFromJsonAsync<JsonElement>(url);
+        Assert.Equal("Synthetic chat history 1", legacy.GetProperty("items")[0].GetProperty("body").GetString());
+        Assert.Equal(HttpStatusCode.NotFound, (await unrelated.GetAsync(url + "&before=" + before)).StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await customer.GetAsync(url + "&recent=true&after=0")).StatusCode);
+    }
+
+    [Fact]
     public Task ServiceFormPolicyPersistsValidatedHistoricalAnswers() => ServiceFormChecks.Verify(lab);
 
     [Fact]
@@ -1935,7 +1966,18 @@ public sealed class Lab : IAsyncLifetime
             SELECT tenant_id, id, CASE name WHEN 'inspection-reviewer' THEN 'report.approve' ELSE 'report.publish' END
             FROM ts.members WHERE tenant_id={TenantA} AND name IN ('inspection-reviewer','inspection-publisher');
             """);
+        await SeedChatHistory(id);
         return id;
+    }
+
+    public async Task SeedChatHistory(Guid request)
+    {
+        await using var db = new ServiceDb(new DbContextOptionsBuilder<ServiceDb>().UseNpgsql(admin).Options);
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO ts.messages (tenant_id,request_id,channel,author,body,sent_at)
+            SELECT {TenantA}, {request}, 'customer', 'Test', 'Synthetic chat history ' || n, now()
+            FROM generate_series(1,105) n ORDER BY n
+            """);
     }
 
     public async Task RunBrowser(string script, bool invoice, bool nativeInspection = false)

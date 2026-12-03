@@ -456,17 +456,22 @@ with sync_playwright() as playwright:
     manifest_url = page.locator('link[rel="manifest"]').get_attribute("href")
     manifest = context.request.get(origin + manifest_url)
     assert manifest.ok and manifest.json()["start_url"] == "/unternehmen/lab"
+    worker = context.request.get(origin + "/sw.js?version=2")
+    assert worker.ok and worker.headers["cache-control"] == "no-store"
+    assert b"taskservice-account-update" in worker.body()
     deadline = monotonic() + 8
     while not page.evaluate("navigator.serviceWorker.controller !== null") and monotonic() < deadline:
         sleep(0.2)
     if not page.evaluate("navigator.serviceWorker.controller !== null"):
         diagnostic = page.evaluate("""async () => {
             try {
-                const registration = await navigator.serviceWorker.register('/sw.js');
+                const registration = await navigator.serviceWorker.getRegistration();
+                if (!registration) return 'No registration';
                 return registration.active?.state ?? registration.installing?.state ?? 'Waiting';
             } catch (error) { return error.message; }
         }""")
         raise AssertionError(f"The TaskService service worker did not activate: {diagnostic}")
+    assert page.evaluate("new URL(navigator.serviceWorker.controller.scriptURL).searchParams.get('version')") == "2"
     context.set_offline(True)
     page.reload(wait_until="domcontentloaded")
     expect(page.get_by_role("heading", name="Keine Internetverbindung")).to_be_visible()

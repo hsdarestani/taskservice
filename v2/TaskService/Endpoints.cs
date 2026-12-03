@@ -445,7 +445,7 @@ public static partial class Endpoints
     }
 
     private static async Task<IResult> Messages(ServiceDb db, string slug, string channel, Guid? requestId, long? after,
-        HttpContext http, CancellationToken ct)
+        long? before, bool? recent, HttpContext http, CancellationToken ct)
     {
         if (await FindTenant(db, slug, ct) is not { } tenant)
             return ApiProblem.NotFound();
@@ -453,11 +453,18 @@ public static partial class Endpoints
         var actor = await Actor.Read(db, tenant, http, ct);
         if (!await CanReadRoom(db, tenant, actor, channel, requestId, ct))
             return ApiProblem.NotFound();
-        var rows = await db.Messages.AsNoTracking()
-            .Where(x => x.TenantId == tenant.Id && x.RequestId == requestId && x.Channel == channel && x.Sequence > (after ?? 0))
-            .OrderBy(x => x.Sequence).Take(101)
+        var backwards = recent == true || before.HasValue;
+        if (after is < 0 || before is <= 0 || backwards && after.HasValue)
+            return ApiProblem.Error(422, "invalid_message_cursor", "Die Nachrichtenposition ist ungültig.");
+        var room = db.Messages.AsNoTracking()
+            .Where(x => x.TenantId == tenant.Id && x.RequestId == requestId && x.Channel == channel);
+        var page = backwards
+            ? room.Where(x => !before.HasValue || x.Sequence < before.Value).OrderByDescending(x => x.Sequence)
+            : room.Where(x => x.Sequence > (after ?? 0)).OrderBy(x => x.Sequence);
+        var rows = await page.Take(101)
             .Select(x => new { x.Sequence, x.Author, x.Body, x.SentAt }).ToListAsync(ct);
-        return Results.Ok(new { items = rows.Take(100), next = rows.Count == 101 ? rows[99].Sequence : (long?)null });
+        var items = rows.Take(100);
+        return Results.Ok(new { items = backwards ? items.Reverse() : items, next = rows.Count == 101 ? rows[99].Sequence : (long?)null });
     }
 
     private static async Task<IResult> PostMessage(ServiceDb db, string slug, string channel, Guid? requestId,

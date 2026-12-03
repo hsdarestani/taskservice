@@ -146,6 +146,8 @@ app.Use(async (http, next) =>
         "object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
     if (http.Request.Path.StartsWithSegments("/api"))
         http.Response.Headers.CacheControl = "no-store";
+    if (http.Request.Path == "/sw.js")
+        http.Response.Headers.CacheControl = "no-store";
     if (http.Request.Path.StartsWithSegments("/hubs"))
     {
         var origin = http.Request.Headers.Origin.ToString();

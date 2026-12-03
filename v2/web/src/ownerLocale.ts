@@ -347,6 +347,8 @@ const english: Record<string,string> = {
   "Nachrichten werden geladen …": "Loading messages…",
   "Noch keine Nachrichten.": "No messages yet.",
   "Weitere Nachrichten": "More messages",
+  "Ältere Nachrichten": "Older messages",
+  "Live-Verbindung wird wiederhergestellt.": "Reconnecting live updates.",
   "Zum Anfang": "Back to start",
   "Nachricht": "Message",
   "Nachricht senden": "Send message",

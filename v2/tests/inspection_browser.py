@@ -2,6 +2,7 @@
 import os
 import hashlib
 import subprocess
+from uuid import uuid4
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 from pathlib import Path
@@ -268,6 +269,52 @@ with sync_playwright() as p:
     expect(customer_area.get_by_role("link", name="Kundenprotokoll herunterladen")).to_have_count(0)
     expect(customer_area.get_by_text("Hier erscheint Ihr Prüfprotokoll, sobald es veröffentlicht wurde.")).to_be_visible()
     assert cp.request.get(origin + replacement_path).status == 404
+
+    # Keep an actual customer session and close its WebSocket without touching the company session.
+    cp.evaluate("""() => {
+        const RealWebSocket = window.WebSocket;
+        window.acceptChatSocket = false;
+        window.WebSocket = class extends RealWebSocket {
+            constructor(url, protocols) {
+                if (!window.acceptChatSocket) throw new Error("Synthetic WebSocket connection failure");
+                super(url, protocols);
+                window.chatSocket = this;
+            }
+        };
+    }""")
+    customer_sections.select_option("messages")
+    messages = cp.locator(".messages")
+    expect(messages.get_by_text("Synthetic chat history 105", exact=True)).to_be_visible()
+    expect(messages.get_by_text("Synthetic chat history 1", exact=True)).to_have_count(0)
+    expect(cp.get_by_role("status").filter(has_text="Live-Verbindung wird wiederhergestellt.")).to_be_visible()
+    cp.get_by_role("button", name="Ältere Nachrichten").click()
+    expect(messages.get_by_text("Synthetic chat history 1", exact=True)).to_be_visible()
+    cp.evaluate("window.acceptChatSocket = true")
+    reconnecting = cp.get_by_role("status").filter(has_text="Live-Verbindung wird wiederhergestellt.")
+    expect(reconnecting).to_have_count(0, timeout=18000)
+    assert cp.evaluate("window.chatSocket.readyState === WebSocket.OPEN")
+    cp.evaluate("""() => {
+        window.acceptChatSocket = false;
+        window.chatSocket.close();
+    }""")
+    cust.set_offline(True)
+    expect(reconnecting).to_be_visible()
+    session = publish_page.request.get(origin + "/api/v1/session?session=workforce").json()
+    headers = {"Origin": origin, "X-CSRF-Token": session["csrfToken"], "X-TaskService-Session": "workforce"}
+    room = origin + f"/api/v1/tenants/lab/rooms/customer?requestId={request_id}"
+    for body in ("Synthetic chat while offline 1", "Synthetic chat while offline 2"):
+        response = publish_page.request.post(room, data={"body": body}, headers={**headers, "Idempotency-Key": str(uuid4())})
+        assert response.status == 201
+    cp.evaluate("window.acceptChatSocket = true")
+    cust.set_offline(False)
+    for body in ("Synthetic chat while offline 1", "Synthetic chat while offline 2"):
+        message = messages.get_by_text(body, exact=True)
+        expect(message).to_be_visible(timeout=18000)
+        expect(message).to_have_count(1)
+    expect(reconnecting).to_have_count(0, timeout=18000)
+    assert messages.locator("li").all_text_contents()[-1].endswith("Synthetic chat while offline 2")
+    cp.screenshot(path=output / "conversation-recovered-customer-768.png")
+
     cust.close()
     publisher.close()
 

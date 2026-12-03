@@ -94,8 +94,8 @@ export async function uploadInvoice(url: string, file: File, csrfToken: string, 
   }));
 }
 
-export async function get<T>(url: string): Promise<T> {
-  return parse<T>(await fetch(url, { headers: { ...sessionHeaders, Accept: 'application/json' } }));
+export async function get<T>(url: string, signal?: AbortSignal): Promise<T> {
+  return parse<T>(await fetch(url, { signal, headers: { ...sessionHeaders, Accept: 'application/json' } }));
 }
 
 export async function send<T>(url: string, body: unknown, csrfToken: string, key = crypto.randomUUID(), revision?: number): Promise<T> {

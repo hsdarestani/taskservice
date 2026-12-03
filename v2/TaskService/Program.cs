@@ -85,11 +85,15 @@ builder.Services.AddAntiforgery(options =>
     options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
     options.Cookie.Path = "/";
 });
+builder.Services.AddSingleton<ReleaseGate>();
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = 429;
     options.AddConcurrencyLimiter("logo-upload", limiter => { limiter.PermitLimit = 1; limiter.QueueLimit = 0; });
     options.AddConcurrencyLimiter("invoice-upload", limiter => { limiter.PermitLimit = 3; limiter.QueueLimit = 0; });
+    options.AddPolicy("platform-status", http => RateLimitPartition.GetFixedWindowLimiter(
+        http.Connection.RemoteIpAddress?.ToString() ?? "local", _ => new FixedWindowRateLimiterOptions
+        { PermitLimit = 12, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
     options.AddPolicy("native-auth", http => RateLimitPartition.GetFixedWindowLimiter(
         http.Connection.RemoteIpAddress?.ToString() ?? "local",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 16, Window = TimeSpan.FromMinutes(1) }));
@@ -178,8 +182,8 @@ app.UseRateLimiter();
 app.MapOpenApi("/api/openapi/{documentName}.json");
 app.MapGet("/health/live", () => Results.Ok(new { status = "live" }));
 var enforceRelease = app.Configuration.GetValue<bool>("Operations:RequireProductionReadiness");
-app.MapGet("/health/ready", async (ServiceDb db, IOptionsMonitor<OpenIdConnectOptions> oidc, CancellationToken ct) =>
-    (nativeIdentity || identityConfigured) && (enforceRelease ? await ReleaseGate.IsReady(db, app.Configuration, oidc, app.Logger, ct)
+app.MapGet("/health/ready", async (ServiceDb db, IOptionsMonitor<OpenIdConnectOptions> oidc, ReleaseGate gate, CancellationToken ct) =>
+    (nativeIdentity || identityConfigured) && (enforceRelease ? await gate.Check(db, app.Configuration, oidc, ct) is null
         : await db.Database.CanConnectAsync(ct))
         ? Results.Ok(new { status = "ready" })
         : Results.StatusCode(503));

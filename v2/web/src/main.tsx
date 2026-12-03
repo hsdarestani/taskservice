@@ -261,8 +261,17 @@ function Platform({ session }: { session: Session }) {
   const [reload, setReload] = useState(0);
   const [cursor, setCursor] = useState('');
   const [auditCursor, setAuditCursor] = useState<{ id: string; before: string }>();
+  const [companySearch, setCompanySearch] = useState('');
+  const [companyQuery, setCompanyQuery] = useState('');
+  const [companyLifecycle, setCompanyLifecycle] = useState('');
+  const params = new URLSearchParams();
+  if (section === 'companies') {
+    if (cursor) params.set('cursor', cursor);
+    if (companyQuery) params.set('q', companyQuery);
+    if (companyLifecycle) params.set('lifecycle', companyLifecycle);
+  }
   const overview = useLoad<{ items: PlatformCompany[]; nextCursor?: string }>(session.signedIn
-    ? platformApi + '/overview' + (cursor ? '?cursor=' + encodeURIComponent(cursor) : '') : undefined, reload);
+    ? platformApi + '/overview' + (params.size ? '?' + params : '') : undefined, reload);
   const audit = useLoad<{ items: PlatformAuditEntry[]; next?: { id: string; before: string } }>(overview.data && section === 'audit'
     ? platformApi + '/audit' + (auditCursor ? '?' + new URLSearchParams({ cursor: auditCursor.id, before: auditCursor.before }) : '') : undefined, reload);
   const refresh = () => { setCursor(''); setAuditCursor(undefined); setReload(x => x + 1); };
@@ -279,6 +288,24 @@ function Platform({ session }: { session: Session }) {
     <Notice text={overview.error}/>
     {section === 'companies' && companyFeedback && <p role="status">{companyFeedback}</p>}
     {session.signedIn && !overview.data && !overview.error && <p role="status">{t("Unternehmen werden geladen …")}</p>}
+    {section === 'companies' && session.signedIn && <Panel>
+      <form className="workspace-filters" onSubmit={event => {
+        event.preventDefault(); setCursor(''); setExpandedCompany(null); setCompanyQuery(companySearch.trim());
+      }}>
+        <label>{t('Unternehmen suchen')}<input type="search" maxLength={120} value={companySearch}
+          onChange={event => setCompanySearch(event.currentTarget.value)}/></label>
+        <label>{t('Portalstatus')}<select value={companyLifecycle} onChange={event => {
+          setCursor(''); setExpandedCompany(null); setCompanyLifecycle(event.currentTarget.value);
+        }}>
+          <option value="">{t('Alle Status')}</option>
+          {Object.entries(companyState).map(([state, label]) => <option key={state} value={state}>{t(label)}</option>)}
+        </select></label>
+        <button type="submit" className="primary">{t('Suchen')}</button>
+        {(companyQuery || companyLifecycle) && <button type="button" onClick={() => {
+          setCompanySearch(''); setCompanyQuery(''); setCompanyLifecycle(''); setCursor(''); setExpandedCompany(null);
+        }}>{t('Suche zurücksetzen')}</button>}
+      </form>
+    </Panel>}
     {overview.data && <>
       {section === 'overview' && <><div className="workspace-metrics" aria-label={t("Unternehmen in dieser Ansicht")}>
         <div><Building2 aria-hidden/><span>{t("Unternehmen")}</span><strong>{overview.data.items.length}</strong></div>
@@ -311,7 +338,8 @@ function Platform({ session }: { session: Session }) {
             <p className="muted">{t("Alle Portale, Zugänge und Marken an einem Ort.")}</p></div>
             <span className="company-record-count">{t('{count} erfasst',{count:overview.data.items.length})}</span>
           </div>
-          {overview.data.items.length === 0 && <p className="muted">{t("Es wurden noch keine Unternehmen angelegt.")}</p>}
+          {overview.data.items.length === 0 && <p className="muted">{t(companyQuery || companyLifecycle
+            ? 'Keine passenden Unternehmen gefunden.' : 'Es wurden noch keine Unternehmen angelegt.')}</p>}
           <div className="report-history company-directory">{overview.data.items.map(item =>
             <details key={item.slug} className="company-record" open={expandedCompany === item.slug}
               onToggle={event => {

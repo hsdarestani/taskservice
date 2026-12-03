@@ -26,14 +26,24 @@ public static partial class Endpoints
         group.MapPost("/companies/{slug}/commands", ModifyCompany).WithMetadata(new RequestSizeLimitAttribute(16384));
     }
 
-    private static async Task<IResult> Platform(Guid? cursor, HttpContext http, IConfiguration config, CancellationToken ct)
+    private static async Task<IResult> Platform(Guid? cursor, string? q, string? lifecycle,
+        HttpContext http, IConfiguration config, CancellationToken ct)
     {
         if (Operator(http, config) is null)
             return ApiProblem.Denied();
+        if (q is { Length: > 120 } || lifecycle is not (null or "active" or "suspended" or "deactivated"))
+            return ApiProblem.Error(422, "invalid_company_filter", "Prüfe Suchbegriff und Portalstatus.");
         await using var db = OpenPlatform(config);
         if (db is null)
             return PlatformUnavailable();
         var query = db.Tenants.AsNoTracking();
+        if (!string.IsNullOrWhiteSpace(q))
+        {
+            var term = q.Trim().ToLowerInvariant();
+            query = query.Where(t => t.Name.ToLower().Contains(term) || t.Slug.Contains(term));
+        }
+        if (lifecycle is not null)
+            query = query.Where(t => t.Lifecycle == lifecycle);
         if (cursor is { } after)
             query = query.Where(x => x.Id.CompareTo(after) > 0);
         var rows = await query.OrderBy(x => x.Id).Take(51).ToArrayAsync(ct);

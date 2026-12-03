@@ -31,6 +31,7 @@ public static partial class Endpoints
         group.MapGet("/dispatch", DispatchCalendar);
         group.MapGet("/dispatch/availability", DispatchAvailability);
         group.MapGet("/register", ReadRegister);
+        group.MapGet("/register/assets/{id:guid}/passport", ReadAssetPassport);
         group.MapPost("/register", SaveRegister);
         group.MapGet("/search", SearchWorkspace);
         group.MapGet("/technicians", Technicians);

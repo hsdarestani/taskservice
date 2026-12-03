@@ -32,6 +32,35 @@ public static partial class Endpoints
             Items = rows.Take(50), Next = rows.Count > 50 ? rows[49].Id : (Guid?)null });
     }
 
+    private static async Task<IResult> ReadAssetPassport(ServiceDb db, string slug, Guid id, HttpContext http, CancellationToken ct)
+    {
+        if (await FindTenant(db, slug, ct) is not { } tenant) return ApiProblem.NotFound();
+        await using var tx = await db.ForTenant(tenant.Id, ct);
+        var actor = await Actor.Read(db, tenant, http, ct);
+        if (!actor.IsCompany && !actor.IsTechnician) return ApiProblem.NotFound();
+
+        var policy = await ElectricalFeatures.LoadPolicy(db, tenant, ct);
+        if (!policy.AvailableFor(actor, ElectricalFeatures.Register, false)) return ApiProblem.NotFound();
+        var assets = db.Set<RegisterEntry>().AsNoTracking()
+            .Where(x => x.TenantId == tenant.Id && x.Id == id && x.Kind == "asset");
+        if (actor.IsTechnician)
+        {
+            if (!policy.AvailableFor(actor, ElectricalFeatures.Inspections, false)) return ApiProblem.NotFound();
+            var member = actor.Membership!.Id;
+            var assignedAssets = from inspection in db.Set<Inspection>()
+                                 join request in db.Requests on new { inspection.TenantId, Id = inspection.RequestId }
+                                     equals new { request.TenantId, request.Id }
+                                 where inspection.TenantId == tenant.Id &&
+                                     request.TechnicianId == member && request.State != "cancelled"
+                                 select inspection.AssetId;
+            assets = assets.Where(asset => assignedAssets.Contains(asset.Id));
+        }
+
+        var asset = await assets
+            .Select(x => new { x.Id, x.Label, x.Reference, x.Details, x.Revision }).SingleOrDefaultAsync(ct);
+        return asset is null ? ApiProblem.NotFound() : Results.Ok(asset);
+    }
+
     private static async Task<IResult> SaveRegister(ServiceDb db, string slug, RegisterInput body, HttpContext http, CancellationToken ct)
     {
         if (await FindTenant(db, slug, ct) is not { } tenant) return ApiProblem.NotFound();

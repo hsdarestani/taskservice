@@ -75,7 +75,9 @@ public static partial class Endpoints
             .OrderByDescending(x => x.Revision).Take(30).Select(x => new { x.Revision, x.CreatedAt, x.Checksum }).ToListAsync(ct);
         http.Response.Headers.ETag = Tag(row?.Revision ?? 0);
         return Results.Ok(new { revision = row?.Revision ?? 0, status = row?.Status, template = row?.Template,
-            asset, evidence = row is null ? null : JsonSerializer.Deserialize<InspectionEvidence>(row.Evidence, Json),
+            asset, passportAvailable = row is not null && request.State != "cancelled" &&
+                policy.AvailableFor(actor, ElectricalFeatures.Register, false),
+            evidence = row is null ? null : JsonSerializer.Deserialize<InspectionEvidence>(row.Evidence, Json),
             instrument = row?.InstrumentSnapshot is { } instrumentJson ? JsonSerializer.Deserialize<InstrumentSnapshot>(instrumentJson, Json) : null,
             followUp = row is null ? null : ReadFollowUp(row),
             qualification = new { required = true, mayInspect = row is not null && Covers(qualification, row.Template, false, today), mayReview = row is not null && Covers(qualification, row.Template, true, today) },

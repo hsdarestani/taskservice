@@ -1380,6 +1380,11 @@ public sealed class PlatformTests(Lab lab) : IClassFixture<Lab>
             Assert.Equal(HttpStatusCode.Forbidden, (await lab.Post(staff, path, update, revision: 2)).StatusCode);
             Assert.Equal(HttpStatusCode.Forbidden, (await customer.GetAsync(path + "?parent=" + id)).StatusCode);
             Assert.Equal(HttpStatusCode.Forbidden, (await admin.GetAsync(Lab.TenantUrl("other") + "/register?parent=" + id)).StatusCode);
+            var passport = await staff.GetFromJsonAsync<JsonElement>(path + "/assets/" + id + "/passport");
+            Assert.Equal(id, passport.GetProperty("id").GetGuid());
+            Assert.Equal("Anlage Q20", passport.GetProperty("label").GetString());
+            Assert.False(passport.TryGetProperty("parentId", out _));
+            Assert.Equal(HttpStatusCode.NotFound, (await admin.GetAsync(path + "/assets/" + site + "/passport")).StatusCode);
         }
         finally { Assert.Equal(HttpStatusCode.OK, (await Set("default",revision + 1)).StatusCode); }
         Assert.Equal(HttpStatusCode.NotFound, (await admin.GetAsync(path)).StatusCode);
@@ -1444,6 +1449,8 @@ public sealed class PlatformTests(Lab lab) : IClassFixture<Lab>
             var root = await CreateAsset("customer", null);
             var building = await CreateAsset("building", root);
             var asset = await CreateAsset("asset", building);
+            var passport = lab.Base() + "/register/assets/" + asset + "/passport";
+            Assert.Equal(HttpStatusCode.NotFound, (await tech.GetAsync(passport)).StatusCode);
             Assert.Contains(asset.ToString(), await admin.GetStringAsync(path + "/assets?q=TEST-015"));
             Assert.Equal(HttpStatusCode.Forbidden, (await tech.GetAsync(path + "/assets")).StatusCode);
             Assert.Equal(HttpStatusCode.NotFound, (await customer.GetAsync(path)).StatusCode);
@@ -1454,6 +1461,11 @@ public sealed class PlatformTests(Lab lab) : IClassFixture<Lab>
             var key = Guid.NewGuid().ToString();
             var first = await lab.Post(admin, path + "/commands", Create(asset), key, revision: 0);
             Assert.Equal(HttpStatusCode.Created, first.StatusCode);
+            Assert.Equal(asset, (await tech.GetFromJsonAsync<JsonElement>(passport)).GetProperty("id").GetGuid());
+            Assert.Equal(HttpStatusCode.NotFound, (await otherTech.GetAsync(passport)).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await customer.GetAsync(passport)).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await tech.GetAsync(Lab.TenantUrl("other") +
+                "/register/assets/" + asset + "/passport")).StatusCode);
             Assert.Equal(await first.Content.ReadAsStringAsync(), await (await lab.Post(admin, path + "/commands", Create(asset), key, revision: 0)).Content.ReadAsStringAsync());
             Assert.Equal(HttpStatusCode.PreconditionFailed, (await lab.Post(admin, path + "/commands", Create(asset), revision: 0)).StatusCode);
             object Evidence(string action, string? assessment, string defects, object? registeredInstrument = null) => new { action, registeredInstrument, evidence = new {

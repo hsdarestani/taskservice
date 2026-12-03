@@ -1328,7 +1328,11 @@ public sealed class PlatformTests(Lab lab) : IClassFixture<Lab>
             var planHistory = await admin.GetFromJsonAsync<JsonElement>(schedules + "/" + recurringId + "/history");
             Assert.Equal(2, planHistory.GetProperty("items").GetArrayLength());
             if (Environment.GetEnvironmentVariable("TASKSERVICE_INSPECTION_BROWSER") is { Length: > 0 } browserScript)
-                await lab.RunBrowser(browserScript, invoice: false);
+            {
+                var heldBeforeBrowser = await lab.DemoHeldMail(lab.TenantA);
+                await lab.RunBrowser(browserScript, invoice: false, nativeInspection: true);
+                Assert.Equal(heldBeforeBrowser + 2, await lab.DemoHeldMail(lab.TenantA));
+            }
         }
         finally { Assert.Equal(HttpStatusCode.OK, (await Set("default", featureRevision + 1)).StatusCode); }
         Assert.Equal(HttpStatusCode.NotFound, (await tech.GetAsync(path)).StatusCode);
@@ -1902,7 +1906,39 @@ public sealed class Lab : IAsyncLifetime
         return id;
     }
 
-    public async Task RunBrowser(string script, bool invoice)
+    private async Task<Guid> CreateNativeInspectionFixture(IServiceProvider services, string password)
+    {
+        const string emailSuffix = "@taskservice-demo.invalid";
+        foreach (var (name, role, tenant) in new[]
+        {
+            ("inspection-admin", "admin", "lab"), ("inspection-tech", "technician", "lab"),
+            ("inspection-reviewer", "dispatcher", "lab"), ("inspection-publisher", "dispatcher", "lab"),
+            ("inspection-foreign", "admin", "other"), ("inspection-customer", "customer", ""),
+            ("inspection-stranger", "customer", "")
+        })
+            await OperateNativeAccount(services, new
+            {
+                action = "provision", email = name + emailSuffix, name, role, tenant, password,
+                totpSecretHex = role == "customer" ? null : Convert.ToHexString(RandomNumberGenerator.GetBytes(20))
+            });
+
+        await using var db = new ServiceDb(new DbContextOptionsBuilder<ServiceDb>().UseNpgsql(admin).Options);
+        var technician = await db.Members.SingleAsync(m => m.TenantId == TenantA && m.Name == "inspection-tech");
+        var customerEmail = "inspection-customer" + emailSuffix;
+        var customer = await db.NativeAccounts.SingleAsync(a => a.Email == customerEmail);
+        var customerKey = Actor.SubjectKey("urn:taskservice:local:v1", customer.Id.ToString("D"));
+        var id = await Insert("assigned", technician.Id);
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            UPDATE ts.requests SET customer_key={customerKey}, contact_email={customerEmail}
+            WHERE tenant_id={TenantA} AND id={id};
+            INSERT INTO ts.report_permissions (tenant_id, member_id, permission)
+            SELECT tenant_id, id, CASE name WHEN 'inspection-reviewer' THEN 'report.approve' ELSE 'report.publish' END
+            FROM ts.members WHERE tenant_id={TenantA} AND name IN ('inspection-reviewer','inspection-publisher');
+            """);
+        return id;
+    }
+
+    public async Task RunBrowser(string script, bool invoice, bool nativeInspection = false)
     {
         var webRoot = Environment.GetEnvironmentVariable("TASKSERVICE_BROWSER_WEBROOT")
             ?? throw new InvalidOperationException("Provide the absolute path to the built web application.");
@@ -1912,16 +1948,26 @@ public sealed class Lab : IAsyncLifetime
         names.AddIpAddress(IPAddress.Loopback);
         certificateRequest.CertificateExtensions.Add(names.Build());
         using var certificate = certificateRequest.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-1), DateTimeOffset.UtcNow.AddHours(1));
+        using var nativeEnvironment = nativeInspection ? new TestEnvironment(new()
+        {
+            ["Identity__Mode"] = "native", ["Demo__Enabled"] = "true", ["Identity__DemoPasswordOnly"] = "true",
+            ["Mail__DeliveryMode"] = "disabled"
+        }) : null;
         await using var browserHost = factory.WithWebHostBuilder(builder =>
         {
             builder.UseWebRoot(webRoot);
             builder.ConfigureKestrel(server => server.Listen(IPAddress.Loopback, 0, listen => listen.UseHttps(certificate)));
+            if (nativeInspection)
+                builder.ConfigureServices(services =>
+                    services.PostConfigure<AuthenticationOptions>(o => o.DefaultAuthenticateScheme = IdentitySessions.Selector));
         });
         browserHost.UseKestrel();
         browserHost.StartServer();
         var origin = browserHost.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!
             .Addresses.Single(x => x.StartsWith("https://127.0.0.1:", StringComparison.Ordinal));
-        var id = await Insert(invoice ? "in_progress" : "assigned", TechA);
+        var password = nativeInspection ? Convert.ToHexString(RandomNumberGenerator.GetBytes(24)) : null;
+        var id = password is null ? await Insert(invoice ? "in_progress" : "assigned", TechA)
+            : await CreateNativeInspectionFixture(browserHost.Services, password);
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
         var scanner = LocalClamAv() ?? new FixtureInvoiceScanner(clean: true);
         var dispatch = Task.Run(async () =>
@@ -1940,6 +1986,8 @@ public sealed class Lab : IAsyncLifetime
         args.ArgumentList.Add(script);
         args.Environment["TASKSERVICE_BROWSER_BASE"] = origin;
         args.Environment["TASKSERVICE_BROWSER_REQUEST"] = id.ToString();
+        if (password is not null)
+            args.Environment["TASKSERVICE_BROWSER_PASSWORD"] = password;
         using var browser = Process.Start(args) ?? throw new InvalidOperationException("Could not start Playwright.");
         var stdout = browser.StandardOutput.ReadToEndAsync(timeout.Token);
         var stderr = browser.StandardError.ReadToEndAsync(timeout.Token);

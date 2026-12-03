@@ -5,12 +5,15 @@ import subprocess
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 from pathlib import Path
+from urllib.parse import parse_qs, urlencode, urlsplit
 from playwright.sync_api import expect, sync_playwright
 from contrast_checks import assert_contrast
 
 origin = os.environ["TASKSERVICE_BROWSER_BASE"]
 assert origin.startswith("https://127.0.0.1:")
 request_id = os.environ["TASKSERVICE_BROWSER_REQUEST"]
+password = os.environ["TASKSERVICE_BROWSER_PASSWORD"]
+company_path = "/unternehmen/lab/betrieb"
 output = Path(os.environ.get("TASKSERVICE_BROWSER_OUTPUT", "."))
 output.mkdir(parents=True, exist_ok=True)
 
@@ -18,11 +21,25 @@ with sync_playwright() as p:
     browser = p.chromium.launch(executable_path=os.environ.get("TASKSERVICE_CHROMIUM"),
         args=["--no-sandbox", "--ignore-certificate-errors"])
 
-    def open_as(subject, portal, mobile=False):
-        context = browser.new_context(viewport={"width": 390 if mobile else 1366, "height": 900},
-            ignore_https_errors=True, extra_http_headers={"X-Test-Subject": subject, "X-Test-Mfa": "1"})
+    def sign_in(subject, width, path, workforce=True):
+        context = browser.new_context(viewport={"width": width, "height": 900}, ignore_https_errors=True)
         page = context.new_page()
-        page.goto(f"{origin}/unternehmen/lab/{portal}/anfragen/{request_id}", wait_until="domcontentloaded")
+        query = {"returnTo": path}
+        if workforce:
+            query["mode"] = "workforce"
+        page.goto(f"{origin}/anmelden?{urlencode(query)}", wait_until="domcontentloaded")
+        page.get_by_label("E-Mail-Adresse").fill(f"inspection-{subject}@taskservice-demo.invalid")
+        page.get_by_label("Passwort", exact=True).fill(password)
+        page.get_by_role("button", name="Anmelden", exact=True).click()
+        page.wait_for_url(origin + path)
+        session = page.request.get(origin + "/api/v1/session" + ("?session=workforce" if workforce else "")).json()
+        assert session["signedIn"] and session["native"] and session["demo"] and not session["mailEnabled"]
+        expected_cookie = "__Host-taskservice-workforce" if workforce else "__Host-taskservice"
+        assert any(c["name"] == expected_cookie and c["httpOnly"] and c["secure"] for c in context.cookies())
+        return context, page
+
+    def open_as(subject, portal, mobile=False):
+        context, page = sign_in(subject, 390 if mobile else 1440, f"/unternehmen/lab/{portal}/anfragen/{request_id}")
         if mobile:
             page.get_by_role("combobox", name="Bereich des Servicevorgangs").select_option("inspection")
         else:
@@ -31,24 +48,64 @@ with sync_playwright() as p:
         expect(panel.get_by_role("heading", name="Elektroprüfung")).to_be_visible()
         return context, page, panel
 
-    register = browser.new_context(viewport={"width":1366,"height":900}, ignore_https_errors=True,
-        extra_http_headers={"X-Test-Subject":"admin-a","X-Test-Mfa":"1"})
-    rp = register.new_page()
-    rp.goto(origin + "/unternehmen/lab/betrieb#qualifications", wait_until="domcontentloaded")
+    def publish_current(filename, reason):
+        preview = pub.get_by_role("link", name="Kundenfassung zur Prüfung herunterladen").first
+        path = urlsplit(preview.get_attribute("href")).path
+        with publish_page.expect_download() as download:
+            preview.click()
+        destination = output / filename
+        download.value.save_as(destination)
+        digest = hashlib.sha256(destination.read_bytes()).hexdigest()
+        expect(pub.get_by_text("SHA-256: " + digest, exact=True)).to_be_visible()
+        pub.get_by_label("Begründung der Veröffentlichung / des Widerrufs").fill(reason)
+        pub.get_by_label("Ich habe die aktuelle Kundenfassung geprüft und bestätige die Weitergabe an das zugeordnete Kundenkonto.").check()
+        publish_page.once("dialog", lambda dialog: dialog.accept())
+        pub.get_by_role("button", name="Kundenfassung veröffentlichen").click()
+        expect(pub.get_by_text(f"Veröffentlichte Kundenfassung · Dokumentversion {path.split('/')[-2]}", exact=True)).to_be_visible()
+        return path, destination
+
+    def extract_and_render(file):
+        extracted = subprocess.check_output(["pdftotext", "-layout", str(file), "-"], text=True)
+        pages = [page for page in extracted.split("\f") if page.strip()]
+        assert len(pages) >= 2, file.name
+        for number, content in enumerate(pages, start=1):
+            assert f"Seite {number} von {len(pages)}" in content, (file.name, number)
+        subprocess.run(["pdftoppm", "-scale-to", "1200", "-png", str(file), str(file.with_suffix(""))], check=True)
+        return extracted
+
+    today = datetime.now(ZoneInfo("Europe/Berlin")).date()
+    register, rp = sign_in("admin", 1440, company_path)
+    rp.goto(origin + company_path + "#register", wait_until="domcontentloaded")
+    records = rp.locator(".asset-register")
+    for label in ("Inspection browser customer", "Inspection browser building", "Inspection browser asset"):
+        records.get_by_role("button", name="Anlegen", exact=True).click()
+        records.get_by_label("Bezeichnung").fill(label)
+        records.get_by_label("Referenz / Kennzeichen").fill("BROWSER-015")
+        records.get_by_label("Beschreibung").fill("Synthetic browser register")
+        records.get_by_role("button", name="Speichern", exact=True).click()
+        expect(records.get_by_role("heading", name=label, exact=True)).to_be_visible()
+    expect(records.get_by_role("img", name="QR-Code zum geschützten Anlagenpass")).to_be_visible()
+    asset_id = parse_qs(urlsplit(rp.url).query)["register"][0]
+    rp.goto(origin + company_path + "#qualifications", wait_until="domcontentloaded")
     qualifications = rp.locator(".qualification-register")
     expect(qualifications.get_by_role("heading", name="Qualifikationen und Prüfberechtigungen")).to_be_visible()
     rp.get_by_role("combobox", name="Sprache").select_option("en")
-    qualifications.get_by_label("Search employees").fill("tech-a")
-    member = qualifications.locator(".instrument-row").filter(has=rp.get_by_text("tech-a", exact=True))
-    member.get_by_role("button", name="Edit qualification").click()
-    form = qualifications.locator("form")
-    expect(form.get_by_label("Periodic inspection", exact=True)).to_be_checked()
-    expect(form.get_by_label("Document inspection", exact=True)).to_be_checked()
-    form.get_by_label("Evidence / reference").fill("QUAL-BROWSER-018")
-    form.get_by_role("button", name="Save", exact=True).click()
-    expect(member.get_by_text("QUAL-BROWSER-018", exact=False)).to_be_visible()
-    member.get_by_role("button", name="Qualification history").click()
-    expect(qualifications.get_by_role("heading", name="Qualification history · tech-a")).to_be_visible()
+    for person, permission in (("tech", "Document inspection"), ("reviewer", "Approve inspection documentation")):
+        name = f"inspection-{person}"
+        qualifications.get_by_label("Search employees").fill(name)
+        member = qualifications.locator(".instrument-row").filter(has=rp.get_by_text(name, exact=True))
+        member.get_by_role("button", name="Edit qualification").click()
+        form = qualifications.locator("form")
+        form.get_by_label("Qualification title").fill("Synthetic inspection qualification")
+        form.get_by_label("Evidence / reference").fill("QUAL-BROWSER-018")
+        form.get_by_label("Valid from").fill(str(today - timedelta(days=5)))
+        form.get_by_label("Valid until").fill(str(today + timedelta(days=30)))
+        form.get_by_label("Periodic inspection", exact=True).check()
+        form.get_by_label(permission, exact=True).check()
+        form.get_by_role("button", name="Save", exact=True).click()
+        expect(member.get_by_text("QUAL-BROWSER-018", exact=False)).to_be_visible()
+        member.get_by_role("button", name="Qualification history").click()
+        expect(qualifications.get_by_role("heading", name=f"Qualification history · {name}")).to_be_visible()
     rp.get_by_role("combobox", name="Language").select_option("de")
     rp.goto(origin + "/unternehmen/lab/betrieb#instruments", wait_until="domcontentloaded")
     area = rp.locator(".instrument-register")
@@ -58,7 +115,6 @@ with sync_playwright() as p:
     area.get_by_label("Test instrument", exact=True).fill("Browser QA meter")
     area.get_by_label("Serial number", exact=True).fill("QA-BROWSER-017")
     area.get_by_label("Calibration evidence / reference").fill("CAL-BROWSER-017")
-    today = datetime.now(ZoneInfo("Europe/Berlin")).date()
     area.get_by_label("Calibrated on").fill(str(today - timedelta(days=5)))
     area.get_by_label("Valid until").fill(str(today + timedelta(days=30)))
     area.get_by_role("button", name="Save", exact=True).click()
@@ -67,15 +123,15 @@ with sync_playwright() as p:
     expect(area.get_by_role("heading", name="Calibration history · QA-BROWSER-017")).to_be_visible()
     register.close()
 
-    admin, page, panel = open_as("admin-a", "betrieb")
-    panel.get_by_label("Anlage suchen").fill("Inspection QA asset")
-    panel.get_by_label("Anlage", exact=True).select_option(label="Inspection QA asset · TEST-015")
+    admin, page, panel = open_as("admin", "betrieb")
+    panel.get_by_label("Anlage suchen").fill("Inspection browser asset")
+    panel.get_by_label("Anlage", exact=True).select_option(label="Inspection browser asset · BROWSER-015")
     panel.get_by_label("Prüfart").select_option("periodic")
     panel.get_by_role("button", name="Prüfung anlegen").click()
     expect(panel.get_by_label("Messgerät", exact=True)).to_be_visible()
     admin.close()
 
-    tech, page, panel = open_as("tech-a", "technik", mobile=True)
+    tech, page, panel = open_as("tech", "technik", mobile=True)
     page.get_by_role("combobox", name="Darstellung").select_option("dark")
     expect(page.locator("html")).to_have_attribute("data-theme", "dark")
     page.get_by_role("combobox", name="Sprache").select_option("en")
@@ -85,10 +141,11 @@ with sync_playwright() as p:
     panel.get_by_label("Registered test instrument").select_option(label="Browser QA meter · QA-BROWSER-017")
     expect(panel.get_by_label("Test instrument", exact=True)).to_have_value("Browser QA meter")
     expect(panel.get_by_label("Instrument identifier / serial number")).to_have_value("QA-BROWSER-017")
-    panel.get_by_role("button", name="Add measurement").click()
-    panel.get_by_label("Quantity / measurement point").fill("Synthetic quantity")
-    panel.get_by_label("Measured value").fill("1.25")
-    panel.get_by_label("Unit", exact=True).fill("V")
+    for measurement in range(1, 21):
+        panel.get_by_role("button", name="Add measurement").click()
+        panel.get_by_label("Quantity / measurement point").last.fill(f"Synthetic measurement {measurement:02d}")
+        panel.get_by_label("Measured value").last.fill("1.25")
+        panel.get_by_label("Unit", exact=True).last.fill("V")
     panel.get_by_label("Professional assessment and test conditions").fill("Synthetic observation")
     panel.get_by_label("Assessment by the inspecting person").select_option("fail")
     panel.get_by_label("Defects and findings").fill("Synthetic defect")
@@ -101,7 +158,7 @@ with sync_playwright() as p:
     expect(panel.get_by_role("button", name="Approve documentation")).to_have_count(0)
     tech.close()
 
-    reviewer, page, panel = open_as("report-reviewer", "betrieb")
+    reviewer, page, panel = open_as("reviewer", "betrieb")
     expect(panel.get_by_label("Beurteilung durch die prüfende Person")).to_have_value("fail")
     expect(panel.get_by_text("CAL-BROWSER-017", exact=False).first).to_be_visible()
     panel.get_by_label("Begründung der Prüfentscheidung").fill("Synthetic independent review")
@@ -115,6 +172,7 @@ with sync_playwright() as p:
     assert_contrast(page, [".inspection-panel h2", ".inspection-panel h3", ".inspection-panel label"])
     archive = panel.get_by_role("link", name="Prüfprotokoll herunterladen")
     expect(archive).to_have_count(1)
+    internal_path = urlsplit(archive.get_attribute("href")).path
     with page.expect_download() as download:
         archive.click()
     first_pdf = output / "inspection-original.pdf"
@@ -124,13 +182,37 @@ with sync_playwright() as p:
     page.screenshot(path=output / "inspection-reviewed-desktop.png")
     reviewer.close()
 
-    tech, page, panel = open_as("tech-a", "technik", mobile=True)
+    publisher, publish_page = sign_in("publisher", 1024, company_path + f"/anfragen/{request_id}")
+    publish_page.get_by_role("tab", name="Kundenprotokoll", exact=True).click()
+    pub = publish_page.locator(".inspection-publication")
+    expect(pub.get_by_role("heading", name="Prüfprotokolle für Kunden")).to_be_visible()
+    initial_path, initial_preview = publish_current("inspection-customer-initial.pdf", "Synthetic initial publication")
+    initial_text = extract_and_render(initial_preview)
+    assert "Synthetic measurement 20" in initial_text
+    assert "inspection-reviewer" not in initial_text
+
+    customer_path = f"/unternehmen/lab/anfragen/{request_id}"
+    cust, cp = sign_in("customer", 768, customer_path, workforce=False)
+    assert cp.request.get(origin + internal_path).status == 404
+    assert cp.request.get(origin + "/api/v1/tenants/lab/register?parent=" + asset_id).status == 403
+    response = cp.request.get(origin + initial_path)
+    assert response.ok and response.body() == initial_preview.read_bytes()
+    assert "no-store" in response.headers["cache-control"]
+    stranger, sp = sign_in("stranger", 768, "/unternehmen/lab/konto", workforce=False)
+    assert sp.request.get(origin + initial_path).status == 404
+    stranger.close()
+    foreign, fp = sign_in("foreign", 1024, "/unternehmen/other/betrieb")
+    assert fp.request.get(origin + initial_path + "?session=workforce").status == 404
+    assert fp.request.get(origin + initial_path.replace("/tenants/lab/", "/tenants/other/") + "?session=workforce").status == 404
+    foreign.close()
+
+    tech, page, panel = open_as("tech", "technik", mobile=True)
     panel.get_by_label("Durchgeführte Maßnahmen und Nachweise").fill("Synthetic correction evidence")
     panel.get_by_role("button", name="Maßnahmen dokumentieren").click()
     expect(panel.get_by_role("heading", name="Mängelbeseitigung · Maßnahmen dokumentiert")).to_be_visible()
     tech.close()
 
-    reviewer, page, panel = open_as("report-reviewer", "betrieb")
+    reviewer, page, panel = open_as("reviewer", "betrieb")
     panel.get_by_label("Begründung der Prüfentscheidung").fill("Synthetic review of corrective documentation")
     panel.get_by_label("Ich bestätige die fachliche Prüfung der Dokumentation.").check()
     page.once("dialog", lambda dialog: dialog.accept())
@@ -148,49 +230,36 @@ with sync_playwright() as p:
     download.value.save_as(unchanged)
     assert hashlib.sha256(unchanged.read_bytes()).hexdigest() == original_hash
     for file in (first_pdf, corrected_pdf):
-        extracted = subprocess.check_output(["pdftotext", str(file), "-"], text=True)
-        for term in ("Elektroprüfprotokoll", "NICHT BESTANDEN", "QA-BROWSER-017", "QUAL-BROWSER-018", "report-reviewer"):
+        extracted = extract_and_render(file)
+        for term in ("Elektroprüfprotokoll", "NICHT BESTANDEN", "QA-BROWSER-017", "QUAL-BROWSER-018", "inspection-reviewer", "Synthetic measurement 20"):
             assert term in extracted, (term, file.name)
         if file == corrected_pdf:
             assert "Synthetic correction evidence" in extracted
-        subprocess.run(["pdftoppm", "-f", "1", "-l", "1", "-scale-to", "1200", "-png", str(file), str(file.with_suffix(""))], check=True)
     expect(panel.get_by_label("Beurteilung durch die prüfende Person")).to_have_value("fail")
     reviewer.close()
 
-    publisher = browser.new_context(viewport={"width":1366,"height":900}, ignore_https_errors=True,
-        extra_http_headers={"X-Test-Subject":"report-publisher","X-Test-Mfa":"1"})
-    publish_page = publisher.new_page()
-    publish_page.goto(f"{origin}/unternehmen/lab/betrieb/anfragen/{request_id}", wait_until="domcontentloaded")
-    publish_page.get_by_role("tab", name="Kundenprotokoll", exact=True).click()
-    pub = publish_page.locator(".inspection-publication")
-    expect(pub.get_by_role("heading", name="Prüfprotokolle für Kunden")).to_be_visible()
-    with publish_page.expect_download() as download:
-        pub.get_by_role("link", name="Kundenfassung zur Prüfung herunterladen").first.click()
-    customer_pdf = output / "inspection-customer-preview.pdf"
-    download.value.save_as(customer_pdf)
-    extracted = subprocess.check_output(["pdftotext", str(customer_pdf), "-"], text=True)
-    for term in ("Kundenfassung", "NICHT BESTANDEN", "QA-BROWSER-017", "Synthetic correction evidence"):
+    pub.get_by_role("button", name="Aktualisieren").click()
+    expect(pub.get_by_role("link", name="Kundenfassung zur Prüfung herunterladen")).to_have_count(2)
+    replacement_path, customer_pdf = publish_current("inspection-customer-preview.pdf", "Synthetic replacement publication")
+    extracted = extract_and_render(customer_pdf)
+    for term in ("Kundenfassung", "NICHT BESTANDEN", "QA-BROWSER-017", "Synthetic correction evidence", "Synthetic measurement 20"):
         assert term in extracted, term
-    for private in ("QUAL-BROWSER-018", "CAL-BROWSER-017", "report-reviewer", "Synthetic independent review", "Synthetic review of corrective documentation"):
+    for private in ("QUAL-BROWSER-018", "CAL-BROWSER-017", "inspection-reviewer", "Synthetic independent review", "Synthetic review of corrective documentation"):
         assert private not in extracted, private
-    pub.get_by_label("Begründung der Veröffentlichung / des Widerrufs").fill("Synthetic browser publication")
-    pub.get_by_label("Ich habe die aktuelle Kundenfassung geprüft und bestätige die Weitergabe an das zugeordnete Kundenkonto.").check()
-    publish_page.once("dialog", lambda dialog: dialog.accept())
-    pub.get_by_role("button", name="Kundenfassung veröffentlichen").click()
-    expect(pub.get_by_text("Veröffentlichte Kundenfassung", exact=False)).to_be_visible()
-
-    cust = browser.new_context(viewport={"width":1366,"height":900}, ignore_https_errors=True,
-        extra_http_headers={"X-Test-Subject":"customer-a"})
-    cp = cust.new_page()
-    cp.goto(f"{origin}/unternehmen/lab/anfragen/{request_id}", wait_until="domcontentloaded")
-    cp.get_by_role("tab", name="Kundenprotokoll", exact=True).click()
+    assert replacement_path != initial_path and cp.request.get(origin + initial_path).status == 404
+    assert publish_page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    publish_page.screenshot(path=output / "inspection-publication-company-1024.png")
+    customer_sections = cp.get_by_role("combobox", name="Bereich des Servicevorgangs")
+    customer_sections.select_option("inspection-publication")
     customer_area = cp.locator(".inspection-publication")
-    expect(cp.get_by_role("tab", name="Elektroprüfung", exact=True)).to_have_count(0)
+    expect(customer_sections.get_by_role("option", name="Elektroprüfung", exact=True)).to_have_count(0)
     with cp.expect_download() as download:
         customer_area.get_by_role("link", name="Kundenprotokoll herunterladen").click()
     delivered = output / "inspection-customer-delivered.pdf"
     download.value.save_as(delivered)
     assert delivered.read_bytes() == customer_pdf.read_bytes()
+    assert cp.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    cp.screenshot(path=output / "inspection-publication-customer-768.png")
     pub.get_by_label("Begründung der Veröffentlichung / des Widerrufs").fill("Synthetic revocation")
     publish_page.once("dialog", lambda dialog: dialog.accept())
     pub.get_by_role("button", name="Kundenzugriff widerrufen").click()
@@ -198,12 +267,11 @@ with sync_playwright() as p:
     customer_area.get_by_role("button", name="Aktualisieren").click()
     expect(customer_area.get_by_role("link", name="Kundenprotokoll herunterladen")).to_have_count(0)
     expect(customer_area.get_by_text("Hier erscheint Ihr Prüfprotokoll, sobald es veröffentlicht wurde.")).to_be_visible()
+    assert cp.request.get(origin + replacement_path).status == 404
     cust.close()
     publisher.close()
 
-    planner = browser.new_context(viewport={"width":390,"height":844}, ignore_https_errors=True,
-        extra_http_headers={"X-Test-Subject":"admin-a","X-Test-Mfa":"1"})
-    plan_page = planner.new_page()
+    planner, plan_page = sign_in("admin", 390, company_path)
     plan_page.goto(origin + "/unternehmen/lab/betrieb#inspection-schedules", wait_until="domcontentloaded")
     planning = plan_page.locator(".inspection-schedules")
     expect(planning.get_by_role("heading", name="Prüfplanung und Fälligkeiten")).to_be_visible()
@@ -222,4 +290,4 @@ with sync_playwright() as p:
     assert_contrast(plan_page, [".inspection-schedules h2", ".inspection-schedules label", ".inspection-schedules .badge", ".inspection-schedules .primary"])
     planner.close()
     browser.close()
-print("Inspection creation, dark mobile measurement entry and independent review passed.")
+print("Native-session inspection, multi-page PDF archives, customer replacement/revocation and deadline planning passed.")

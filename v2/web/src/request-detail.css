@@ -162,3 +162,8 @@
 .ticket-timeline-empty {font-size:12px;line-height:1.6;color:var(--ts-mode-fg-7b8ba3,#7b8ba3);background:var(--ts-mode-bg-f7f9fc,#f7f9fc);border:1px dashed var(--ts-mode-edge-dce6f0,#dce6f0);border-radius:10px;padding:14px 13px;margin:0;}
 .request-workspace .ticket-focus-view > .panel {padding:clamp(22px,3.2vw,32px);}
 .request-workspace .ticket-focus-view > .panel .panel-heading {padding-bottom:13px;border-bottom:1px solid var(--ts-mode-edge-edf1f7,#edf1f7);}
+.request-priority {
+  display: block;
+  margin-block-start: .25rem;
+  font-weight: 650;
+}

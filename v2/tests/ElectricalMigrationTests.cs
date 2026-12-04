@@ -31,6 +31,12 @@ public static class MigrationChecks
             await db.Database.MigrateAsync();
             Assert.Equal("garden", await db.Requests.Select(r => r.ServiceCategory).SingleAsync());
             Assert.Equal("custom", await db.Tenants.Select(t => t.PlanCode).SingleAsync());
+            Assert.Equal("normal", await db.Requests.Select(r => r.Priority).SingleAsync());
+            await db.Database.ExecuteSqlRawAsync("UPDATE ts.requests SET priority='urgent'");
+            var priorityRollback = await Assert.ThrowsAsync<PostgresException>(() => db.Database.MigrateAsync(previous));
+            Assert.Contains("non-default dispatch priorities", priorityRollback.MessageText);
+            Assert.Equal("urgent", await db.Requests.Select(r => r.Priority).SingleAsync());
+            await db.Database.ExecuteSqlRawAsync("UPDATE ts.requests SET priority='normal'");
             await db.Database.ExecuteSqlRawAsync("UPDATE ts.requests SET service_category='installation'");
             await Assert.ThrowsAsync<PostgresException>(() => db.Database.MigrateAsync(previous));
             Assert.Equal("installation", await db.Requests.Select(r => r.ServiceCategory).SingleAsync());

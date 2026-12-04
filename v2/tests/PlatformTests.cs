@@ -449,6 +449,27 @@ public sealed class PlatformTests(Lab lab) : IClassFixture<Lab>
         Assert.Equal(HttpStatusCode.Forbidden, (await technician.GetAsync(url + "dispatch")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await customer.GetAsync(url + "triage")).StatusCode);
         Assert.Equal(HttpStatusCode.UnprocessableEntity, (await company.GetAsync(url + "completed")).StatusCode);
+        var request = lab.Base() + "/requests/" + dispatch;
+        var body = new { action = "set_priority", priority = "urgent" };
+        Assert.Equal(HttpStatusCode.Forbidden, (await lab.Post(technician, request + "/commands", body, revision: 1)).StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await lab.Post(company, request + "/commands",
+            new { action = "set_priority", priority = "other" }, revision: 1)).StatusCode);
+        var key = Guid.NewGuid().ToString();
+        Assert.Equal(HttpStatusCode.OK, (await lab.Post(company, request + "/commands", body, key, revision: 1)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await lab.Post(company, request + "/commands", body, key, revision: 1)).StatusCode);
+        Assert.Equal(HttpStatusCode.PreconditionFailed, (await lab.Post(company, request + "/commands", body, revision: 1)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await lab.Post(company, lab.Base() + "/requests/" + completed + "/commands",
+            body, revision: 1)).StatusCode);
+        Assert.Contains(dispatch, await Read("priority&priority=urgent"));
+        Assert.DoesNotContain(triage, await Read("priority"));
+        Assert.DoesNotContain(foreign, await Read("priority"));
+        Assert.Equal(HttpStatusCode.Forbidden, (await technician.GetAsync(url + "priority")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await customer.GetAsync(lab.Base() + "/requests?view=mine&priority=urgent")).StatusCode);
+        Assert.Equal("urgent", (await company.GetFromJsonAsync<JsonElement>(request)).GetProperty("priority").GetString());
+        var assignedView = await technician.GetFromJsonAsync<JsonElement>(request);
+        Assert.Equal(JsonValueKind.Null, assignedView.GetProperty("priority").ValueKind);
+        Assert.False(assignedView.GetProperty("canChangePriority").GetBoolean());
+        Assert.Empty(assignedView.GetProperty("history").EnumerateArray());
 
         async Task<Guid[]> Read(string queue) =>
             (await company.GetFromJsonAsync<JsonElement>(url + queue + "&q=Testvorgang"))

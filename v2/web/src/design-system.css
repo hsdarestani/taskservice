@@ -19,7 +19,9 @@
 }
 .theme-control:focus-within { outline:2px solid var(--ts-ring); outline-offset:2px; }
 .theme-control select:focus-visible { outline:0; box-shadow:none; }
-.workspace-top-actions { flex-wrap:wrap; }
+.workspace-top > .workspace-top-actions { flex:0 1 auto; min-width:0; justify-content:flex-end; flex-wrap:wrap; }
+.workspace-breadcrumb > :is(span,svg) { flex-shrink:0; }
+.workspace-main { scroll-margin-block-start:5rem; }
 .workspace-top-actions > * { min-width:0; }
 .bar > .theme-control { margin-inline-start:auto; }
 :where(.panel,.ticket-surface,.request-dialog,.ws-search-dialog) :where(input,select,textarea) {
@@ -79,7 +81,12 @@ dialog[open] { animation:ts-dialog-enter var(--ts-duration-normal) var(--ts-ease
 :root[data-theme="dark"] .badge.under_review,:root[data-theme="dark"] .badge.triage,
 :root[data-theme="dark"] .badge.awaiting_customer,:root[data-theme="dark"] .badge.delayed { background:#3a3120; color:#ffe0a3; }
 :root[data-theme="dark"] .badge.cancelled { background:#412934; color:#ffb4c4; }
+@media(max-width:1120px) {
+  .workspace-top { height:auto; padding-block:8px; }
+  .workspace-top > .workspace-breadcrumb { flex:1 1 11rem; }
+}
 @media(max-width:600px) {
+  .workspace-main { scroll-margin-block-start:0; }
   .theme-control { min-height:40px; padding-inline:7px; gap:4px; }
   .theme-control select { min-height:38px; font-size:12px; }
   .workspace-top-actions { row-gap:5px; }

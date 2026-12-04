@@ -1762,10 +1762,15 @@ public sealed class PlatformTests(Lab lab) : IClassFixture<Lab>
             {
                 var heldBeforeBrowser = await lab.DemoHeldMail(lab.TenantA);
                 await lab.RunBrowser(browserScript, invoice: false, nativeInspection: true);
-                Assert.Equal(heldBeforeBrowser + 4, await lab.DemoHeldMail(lab.TenantA));
+                Assert.Equal(heldBeforeBrowser + 9, await lab.DemoHeldMail(lab.TenantA));
             }
         }
-        finally { Assert.Equal(HttpStatusCode.OK, (await Set("default", featureRevision + 1)).StatusCode); }
+        finally
+        {
+            var currentRevision = (await owner.GetFromJsonAsync<JsonElement>(company + "/features"))
+                .GetProperty("revision").GetInt32();
+            Assert.Equal(HttpStatusCode.OK, (await Set("default", currentRevision)).StatusCode);
+        }
         Assert.Equal(HttpStatusCode.NotFound, (await tech.GetAsync(path)).StatusCode);
     }
 
@@ -2606,8 +2611,15 @@ public sealed class Lab : IAsyncLifetime
         var origin = browserHost.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!
             .Addresses.Single(x => x.StartsWith("https://127.0.0.1:", StringComparison.Ordinal));
         var password = nativeInspection ? Convert.ToHexString(RandomNumberGenerator.GetBytes(24)) : null;
+        var platformTotp = nativeInspection ? Convert.ToHexString(RandomNumberGenerator.GetBytes(20)) : null;
         var (id, reinspection) = password is null ? (await Insert(invoice ? "in_progress" : "assigned", TechA), Guid.Empty)
             : await CreateNativeInspectionFixture(browserHost.Services, password);
+        if (nativeInspection)
+            await OperateNativeAccount(browserHost.Services, new
+            {
+                action = "provision", email = "inspection-platform@taskservice-demo.invalid", role = "platform",
+                password, totpSecretHex = platformTotp
+            });
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
         var scanner = LocalClamAv() ?? new FixtureInvoiceScanner(clean: true);
         var dispatch = Task.Run(async () =>
@@ -2631,6 +2643,7 @@ public sealed class Lab : IAsyncLifetime
         if (password is not null)
         {
             args.Environment["TASKSERVICE_BROWSER_PASSWORD"] = password;
+            args.Environment["TASKSERVICE_BROWSER_PLATFORM_TOTP"] = platformTotp;
             args.Environment["TASKSERVICE_BROWSER_REINSPECTION_REQUEST"] = reinspection.ToString();
         }
         using var browser = Process.Start(args) ?? throw new InvalidOperationException("Could not start Playwright.");

@@ -2,7 +2,6 @@ import { useLocale, textFor } from './locale';
 
 // Shared product UI copy; user-entered names, form content and API errors remain unchanged.
 const english: Record<string,string> = {
-  "Alle Status": "All statuses",
   "Priorität": "Priority",
   "Alle Prioritäten": "All priorities",
   "Hoch": "High",

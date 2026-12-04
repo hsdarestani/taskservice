@@ -6,7 +6,7 @@ namespace TaskService;
 public static partial class Endpoints
 {
     private static async Task<IResult> DispatchAvailability(ServiceDb db, string slug, string start, string end,
-        string? startFold, string? endFold, Guid? cursor, HttpContext http, CancellationToken ct)
+        string? startFold, string? endFold, Guid? cursor, Guid? requestId, HttpContext http, CancellationToken ct)
     {
         if (await FindTenant(db, slug, ct) is not { } tenant) return ApiProblem.NotFound();
         await using var tx = await db.ForTenant(tenant.Id, ct);
@@ -21,10 +21,18 @@ public static partial class Endpoints
         var from = localStart.ToUniversalTime();
         var until = localEnd.ToUniversalTime();
         var members = db.Members.AsNoTracking().Where(m => m.TenantId == tenant.Id && m.Role == "technician" && m.Active);
+        if (requestId is { } id)
+        {
+            var request = await FindRequest(db, tenant, id, ct);
+            if (request?.TechnicianId is not { } technician || request.State is not ("assigned" or "scheduled"))
+                return ApiProblem.NotFound();
+            members = members.Where(m => m.Id == technician);
+        }
         if (cursor is { } after) members = members.Where(m => m.Id.CompareTo(after) > 0);
         var rows = await members.OrderBy(m => m.Id).Take(51).Select(m => new { m.Id, m.Name,
             Booked = db.Appointments.Any(a => a.TenantId == tenant.Id && a.TechnicianId == m.Id &&
-                !a.Cancelled && a.StartsAt < until && a.EndsAt > from) }).ToListAsync(ct);
+                !a.Cancelled && a.StartsAt < until && a.EndsAt > from &&
+                (!requestId.HasValue || a.RequestId != requestId)) }).ToListAsync(ct);
         return Results.Ok(new { Items = rows.Take(50), Next = rows.Count > 50 ? rows[49].Id : (Guid?)null });
     }
 

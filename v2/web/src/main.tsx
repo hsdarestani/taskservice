@@ -140,7 +140,8 @@ function App() {
     : requestId && isClaimLink
     ? <ClaimRequest session={session.data} id={requestId}/>
     : passportId ? <AssetPassport api={api} id={passportId}/>
-    : requestId ? <RequestDetail session={session.data} id={requestId} portal={portal}/>
+    : requestId ? <RequestDetail session={session.data} id={requestId} portal={portal}
+        canCheckAvailability={portal === 'company' && !!company.data?.dispatchAvailable}/>
     : portal === 'platform' ? <Platform session={session.data}/>
     : company.data && portal !== 'customer'
       ? <Dashboard company={company.data} session={session.data} portal={portal}/>
@@ -553,13 +554,14 @@ function Dashboard({ company, session, portal }: { company: Company; session: Se
           {availableQueues.map(key => <option key={key} value={key}>{t(documentQueueLinks[key].label)}</option>)}
         </select>
       </label>}
-      <form className="workspace-filters" onSubmit={e => {e.preventDefault(); setCursor(''); setFilter(''); setQuery(search.trim());}}>
+      <form className={'workspace-filters' + (isCompany && company.dispatchAvailable ? ' with-priority' : '')}
+        onSubmit={e => {e.preventDefault(); setCursor(''); setFilter(''); setQuery(search.trim());}}>
         <label>{t("Vorgang suchen")}<input type="search" value={search} maxLength={160} placeholder={t("Titel eingeben")} onChange={e => {
           setSearch(e.target.value); if (!e.target.value) {setCursor(''); setQuery('');}
         }}/></label>
         <button type="submit" className="primary">{t("Suchen")}</button>
         <label>{t("Status")}<select value={filter} onChange={e => setFilter(e.target.value)}>
-          <option value="">{t("Alle in dieser Ansicht")}</option>{filters.map(value => <option key={value} value={value}>{t(states[value])}</option>)}
+          <option value="">{t('Alle Status')}</option>{filters.map(value => <option key={value} value={value}>{t(states[value])}</option>)}
         </select></label>
         {isCompany && company.dispatchAvailable && <label>{t('Priorität')}
           <select aria-label={t('Priorität')} value={priority} onChange={event => {
@@ -578,7 +580,8 @@ function Dashboard({ company, session, portal }: { company: Company; session: Se
       <Notice text={list.error}/>
       {!list.data && !list.error && <p role="status">{t("Vorgänge werden geladen …")}</p>}
       {list.data && visible.length === 0 && <p className="muted">{query || filter ? t("Keine passenden Vorgänge gefunden.") : t("Hier gibt es noch keine Vorgänge.")}</p>}
-      {isCompany ? visible.length > 0 && <div className="request-table-wrap"><table className="request-table">
+      {isCompany ? visible.length > 0 && <div className="request-table-wrap" role="region" aria-label={t('Servicevorgänge')} tabIndex={0}>
+        <table className="request-table">
         <thead><tr><th scope="col">{t("Anfrage")}</th><th scope="col">{t("Status")}</th><th scope="col">{t("Termin")}</th></tr></thead>
         <tbody>{visible.map(row => <tr key={row.id}><th scope="row"><a href={detailPath(row)}>{row.title}</a>
           <small>{row.serviceCategory ? t(row.serviceLabel ?? row.serviceCategory) : date(row.createdAt)}</small></th>
@@ -696,7 +699,9 @@ function RequestPriorityEditor({ row, token, refresh, saved, onSaved }: {
   </section>;
 }
 
-function RequestDetail({ session, id, portal }: { session: Session; id: string; portal: Portal }) {
+function RequestDetail({ session, id, portal, canCheckAvailability }: {
+  session: Session; id: string; portal: Portal; canCheckAvailability: boolean;
+}) {
   const {t} = useOwnerLocale();
   const [revision, setRevision] = useState(0);
   const [prioritySaved, setPrioritySaved] = useState(false);
@@ -820,7 +825,8 @@ function RequestDetail({ session, id, portal }: { session: Session; id: string; 
       </div>}
 
       {selected === 'actions' && row.actions.length > 0 && <div className="ticket-focus-view ticket-actions-view">
-        <Commands key={row.revision} row={row} session={session} refresh={() => setRevision(value => value + 1)}/>
+        <Commands key={row.revision} row={row} session={session} canCheckAvailability={canCheckAvailability}
+          refresh={() => setRevision(value => value + 1)}/>
       </div>}
       {selected === 'inspection' && row.inspectionAvailable && <div className="ticket-focus-view"><InspectionPanel api={api} base={base} id={id} token={session.csrfToken}/></div>}
       {selected === 'inspection-publication' && row.inspectionPublicationAvailable && <div className="ticket-focus-view"><InspectionPublicationPanel api={api} id={id} token={session.csrfToken}/></div>}
@@ -1057,12 +1063,28 @@ function InvoiceUploadForm({ url, invoice, session, refresh }: { url: string; in
   </form>;
 }
 
-function Commands({ row, session, refresh }: { row: Detail; session: Session; refresh: () => void }) {
+function Commands({ row, session, refresh, canCheckAvailability }: {
+  row: Detail; session: Session; refresh: () => void; canCheckAvailability: boolean;
+}) {
   const {t} = useOwnerLocale();
   const [action, setAction] = useState(row.actions[0]);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const technicians = useLoad<{ id: string; name: string }[]>(action === 'assign' ? api + '/technicians' : undefined);
+  const [slotQuery, setSlotQuery] = useState('');
+  const [slotCheck, setSlotCheck] = useState(0);
+  const availability = useLoad<{ items: {name: string; booked: boolean}[] }>(
+    action === 'schedule' && slotQuery ? api + '/dispatch/availability?' + slotQuery : undefined, slotCheck);
+  const assigned = availability.data?.items[0];
+  function checkSlot(form: HTMLFormElement) {
+    if (!form.reportValidity()) return;
+    const data = new FormData(form);
+    setSlotQuery(new URLSearchParams({
+      requestId: row.id, start: String(data.get('startsAt')), end: String(data.get('endsAt')),
+      startFold: String(data.get('startsAtFold')), endFold: String(data.get('endsAtFold')),
+    }).toString());
+    setSlotCheck(value => value + 1);
+  }
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault(); setError(''); setBusy(true);
     const data = new FormData(e.currentTarget);
@@ -1081,14 +1103,14 @@ function Commands({ row, session, refresh }: { row: Detail; session: Session; re
     catch (x) { setError((x as Error).message); }
     finally { setBusy(false); }
   }
-  return <Panel><h2>{t("Vorgang bearbeiten")}</h2><form onSubmit={submit}>
+  return <Panel><h2>{t("Vorgang bearbeiten")}</h2><form onSubmit={submit} onChange={() => setSlotQuery('')}>
     <label>{t("Aktion")}<select aria-label={t("Aktion")} value={action} onChange={e => setAction(e.target.value)}>
       {row.actions.map(key => <option key={key} value={key}>{t(actions[key])}</option>)}
     </select></label>
     {action === 'assign' && <><SearchableSelect label={t("Fachkraft")} name="technicianId" required options={technicians.data ?? []}/>
       <Notice text={technicians.error}/></>}
     {action === 'schedule' && <>
-      <div className="columns">
+      <div className="appointment-slot-fields">
         <label>{t("Beginn (Berliner Zeit)")}<input name="startsAt" type="datetime-local" required/></label>
         <label>{t("Ende (Berliner Zeit)")}<input name="endsAt" type="datetime-local" required/></label>
       </div>
@@ -1102,6 +1124,17 @@ function Commands({ row, session, refresh }: { row: Detail; session: Session; re
           </select></label>
         </div>
       </details>
+      {canCheckAvailability && <>
+        <button type="button" disabled={busy} onClick={event => {
+          if (event.currentTarget.form) checkSlot(event.currentTarget.form);
+        }}>{t('Belegung der zugewiesenen Fachkraft prüfen')}</button>
+        {slotQuery && <div role="status">
+          {availability.error || (availability.data
+            ? assigned ? assigned.name + ' · ' + t(assigned.booked ? 'Bereits eingeplant' : 'Kalender frei')
+              : t('Die zugewiesene Fachkraft ist nicht aktiv.')
+            : t('Belegung wird geprüft …'))}
+        </div>}
+      </>}
     </>}
     {(action === 'schedule' || action === 'appointment_note') && <label>{t("Hinweis für den Kunden")}<textarea name="note"
       maxLength={500} rows={2} defaultValue={row.appointment?.customerNote}/></label>}

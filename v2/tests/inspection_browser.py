@@ -169,7 +169,8 @@ with sync_playwright() as p:
         room_policy.select_option("default")
     assert room_enabled.value.ok, room_enabled.value.text()
     platform_page.get_by_role("link", name="Änderungsprotokoll", exact=True).click()
-    expect(platform_page.get_by_text("Firmenlogo veröffentlicht", exact=True)).to_be_visible()
+    logo_audit = platform_page.get_by_role("listitem").filter(has=platform_page.get_by_text("lab", exact=True))
+    expect(logo_audit.get_by_text("Firmenlogo veröffentlicht", exact=True).first).to_be_visible()
     platform.close()
 
     cust, cp = sign_in("customer", 390, "/unternehmen/lab", workforce=False)

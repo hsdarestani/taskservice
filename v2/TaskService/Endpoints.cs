@@ -33,6 +33,10 @@ public static partial class Endpoints
         group.MapPost("/requests/{id:guid}/commands", Change);
         group.MapGet("/dispatch", DispatchCalendar);
         group.MapGet("/dispatch/availability", DispatchAvailability);
+        group.MapGet("/dispatch/working-time", GetWorkingAvailability);
+        group.MapGet("/dispatch/working-time/{technician:guid}", GetWorkingAvailability);
+        group.MapPost("/dispatch/working-time/{technician:guid}", SaveWorkingAvailability)
+            .WithMetadata(new RequestSizeLimitAttribute(16000));
         group.MapGet("/register", ReadRegister);
         group.MapGet("/register/assets/{id:guid}/passport", ReadAssetPassport);
         group.MapPost("/register", SaveRegister);
@@ -237,6 +241,7 @@ public static partial class Endpoints
                 appointment.UpdatedAt, appointment.CustomerConfirmedAt, appointment.CustomerNote
             },
             Actions = Workflow.Actions(request, actor, appointment)
+                .Where(action => action != "schedule" || priorityVisible)
         });
     }
 
@@ -371,16 +376,13 @@ public static partial class Endpoints
             return ApiProblem.Error(400, "invalid_idempotency_key", "Ein gültiger Idempotenzschlüssel ist erforderlich.");
         var operation = $"request:{id}";
         var fingerprint = SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { body, tag }, Json));
-        if (body.Action == "set_priority")
-        {
-            if (!actor.IsCompany) return ApiProblem.Denied();
-            await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock_shared(hashtextextended('electrical:policy',0))", ct);
-            await db.Database.ExecuteSqlInterpolatedAsync(
-                $"SELECT pg_advisory_xact_lock_shared(hashtextextended({"platform:" + slug},0))", ct);
-            if (await FindTenant(db, slug, ct) is not { } current ||
-                !(await ElectricalFeatures.LoadPolicy(db, current, ct)).AvailableFor(actor, ElectricalFeatures.Dispatch, true))
-                return ApiProblem.NotFound();
-        }
+        var combined = body.Action == "assign" &&
+            (body.StartsAt is not null || body.EndsAt is not null || body.StartsAtLocal is not null || body.EndsAtLocal is not null);
+        var booksAppointment = body.Action == "schedule" || combined;
+        if (body.Action == "set_priority" && !actor.IsCompany) return ApiProblem.Denied();
+        if ((booksAppointment || body.Action == "set_priority") &&
+            (!actor.IsCompany || !await DispatchWriteAllowed(db, slug, actor, ct)))
+            return ApiProblem.NotFound();
         if (await db.Commands.FindAsync([tenant.Id, actor.Key, operation, key], ct) is { } previous)
         {
             // State-changing retries still require a current write privilege on the resource.
@@ -414,9 +416,9 @@ public static partial class Endpoints
                 request.ResumeState = null;
                 break;
             case "assign":
-                if (!await db.Members.AnyAsync(x => x.TenantId == tenant.Id && x.Id == body.TechnicianId &&
-                    x.Role == "technician" && x.Active, ct))
+                if (body.TechnicianId is not { } assignee || !await ActiveTechnician(db, tenant.Id, assignee, ct))
                     return ApiProblem.Error(422, "invalid_technician", "Bitte wählen Sie eine aktive Fachkraft.");
+                if (combined) goto case "schedule";
                 if (appointment is not null)
                     appointment.Cancelled = true;
                 request.TechnicianId = body.TechnicianId;
@@ -426,20 +428,28 @@ public static partial class Endpoints
                 var useBerlin = body.StartsAtLocal is not null || body.EndsAtLocal is not null;
                 var startSlot = useBerlin ? Workflow.ResolveBerlinSlot(body.StartsAtLocal, body.StartsAtFold) : body.StartsAt;
                 var endSlot = useBerlin ? Workflow.ResolveBerlinSlot(body.EndsAtLocal, body.EndsAtFold) : body.EndsAt;
+                var assigneeForSlot = combined ? body.TechnicianId : request.TechnicianId;
                 if (body.MoveAppointment)
                 {
-                    if (appointment is null || appointment.TechnicianId != request.TechnicianId || request.State != "scheduled")
+                    if (combined || appointment is null || appointment.TechnicianId != assigneeForSlot || request.State != "scheduled")
                         return ApiProblem.Error(409, "appointment_changed", "Bitte laden Sie den Kalender erneut.");
-                    if (!(await ElectricalFeatures.LoadPolicy(db, tenant, ct)).AvailableFor(actor, ElectricalFeatures.Dispatch, true))
-                        return ApiProblem.NotFound();
                     endSlot = startSlot + (appointment.EndsAt - appointment.StartsAt);
                 }
-                if (startSlot is not { } starts || endSlot is not { } ends ||
+                if (startSlot is not { Year: >= 1900 and <= 2100 } starts || endSlot is not { Year: >= 1900 and <= 2100 } ends ||
                     starts <= DateTimeOffset.UtcNow || ends <= starts || ends - starts > TimeSpan.FromDays(1))
                     return ApiProblem.Error(422, "invalid_slot",
                         "Wählen Sie ein gültiges zukünftiges Zeitfenster. Bei der Zeitumstellung geben Sie bei doppelten Uhrzeiten die erste oder zweite Stunde an.");
                 // Keep same-technician writers ordered in addition to the database exclusion constraint.
-                await Lock(db, $"{tenant.Id}:technician:{request.TechnicianId}", ct);
+                if (assigneeForSlot is not { } selected)
+                    return ApiProblem.Error(422, "invalid_technician", "Bitte wählen Sie eine aktive Fachkraft.");
+                await Lock(db, $"{tenant.Id}:technician:{selected}", ct);
+                if (!await ActiveTechnician(db, tenant.Id, selected, ct))
+                    return ApiProblem.Error(422, "invalid_technician", "Bitte wählen Sie eine aktive Fachkraft.");
+                var availability = await db.Set<WorkingAvailability>().FindAsync([tenant.Id, selected], ct);
+                if (WorkingConflict(ReadSchedule(availability?.ScheduleJson), starts, ends) is { } conflict)
+                    return conflict == "absence"
+                        ? ApiProblem.Error(409, "technician_absent", "Die Fachkraft ist in diesem Zeitfenster abwesend.")
+                        : ApiProblem.Error(409, "outside_working_hours", "Der Termin liegt außerhalb der Arbeitszeiten der Fachkraft.");
                 if (appointment is not null)
                 {
                     appointment.Cancelled = true;
@@ -447,12 +457,13 @@ public static partial class Endpoints
                 }
                 if (body.Note is { Length: > 0 } && !ValidMultilineText(body.Note, 500))
                     return ApiProblem.Error(422, "invalid_appointment_note", "Der Terminhinweis darf höchstens 500 Zeichen umfassen.");
-                db.Appointments.Add(new(tenant.Id, Guid.NewGuid(), id, request.TechnicianId!.Value,
+                db.Appointments.Add(new(tenant.Id, Guid.NewGuid(), id, selected,
                     starts.ToUniversalTime(), ends.ToUniversalTime())
                 {
                     UpdatedAt = DateTimeOffset.UtcNow,
                     CustomerNote = body.MoveAppointment ? appointment!.CustomerNote : body.Note?.Trim()
                 });
+                request.TechnicianId = selected;
                 request.State = "scheduled";
                 break;
             case "arrival":
@@ -496,7 +507,7 @@ public static partial class Endpoints
         else
             Workflow.Record(db, request, actor, $"request.{body.Action}", body.Action == "reopen" ? body.Note!.Trim() : null);
         if (request.CustomerKey is not null &&
-            (previousCustomerState != Workflow.CustomerState(request.State) || body.Action == "schedule" ||
+            (previousCustomerState != Workflow.CustomerState(request.State) || booksAppointment ||
              body.Action == "arrival" && previousArrival != appointment?.ArrivalStatus) &&
             Uri.TryCreate(config["PublicBaseUrl"], UriKind.Absolute, out var publicBase) && publicBase.Scheme == "https" &&
             (!string.IsNullOrWhiteSpace(config["Mail:Host"]) || NativeIdentity.MailHeld(config)))

@@ -3,6 +3,7 @@ import { CalendarDays } from 'lucide-react';
 import { ApiError, send } from './api';
 import { useLocale, textFor } from './locale';
 import { SlotAvailability } from './SlotAvailability';
+import { WorkingAvailability } from './WorkingAvailability';
 import { useLoad } from './useLoad';
 
 type Entry = { revision: number; canMove: boolean; id: string; requestId: string; title: string; startsAt: string; endsAt: string; technician: string; arrivalStatus: string };
@@ -75,7 +76,9 @@ export function DispatchCalendar({ api, detailBase, technician, csrfToken, today
       <label>{t("Datum")}<input type="date" min="1900-01-01" max="2100-12-31" value={date}
         onChange={e => { setDate(e.target.value); setCursor(''); }}/></label>
     </div>}
-    {!technician && date && <SlotAvailability key={date} api={api} date={date}/>}
+    {date && !todayOnly && <WorkingAvailability api={api} token={csrfToken} technician={technician} date={date}
+      onChanged={() => setReload(value => value + 1)}/>}
+    {!technician && date && <SlotAvailability key={date} api={api} date={date} refresh={reload}/>}
     {!date && <p>{t("Bitte wählen Sie ein Datum.")}</p>}
     {date && !page.data && !page.error && <p role="status">{t("Termine werden geladen …")}</p>}
     {page.error && <p className="notice" role="alert">{page.error}</p>}

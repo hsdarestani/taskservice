@@ -1979,6 +1979,74 @@ public sealed class PlatformTests(Lab lab) : IClassFixture<Lab>
     }
 
     [Fact]
+    public async Task WorkingAvailabilityConstrainsAssignmentsAndPreservesExistingBookings()
+    {
+        using var company = lab.Client("report-reviewer", mfa: true);
+        using var technician = lab.Client("availability-tech");
+        using var unrelated = lab.Client("tech-a");
+        using var customer = lab.Client("customer-a");
+        var member = await lab.AddTechnician("availability-tech");
+        var foreign = await lab.AddTechnician("availability-other", lab.TenantB);
+        var availability = lab.Base() + "/dispatch/working-time/" + member;
+        var day = (int)new DateOnly(2031, 2, 11).DayOfWeek;
+        var template = new WorkingSchedule(true, [new(day, "09:00", "12:00"), new(day, "13:00", "17:00")],
+            [new("2031-02-11T10:00", "2031-02-11T11:00")]);
+        var key = Guid.NewGuid().ToString();
+        Assert.Equal(HttpStatusCode.Forbidden, (await lab.Post(technician, availability, template, key, revision: 0)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await customer.GetAsync(availability)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await unrelated.GetAsync(availability)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await company.GetAsync(lab.Base() + "/dispatch/working-time/" + foreign)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await lab.Post(company, availability, template, key, revision: 0)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await lab.Post(company, availability, template, key, revision: 0)).StatusCode);
+        Assert.Equal(HttpStatusCode.PreconditionFailed, (await lab.Post(company, availability, template, revision: 0)).StatusCode);
+        var mine = await technician.GetFromJsonAsync<JsonElement>(lab.Base() + "/dispatch/working-time");
+        Assert.Equal(1, mine.GetProperty("revision").GetInt32());
+        Assert.Equal(HttpStatusCode.UnprocessableEntity,
+            (await lab.Post(company, availability, template with { Hours = [new(day, "09:00", "12:00"), new(day, "11:00", "13:00")] }, revision: 1)).StatusCode);
+
+        var ticket = await lab.Insert("triage");
+        var request = lab.Request(ticket);
+        Task<HttpResponseMessage> Assign(string start, string end) => lab.Post(company, request + "/commands",
+            new { action = "assign", technicianId = member, startsAtLocal = start, endsAtLocal = end }, revision: 1);
+        var query = lab.Base() + "/dispatch/availability?requestId=" + ticket + "&technicianId=" + member;
+        var preview = await company.GetFromJsonAsync<JsonElement>(query + "&start=2031-02-11T10:00&end=2031-02-11T10:30");
+        Assert.Equal("absence", Assert.Single(preview.GetProperty("items").EnumerateArray()).GetProperty("unavailable").GetString());
+        Assert.Equal(HttpStatusCode.Conflict, (await Assign("2031-02-11T10:00", "2031-02-11T10:30")).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await Assign("2031-02-11T11:30", "2031-02-11T13:30")).StatusCode);
+        Assert.Equal("triage", (await company.GetFromJsonAsync<JsonElement>(request)).GetProperty("state").GetString());
+        Assert.Equal(HttpStatusCode.OK, (await Assign("2031-02-11T11:00", "2031-02-11T11:30")).StatusCode);
+        var booked = await technician.GetFromJsonAsync<JsonElement>(request);
+        Assert.Equal("scheduled", booked.GetProperty("state").GetString());
+        Assert.Equal(member, booked.GetProperty("technicianId").GetGuid());
+        Assert.Equal(HttpStatusCode.Conflict, (await lab.Post(company, availability, template with
+        {
+            Absences = [new("2031-02-11T11:15", "2031-02-11T11:45")]
+        }, revision: 1)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await lab.Post(company, request + "/commands",
+            new { action = "schedule", moveAppointment = true, startsAtLocal = "2031-02-11T12:15" }, revision: 2)).StatusCode);
+        Assert.Equal(booked.GetProperty("appointment").GetProperty("startsAt").GetDateTimeOffset(),
+            (await technician.GetFromJsonAsync<JsonElement>(request)).GetProperty("appointment").GetProperty("startsAt").GetDateTimeOffset());
+        var customerView = await customer.GetStringAsync(request);
+        Assert.DoesNotContain("absences", customerView);
+        Assert.DoesNotContain(member.ToString(), customerView);
+    }
+
+    [Fact]
+    public void WorkingHoursRespectBothBerlinOffsetsAndSplitDays()
+    {
+        var fold = new WorkingSchedule(true, [new(7, "02:15", "02:45")], []);
+        DateTimeOffset Slot(string stamp, string? choice = null) => Workflow.ResolveBerlinSlot(stamp, choice)!.Value;
+        Assert.Null(Endpoints.WorkingConflict(fold, Slot("2026-10-25T02:15", "earlier"), Slot("2026-10-25T02:45", "earlier")));
+        Assert.Null(Endpoints.WorkingConflict(fold, Slot("2026-10-25T02:15", "later"), Slot("2026-10-25T02:45", "later")));
+        Assert.Equal("outside_hours", Endpoints.WorkingConflict(fold, Slot("2026-10-25T02:30", "earlier"),
+            Slot("2026-10-25T02:30", "later")));
+        var spring = fold with { Hours = [new(7, "01:00", "04:00")] };
+        Assert.Null(Endpoints.WorkingConflict(spring, Slot("2027-03-28T01:30"), Slot("2027-03-28T03:30")));
+        var overnight = fold with { Hours = [new(6, "23:00", "24:00"), new(7, "00:00", "01:00")] };
+        Assert.Null(Endpoints.WorkingConflict(overnight, Slot("2026-10-24T23:30"), Slot("2026-10-25T00:30")));
+    }
+
+    [Fact]
     public async Task PlatformShutdownOverridesPlanAndCompanyAndRecordsPolicyHistory()
     {
         using var owner = lab.Client("platform-admin", mfa: true);
@@ -2453,6 +2521,15 @@ public sealed class Lab : IAsyncLifetime
             VALUES ('{tenant ?? TenantA}','{id}','Testvorgang','Synthetisch','qa@example.invalid',
                     '{Actor.SubjectKey(Issuer, "customer-a")}',{tech},'{state}',1,now())
             """);
+        return id;
+    }
+
+    public async Task<Guid> AddTechnician(string subject, Guid? tenant = null)
+    {
+        var id = Guid.NewGuid();
+        await using var db = new ServiceDb(new DbContextOptionsBuilder<ServiceDb>().UseNpgsql(admin).Options);
+        db.Members.Add(new(tenant ?? TenantA, id, Actor.SubjectKey(Issuer, subject), subject, "technician", true));
+        await db.SaveChangesAsync();
         return id;
     }
 

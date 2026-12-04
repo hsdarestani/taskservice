@@ -5,8 +5,8 @@ import { useLocale } from './locale';
 type Option = { id: string; name: string };
 const normalize = (value: string) => value.toLocaleLowerCase('de').replaceAll('ä','ae').replaceAll('ö','oe').replaceAll('ü','ue').replaceAll('ß','ss');
 
-export function SearchableSelect({ label, name, options, required = false }: {
-  label: string; name: string; options: Option[]; required?: boolean;
+export function SearchableSelect({ label, name, options, required = false, onSelection }: {
+  label: string; name: string; options: Option[]; required?: boolean; onSelection?: (id?: string) => void;
 }) {
   const en = useLocale() === 'en';
   const listId = useId();
@@ -25,6 +25,7 @@ export function SearchableSelect({ label, name, options, required = false }: {
   }, [active, listId, open]);
   function choose(option: Option) {
     setSelected(option); setText(option.name); setOpen(false);
+    onSelection?.(option.id);
   }
   return <div className="ws-picker">
     <label htmlFor={listId + '-input'}>{label}</label>
@@ -34,7 +35,7 @@ export function SearchableSelect({ label, name, options, required = false }: {
       value={text} required={required} autoComplete="off" placeholder={en ? "Search or choose" : "Suchen oder auswählen"}
       onFocus={() => {setOpen(true); setActive(0);}} onBlur={() => setOpen(false)}
       onClick={() => setOpen(true)}
-      onChange={e => {setText(e.target.value); setSelected(undefined); setActive(0); setOpen(true);}}
+      onChange={e => {setText(e.target.value); setSelected(undefined); setActive(0); setOpen(true); onSelection?.();}}
       onKeyDown={e => {
         if (e.key === 'Escape' && open) {e.preventDefault(); e.stopPropagation(); setOpen(false);}
         if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {

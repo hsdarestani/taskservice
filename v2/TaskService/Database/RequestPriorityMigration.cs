@@ -14,6 +14,14 @@ public sealed class RequestPriorityMigration : Migration
             WHERE priority <> 'normal' AND state NOT IN ('completed','cancelled');
         """);
 
-    protected override void Down(MigrationBuilder migration) =>
-        throw new NotSupportedException("Restore a database backup to a separate database before reverting request priorities.");
+    protected override void Down(MigrationBuilder migration) => migration.Sql("""
+        LOCK TABLE ts.requests IN ACCESS EXCLUSIVE MODE;
+        DO $$ BEGIN
+            IF EXISTS (SELECT FROM ts.requests WHERE priority <> 'normal') THEN
+                RAISE EXCEPTION 'Preserve non-default dispatch priorities before reverting.';
+            END IF;
+        END $$;
+        DROP INDEX ts.ix_requests_dispatch_priority;
+        ALTER TABLE ts.requests DROP COLUMN priority;
+        """);
 }

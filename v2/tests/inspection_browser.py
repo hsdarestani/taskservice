@@ -1,7 +1,9 @@
 """Exercise real inspection UI against the disposable test tenant only."""
 import os
 import hashlib
+import hmac
 import re
+import time
 from base64 import b64decode
 import subprocess
 from uuid import uuid4
@@ -14,7 +16,7 @@ from contrast_checks import assert_contrast
 
 origin = os.environ["TASKSERVICE_BROWSER_BASE"]
 assert origin.startswith("https://127.0.0.1:")
-request_id = os.environ["TASKSERVICE_BROWSER_REQUEST"]
+history_request_id = os.environ["TASKSERVICE_BROWSER_REQUEST"]
 reinspection_id = os.environ["TASKSERVICE_BROWSER_REINSPECTION_REQUEST"]
 password = os.environ["TASKSERVICE_BROWSER_PASSWORD"]
 company_path = "/unternehmen/lab/betrieb"
@@ -26,14 +28,26 @@ with sync_playwright() as p:
         args=["--no-sandbox", "--ignore-certificate-errors"])
 
     def sign_in(subject, width, path, workforce=True):
-        context = browser.new_context(viewport={"width": width, "height": 900}, ignore_https_errors=True)
+        context = browser.new_context(viewport={"width": width, "height": 900}, ignore_https_errors=True,
+            locale="de-DE", timezone_id="Europe/Berlin")
         page = context.new_page()
         query = {"returnTo": path}
         if workforce:
             query["mode"] = "workforce"
         page.goto(f"{origin}/anmelden?{urlencode(query)}", wait_until="domcontentloaded")
+        if not workforce:
+            page.get_by_role("combobox", name="Sprache").select_option("en")
+            expect(page.get_by_text("Keep track of appointments, messages and request progress.")).to_be_visible()
+            page.get_by_role("combobox", name="Language").select_option("de")
         page.get_by_label("E-Mail-Adresse").fill(f"inspection-{subject}@taskservice-demo.invalid")
         page.get_by_label("Passwort", exact=True).fill(password)
+        if subject == "platform":
+            secret = bytes.fromhex(os.environ["TASKSERVICE_BROWSER_PLATFORM_TOTP"])
+            step = int(time.time()) // 30
+            digest = hmac.new(secret, step.to_bytes(8, "big"), hashlib.sha1).digest()
+            offset = digest[-1] & 15
+            code = (int.from_bytes(digest[offset:offset+4], "big") & 0x7fffffff) % 1_000_000
+            page.get_by_label("Code aus der Authenticator-App (falls eingerichtet)").fill(f"{code:06d}")
         page.get_by_role("button", name="Anmelden", exact=True).click()
         page.wait_for_url(origin + path)
         session = page.request.get(origin + "/api/v1/session" + ("?session=workforce" if workforce else "")).json()
@@ -41,6 +55,40 @@ with sync_playwright() as p:
         expected_cookie = "__Host-taskservice-workforce" if workforce else "__Host-taskservice"
         assert any(c["name"] == expected_cookie and c["httpOnly"] and c["secure"] for c in context.cookies())
         return context, page
+
+    def review_portal(page, portal, english_heading):
+        appearance = page.get_by_role("combobox", name="Darstellung", exact=True)
+        expect(appearance).to_have_value("system")
+        page.emulate_media(color_scheme="dark", reduced_motion="reduce")
+        expect(page.locator("html")).to_have_attribute("data-theme", "dark")
+        appearance.select_option("light")
+        expect(page.locator("html")).to_have_attribute("data-theme", "light")
+        appearance.select_option("dark")
+        expect(page.locator("html")).to_have_attribute("data-theme", "dark")
+        page.get_by_role("combobox", name="Sprache").select_option("en")
+        expect(page.get_by_role("heading", name=english_heading, exact=True)).to_be_visible()
+        skip = page.get_by_role("link", name="Skip to content")
+        skip.focus()
+        skip.press("Enter")
+        expect(page.get_by_role("main")).to_be_focused()
+        for width in (390, 768, 1024, 1440):
+            page.set_viewport_size({"width": width, "height": 900})
+            page.evaluate("window.scrollTo(0, 0)")
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), (portal, width)
+            if portal != "customer":
+                assert page.get_by_role("button", name="Sign out", exact=True).evaluate(
+                    "el => el.getBoundingClientRect().right <= innerWidth"), (portal, width)
+            page.screenshot(path=output / f"unified-{portal}-{width}.png")
+        page.get_by_role("combobox", name="Language").select_option("de")
+        appearance.select_option("system")
+        page.emulate_media(color_scheme="light", reduced_motion="no-preference")
+
+    def request_action(page, action, button="Änderung speichern"):
+        page.get_by_role("combobox", name="Aktion").select_option(action)
+        with page.expect_response(lambda response: response.url.endswith("/commands") and
+                response.request.method == "POST") as command:
+            page.get_by_role("button", name=button).click()
+        assert command.value.ok, (action, command.value.status, command.value.text())
 
     def open_as(subject, portal, mobile=False):
         context, page = sign_in(subject, 390 if mobile else 1440, f"/unternehmen/lab/{portal}/anfragen/{request_id}")
@@ -85,7 +133,58 @@ with sync_playwright() as p:
         assert response.ok, (body["action"], response.status)
 
     today = datetime.now(ZoneInfo("Europe/Berlin")).date()
+    platform, platform_page = sign_in("platform", 1440, "/plattform")
+    review_portal(platform_page, "platform", "Platform overview")
+    platform_page.get_by_role("link", name="Unternehmen", exact=True).click()
+    company_record = platform_page.locator(".company-record").filter(has_text="/unternehmen/lab")
+    company_record.locator("summary").click()
+    brand = "Werkstatt Nord · Synthetischer Elektroservice"
+    company_record.get_by_label("Unternehmensname").fill(brand)
+    company_record.get_by_label("Markenfarbe").fill("#0b645e")
+    with platform_page.expect_response(lambda response: response.url.endswith("/companies/lab/commands") and
+            response.request.method == "POST") as branded:
+        company_record.get_by_role("button", name="Marke ändern").click()
+    assert branded.value.ok, branded.value.text()
+    expect(company_record.locator("summary").get_by_text(brand, exact=True)).to_be_visible()
+    company_record.get_by_role("region", name="Firmenlogo").get_by_label("Firmenlogo", exact=True).set_input_files({
+        "name": "synthetic-company.png", "mimeType": "image/png", "buffer": b64decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAMAAAADCAYAAABWKLW/AAAAFUlEQVR4nGMUCZj9nwEKmBiQAAoHAEfNAgSbCjArAAAAAElFTkSuQmCC")})
+    with platform_page.expect_response(lambda response: response.url.endswith("/companies/lab/logo") and
+            response.request.method == "POST") as logo:
+        company_record.get_by_role("button", name="Logo veröffentlichen").click()
+    assert logo.value.ok, logo.value.text()
+    platform_page.get_by_role("link", name="Änderungsprotokoll", exact=True).click()
+    logo_audit = platform_page.get_by_role("listitem").filter(has=platform_page.get_by_text("lab", exact=True))
+    expect(logo_audit.get_by_text("Firmenlogo veröffentlicht", exact=True).first).to_be_visible()
+    platform.close()
+
+    cust, cp = sign_in("customer", 390, "/unternehmen/lab", workforce=False)
+    expect(cp.get_by_role("img", name=brand, exact=True)).to_have_js_property("naturalWidth", 3)
+    assert cp.evaluate("document.documentElement.style.getPropertyValue('--tenant-accent')") == "#0b645e"
+    intake = cp.get_by_role("button", name="Elektroprüfung", exact=True)
+    intake.focus()
+    intake.press("Enter")
+    wizard = cp.get_by_role("dialog")
+    expect(wizard.get_by_role("heading", name="Was muss erledigt werden?")).to_be_focused()
+    subject = "Elektroprüfung · synthetischer Portalablauf"
+    wizard.get_by_label("Titel deiner Anfrage").fill(subject)
+    wizard.get_by_role("button", name="Weiter").click()
+    wizard.get_by_label("Dein Anliegen").fill("Synthetische Prüfung für den vollständigen Portalablauf.")
+    wizard.get_by_role("button", name="Weiter").click()
+    wizard.get_by_label("Vor- und Nachname").fill("Synthetischer Kunde")
+    wizard.get_by_label("Telefonnummer").fill("+49 123456789")
+    wizard.get_by_role("checkbox").check()
+    with cp.expect_response(lambda response: response.url.endswith("/tenants/lab/requests") and
+            response.request.method == "POST") as submitted:
+        wizard.get_by_role("button", name="Anfrage absenden").click()
+    assert submitted.value.status == 201, submitted.value.text()
+    request_id = submitted.value.json()["id"]
+    wizard.get_by_role("link", name="Zu meinem Konto").click()
+    review_portal(cp, "customer", "My requests")
+    expect(cp.get_by_role("link", name=subject, exact=False)).to_be_visible()
+
     register, rp = sign_in("admin", 1440, company_path)
+    review_portal(rp, "company", "Service overview")
     queue = rp.get_by_label("Vorgangsliste")
     expect(queue).to_be_visible()
     with rp.expect_response(lambda response: "queue=dispatch" in response.url) as dispatch_list:
@@ -141,7 +240,19 @@ with sync_playwright() as p:
     expect(area.get_by_role("heading", name="Calibration history · QA-BROWSER-017")).to_be_visible()
     register.close()
 
-    admin, page, panel = open_as("admin", "betrieb")
+    admin, page = sign_in("admin", 1440, f"{company_path}/anfragen/{request_id}")
+    page.get_by_role("tab", name="Bearbeiten", exact=True).click()
+    request_action(page, "triage")
+    page.get_by_role("combobox", name="Aktion").select_option("assign")
+    assignment = page.get_by_role("combobox", name="Fachkraft", exact=True)
+    assignment.fill("inspection-tech")
+    expect(page.get_by_role("option", name="inspection-tech", exact=True)).to_be_visible()
+    assignment.press("Enter")
+    with page.expect_response(lambda response: response.url.endswith("/commands") and
+            response.request.method == "POST") as assigned:
+        page.get_by_role("button", name="Änderung speichern").click()
+    assert assigned.value.ok, assigned.value.text()
+    panel = page.locator(".inspection-panel")
     tomorrow = (datetime.now(ZoneInfo("Europe/Berlin")) + timedelta(days=1)).date()
     calendar = admin.new_page()
     calendar.goto(origin + company_path + "#dispatch")
@@ -204,6 +315,11 @@ with sync_playwright() as p:
     with page.expect_response(lambda response: response.url.endswith("/commands") and response.request.method == "POST") as scheduled:
         page.get_by_role("button", name="Änderung speichern").click()
     assert scheduled.value.status == 200
+    cp.get_by_role("link", name=subject, exact=False).click()
+    cp.set_viewport_size({"width": 768, "height": 900})
+    expect(cp.get_by_role("heading", name=subject, exact=True)).to_be_visible()
+    cp.get_by_role("combobox", name="Bereich des Servicevorgangs").select_option("actions")
+    request_action(cp, "confirm_appointment", "Termin bestätigen")
     page.get_by_role("tab", name="Elektroprüfung", exact=True).click()
     panel.get_by_label("Anlage suchen").fill("Inspection browser asset")
     panel.get_by_label("Anlage", exact=True).select_option(label="Inspection browser asset · BROWSER-015")
@@ -212,7 +328,27 @@ with sync_playwright() as p:
     expect(panel.get_by_label("Messgerät", exact=True)).to_be_visible()
     admin.close()
 
-    tech, page, panel = open_as("tech", "technik", mobile=True)
+    tech, dashboard = sign_in("tech", 390, "/unternehmen/lab/technik")
+    review_portal(dashboard, "technician", "My jobs")
+    dashboard.close()
+    page = tech.new_page()
+    page.set_viewport_size({"width": 390, "height": 900})
+    page.goto(origin + f"/unternehmen/lab/technik/anfragen/{request_id}")
+    technician_sections = page.get_by_role("combobox", name="Bereich des Servicevorgangs")
+    technician_sections.select_option("actions")
+    page.get_by_role("combobox", name="Aktion").select_option("arrival")
+    page.get_by_label("Anfahrt", exact=True).select_option("arrived")
+    request_action(page, "arrival")
+    request_action(page, "start")
+    technician_sections.select_option("report")
+    work_report = page.locator("section").filter(has=page.get_by_role("heading", name="Arbeitsbericht", exact=True))
+    work_report.get_by_label("Tätigkeit 1").fill("Synthetische Messungen durchgeführt")
+    work_report.get_by_label("Dauer in Minuten").fill("45")
+    work_report.get_by_label("Ergebnis").fill("Protokoll verweist auf den festgestellten Mangel.")
+    work_report.get_by_role("button", name="Bericht einreichen").click()
+    expect(work_report.get_by_text("Zur Prüfung eingereicht", exact=False).first).to_be_visible()
+    technician_sections.select_option("inspection")
+    panel = page.locator(".inspection-panel")
     page.get_by_role("combobox", name="Darstellung").select_option("dark")
     expect(page.locator("html")).to_have_attribute("data-theme", "dark")
     page.get_by_role("combobox", name="Sprache").select_option("en")
@@ -224,11 +360,6 @@ with sync_playwright() as p:
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.go_back()
     request_sections = page.get_by_role("combobox", name="Request section")
-    request_sections.select_option("actions")
-    page.get_by_role("combobox", name="Action", exact=True).select_option("start")
-    with page.expect_response(lambda response: response.url.endswith("/commands") and response.request.method == "POST") as started:
-        page.get_by_role("button", name="Save change").click()
-    assert started.value.status == 200
     request_sections.select_option("overview")
     evidence = page.get_by_role("region", name="Internal work photos")
     png = b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+lpb8AAAAASUVORK5CYII=")
@@ -302,6 +433,10 @@ with sync_playwright() as p:
     original_hash = hashlib.sha256(first_pdf.read_bytes()).hexdigest()
     expect(panel.get_by_text("SHA-256: " + original_hash, exact=True)).to_be_visible()
     page.screenshot(path=output / "inspection-reviewed-desktop.png")
+    page.get_by_role("tab", name="Arbeitsbericht", exact=True).click()
+    work_report = page.locator("section").filter(has=page.get_by_role("heading", name="Arbeitsbericht", exact=True))
+    work_report.get_by_role("button", name="Bericht genehmigen").click()
+    expect(work_report.get_by_text("Version 1 · Geprüft", exact=True).first).to_be_visible()
     page.get_by_role("link", name="Zurück zu den Vorgängen").click()
     expect(review_queue).to_have_value("inspection-review")
     expect(page.get_by_text("Hier gibt es noch keine Vorgänge.")).to_be_visible()
@@ -320,7 +455,7 @@ with sync_playwright() as p:
     assert "inspection-reviewer" not in initial_text
 
     customer_path = f"/unternehmen/lab/anfragen/{request_id}"
-    cust, cp = sign_in("customer", 768, customer_path, workforce=False)
+    cp.goto(origin + customer_path)
     preferences = cust.new_page()
     preferences.goto(origin + "/unternehmen/lab/konto", wait_until="domcontentloaded")
     email_setting = preferences.get_by_role("checkbox", name="E-Mail für neue Dokumente")
@@ -420,7 +555,27 @@ with sync_playwright() as p:
     expect(customer_area.get_by_text("Hier erscheint Ihr Prüfprotokoll, sobald es veröffentlicht wurde.")).to_be_visible()
     assert cp.request.get(origin + replacement_path).status == 404
 
-    # Keep an actual customer session and close its WebSocket without touching the company session.
+    publish_page.get_by_role("tab", name="Arbeitsbericht", exact=True).click()
+    work_report = publish_page.locator("section").filter(has=publish_page.get_by_role(
+        "heading", name="Arbeitsbericht", exact=True))
+    work_report.get_by_role("button", name="Für den Kunden veröffentlichen").click()
+    expect(work_report.get_by_text("Version 1 · Veröffentlicht", exact=True).first).to_be_visible()
+    publish_page.get_by_role("tab", name="Bearbeiten", exact=True).click()
+    request_action(publish_page, "complete")
+    cp.reload(wait_until="domcontentloaded")
+    expect(cp.get_by_role("heading", name=subject, exact=True)).to_be_visible()
+    customer_sections.select_option("report")
+    download = cp.get_by_role("link", name="Arbeitsbericht als PDF herunterladen")
+    expect(download).to_be_visible()
+    delivered_report = cp.request.get(origin + download.get_attribute("href"))
+    assert delivered_report.ok and delivered_report.body().startswith(b"%PDF-")
+    customer_sections.select_option("timeline")
+    expect(cp.get_by_role("heading", name="Vorgangsverlauf", exact=True)).to_be_visible()
+    expect(cp.locator("main").get_by_text("Erledigt", exact=True).first).to_be_visible()
+
+    # Keep the customer account and use its seeded history fixture for pagination and reconnect.
+    cp.goto(origin + f"/unternehmen/lab/anfragen/{history_request_id}")
+    expect(cp.get_by_role("combobox", name="Bereich des Servicevorgangs")).to_be_visible()
     cp.evaluate("""() => {
         const RealWebSocket = window.WebSocket;
         window.acceptChatSocket = false;
@@ -451,7 +606,7 @@ with sync_playwright() as p:
     expect(reconnecting).to_be_visible()
     session = publish_page.request.get(origin + "/api/v1/session?session=workforce").json()
     headers = {"Origin": origin, "X-CSRF-Token": session["csrfToken"], "X-TaskService-Session": "workforce"}
-    room = origin + f"/api/v1/tenants/lab/rooms/customer?requestId={request_id}"
+    room = origin + f"/api/v1/tenants/lab/rooms/customer?requestId={history_request_id}"
     for body in ("Synthetic chat while offline 1", "Synthetic chat while offline 2"):
         response = publish_page.request.post(room, data={"body": body}, headers={**headers, "Idempotency-Key": str(uuid4())})
         assert response.status == 201

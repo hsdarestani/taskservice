@@ -5,10 +5,10 @@ Use the Platform Admin workspace at `/plattform` with an authorized platform acc
 ## Provision a company
 
 1. In **Companies** (*Unternehmen*), create the company with its portal slug and display name. Check the portal address before sharing it.
-2. In initial setup, create the first administrator invitation for the intended verified address. Check the invitation and company lifecycle state. Use the environment’s authorized invitation channel.
+2. In initial setup, create the first administrator invitation for the intended verified address. If an open invitation needs replacement, revoke it and issue a new invitation. Use the environment’s authorized invitation channel.
 3. Set the plan and the required company features. Review the effective states in the company card after saving.
 4. Configure the required locations, assign staff to the appropriate location and check effective feature restrictions before handing the company over.
-5. Verify the customer catalog and forms, including the language, required fields and public services.
+5. Set the company accent and publish its approved logo. Open the customer portal and verify the brand, catalog and forms, including the language, required fields and public services.
 
 ## Manage features and access
 
@@ -18,6 +18,6 @@ Use the company’s workforce administration to review memberships and role-spec
 
 ## Readiness and escalation
 
-Review the company lifecycle before suspension, reactivation or deactivation. Follow agreed retention, recovery and customer notification procedures before an operation that affects access or data. Domain, offboarding and off-host recovery scope is recorded in the [release acceptance matrix](RELEASE_ACCEPTANCE_MATRIX.md).
+Use the Super Admin system status panel to confirm readiness and check the demo delivery holds. Review the company lifecycle and its audit history before suspension, reactivation or deactivation. Follow agreed retention, recovery and customer notification procedures before changing access. Domain, offboarding and off-host recovery scope is recorded in the [release acceptance matrix](RELEASE_ACCEPTANCE_MATRIX.md).
 
 For a release, verify exact API and worker revisions, authenticated access, operational readiness and the backup/restore result in [Publisher](https://github.com/hsdarestani/publisher). The [operations guide](../ops/README.md) describes the application-level commands. The [Publisher recovery guide](https://github.com/hsdarestani/publisher/blob/main/ops/taskservice/README.md) covers the encrypted checkpoint, isolated restore and application rollback.

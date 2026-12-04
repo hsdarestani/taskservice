@@ -11,7 +11,7 @@ export function sessionUrl(url: string): string {
   return workforce ? url + (url.includes('?') ? '&' : '?') + 'session=workforce' : url;
 }
 
-export type Session = { signedIn: boolean; csrfToken: string; native?: boolean; demo?: boolean;
+export type Session = { signedIn: boolean; csrfToken: string; native?: boolean; demo?: boolean; canonicalTenantUrl?: string | null;
   mailEnabled?: boolean; demoTenant?: string; email?: string };
 export type Company = { documentQueues?: string[]; inspectionSchedulesAvailable?: boolean; qualificationsAvailable?: boolean; instrumentsAvailable?: boolean; registerAvailable: boolean; integrationsAvailable: boolean; searchAvailable: boolean; companyRoomAvailable: boolean; dispatchAvailable: boolean; intakeAvailable: boolean; slug: string; name: string; accent: string; logoVersion?: number | null; role?: string; privacyNoticeUrl?: string };
 export type AppointmentView = {

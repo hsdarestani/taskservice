@@ -2382,6 +2382,63 @@ public sealed class PlatformTests(Lab lab) : IClassFixture<Lab>
     }
 
     [Fact]
+    public async Task VerifiedPublicAliasEnforcesHostTenantOriginAndCanonicalLogin()
+    {
+        using var settings = new TestEnvironment(new()
+        {
+            ["TenantDomains__EnforceHostBindings"] = "true",
+            ["TenantDomains__VerifiedAliases__0__Host"] = "electrician.example.test",
+            ["TenantDomains__VerifiedAliases__0__TenantSlug"] = "lab"
+        });
+        await using var host = lab.IsolatedHost();
+        using var browser = host.CreateClient(new() { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
+        async Task<HttpResponseMessage> Read(string hostname, string path, HttpMethod? method = null)
+        {
+            using var request = new HttpRequestMessage(method ?? HttpMethod.Get, path);
+            request.Headers.Host = hostname;
+            return await browser.SendAsync(request);
+        }
+
+        const string alias = "electrician.example.test";
+        var landing = await Read(alias, "/");
+        Assert.Equal(HttpStatusCode.Redirect, landing.StatusCode);
+        Assert.Equal("/unternehmen/lab", landing.Headers.Location?.OriginalString);
+        var catalog = await Read(alias, lab.Base() + "/catalog");
+        Assert.Equal(HttpStatusCode.OK, catalog.StatusCode);
+        Assert.True(catalog.Headers.CacheControl?.NoStore);
+        var company = await (await Read(alias, lab.Base())).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("lab", company.GetProperty("slug").GetString());
+        var login = await Read(alias, "/api/v1/login?returnTo=%2F%2Fother.invalid&mode=workforce");
+        Assert.Equal(HttpStatusCode.Redirect, login.StatusCode);
+        Assert.Equal("https://localhost/unternehmen/lab/konto", login.Headers.Location?.AbsoluteUri);
+        foreach (var path in new[] {"/plattform", "/signin-oidc", "/api/v1/auth/login",
+            "/unternehmen/other", "/unternehmen/lab/betrieb", Lab.TenantUrl("other") + "/catalog", lab.Request(lab.FixtureA)})
+            Assert.Equal(HttpStatusCode.NotFound, (await Read(alias, path)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Read(alias, "/hubs/conversations/negotiate")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await Read(alias, lab.Base() + "/requests", HttpMethod.Post)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await Read(alias + ":444", lab.Base())).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await Read("unclaimed.example.test", lab.Base())).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Read("localhost", Lab.TenantUrl("other") + "/catalog")).StatusCode);
+        if (Environment.GetEnvironmentVariable("TASKSERVICE_ALIAS_BROWSER") is { Length: > 0 } browserScript)
+        {
+            using var browserSettings = new TestEnvironment(new() { ["PublicBaseUrl"] = "https://canonical.example.test" });
+            await lab.RunBrowser(browserScript, invoice: false);
+        }
+    }
+
+    [Theory]
+    [InlineData("Firma.Example.Test", "firma.example.test")]
+    [InlineData("büro.example.test", "xn--bro-hoa.example.test")]
+    [InlineData("*.example.test", null)]
+    [InlineData("example.test/other", null)]
+    [InlineData("example.test:443", null)]
+    [InlineData("example.test.", null)]
+    [InlineData("192.0.2.1", null)]
+    [InlineData("example..test", null)]
+    public void TenantAliasCanonicalizesDnsNamesAndRejectsOtherHostForms(string value, string? expected) =>
+        Assert.Equal(expected, TenantHostBoundary.NormalizeHostname(value));
+
+    [Fact]
     public async Task OpenApi31IsServedAndPlatformAccessRequiresAssurance()
     {
         using var guest = lab.Client();

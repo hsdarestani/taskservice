@@ -18,14 +18,16 @@ export type AppointmentView = {
   startsAt: string; endsAt: string; arrivalStatus: string; timeZone: string;
   updatedAt?: string; customerConfirmedAt?: string; customerNote?: string;
 };
+export type RequestPriority = 'normal' | 'high' | 'urgent';
 export type RequestRow = {
   id: string; title: string; state: string; revision: number; createdAt: string;
-  serviceLabel?: string; serviceCategory?: string; appointment?: AppointmentView;
+  serviceLabel?: string; serviceCategory?: string; appointment?: AppointmentView; priority?: RequestPriority | null;
 };
 export type Detail = RequestRow & {
   intakeAnswers?: {label: string; value: string}[];
   description: string;
   canReadInternal: boolean;
+  canChangePriority?: boolean;
   inspectionAvailable?: boolean;
   inspectionPublicationAvailable?: boolean;
   contactName?: string;

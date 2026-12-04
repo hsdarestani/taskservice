@@ -2,6 +2,13 @@ import { useLocale, textFor } from './locale';
 
 // Shared product UI copy; user-entered names, form content and API errors remain unchanged.
 const english: Record<string,string> = {
+  "Priorität": "Priority",
+  "Alle Prioritäten": "All priorities",
+  "Hoch": "High",
+  "Dringend": "Urgent",
+  "Priorität speichern": "Save priority",
+  "Priorität gespeichert.": "Priority saved.",
+  "Priorisierte offene Vorgänge": "Open priority jobs",
   "Anlagenpass öffnen": "Open equipment passport",
   "Funktionen und Leistungen": "Features and services",
   "Funktion suchen": "Search features",

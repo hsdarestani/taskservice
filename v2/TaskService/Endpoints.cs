@@ -94,7 +94,13 @@ public static partial class Endpoints
             DispatchAvailable = (actor.IsCompany || actor.IsTechnician) && policy.AvailableFor(actor, ElectricalFeatures.Dispatch, true), Role = actor.Membership?.Role, PrivacyNoticeUrl = ReleaseGate.PrivacyNotice(config) });
     }
 
-    private static async Task<IResult> Requests(ServiceDb db, string slug, Guid? cursor, string? view, string? q, string? queue, HttpContext http, CancellationToken ct)
+    private static bool ValidRequestPriority(string? priority) => priority is "normal" or "high" or "urgent";
+
+    private static bool CanPrioritize(ServiceRequest request) =>
+        request.State is "verified" or "triage" or "assigned" or "scheduled" or "in_progress" or "awaiting_customer";
+
+    private static async Task<IResult> Requests(ServiceDb db, string slug, Guid? cursor, string? view, string? q,
+        string? queue, string? priority, HttpContext http, CancellationToken ct)
     {
         if (await FindTenant(db, slug, ct) is not { } tenant)
             return ApiProblem.NotFound();
@@ -112,6 +118,17 @@ public static partial class Endpoints
                 ? query.Where(x => technician != null && x.TechnicianId == technician)
                 : query.Where(x => x.CustomerKey == actor.Key || (technician != null && x.TechnicianId == technician));
         }
+        var companyView = view == "staff" && actor.IsCompany;
+        var staffPolicy = companyView ? await ElectricalFeatures.LoadPolicy(db, tenant, ct) : null;
+        var canUsePriority = staffPolicy?.AvailableFor(actor, ElectricalFeatures.Dispatch, true) == true;
+        if (priority is not null)
+        {
+            if (!companyView) return ApiProblem.Denied();
+            if (!canUsePriority) return ApiProblem.NotFound();
+            if (!ValidRequestPriority(priority))
+                return ApiProblem.Error(422, "invalid_request_priority", "Bitte wählen Sie eine gültige Priorität.");
+            query = query.Where(x => x.Priority == priority);
+        }
         if (queue is not null)
         {
             if (view != "staff" || !actor.IsCompany) return ApiProblem.Denied();
@@ -121,13 +138,15 @@ public static partial class Endpoints
                     query = query.Where(x => x.State == "verified");
                     break;
                 case "dispatch":
-                    if (!(await ElectricalFeatures.LoadPolicy(db, tenant, ct)).AvailableFor(actor, ElectricalFeatures.Dispatch, true))
-                        return ApiProblem.NotFound();
+                    if (!canUsePriority) return ApiProblem.NotFound();
                     query = query.Where(x => x.State == "triage" || x.State == "assigned");
                     break;
+                case "priority":
+                    if (!canUsePriority) return ApiProblem.NotFound();
+                    query = query.Where(x => x.Priority != "normal" && x.State != "completed" && x.State != "cancelled");
+                    break;
                 case InspectionReviewQueue or InspectionPublicationQueue or ReportPublicationQueue or InvoicePublicationQueue:
-                    var policy = await ElectricalFeatures.LoadPolicy(db, tenant, ct);
-                    var documentQueues = await ReadDocumentQueues(db, tenant, actor, policy, ct);
+                    var documentQueues = await ReadDocumentQueues(db, tenant, actor, staffPolicy!, ct);
                     if (!documentQueues.Available.Contains(queue)) return ApiProblem.NotFound();
                     query = queue switch
                     {
@@ -153,7 +172,7 @@ public static partial class Endpoints
         var rows = await query.OrderBy(x => x.Id).Take(51)
             .Select(x => new
             {
-                x.Id, x.Title, x.State, x.Revision, x.CreatedAt, x.TechnicianId, x.ServiceCategory,
+                x.Id, x.Title, x.State, x.Priority, x.Revision, x.CreatedAt, x.TechnicianId, x.ServiceCategory,
                 Appointment = db.Appointments.Where(a => a.TenantId == x.TenantId && a.RequestId == x.Id && !a.Cancelled)
                     .Select(a => new { a.StartsAt, a.EndsAt, a.ArrivalStatus, a.TimeZone }).FirstOrDefault()
             }).ToListAsync(ct);
@@ -164,6 +183,7 @@ public static partial class Endpoints
                 x.Id, x.Title,
                 State = view != "mine" && (actor.IsCompany || actor.IsTechnician && actor.Membership!.Id == x.TechnicianId)
                     ? x.State : Workflow.CustomerState(x.State),
+                Priority = canUsePriority ? x.Priority : null,
                 x.Revision, x.CreatedAt, x.ServiceCategory, ServiceLabel = ElectricalFeatures.CategoryLabel(x.ServiceCategory), x.Appointment
             }),
             nextCursor = rows.Count > 50 ? rows[49].Id : (Guid?)null
@@ -179,6 +199,8 @@ public static partial class Endpoints
         if (await FindRequest(db, tenant, id, ct) is not { } request || !actor.CanRead(request))
             return ApiProblem.NotFound();
         var staff = actor.IsCompany || actor.IsTechnician && actor.Membership!.Id == request.TechnicianId;
+        var priorityVisible = actor.IsCompany && (await ElectricalFeatures.LoadPolicy(db, tenant, ct))
+            .AvailableFor(actor, ElectricalFeatures.Dispatch, true);
         var history = await db.History.AsNoTracking().Where(x => x.TenantId == tenant.Id && x.RequestId == id)
             .OrderBy(x => x.Revision).Select(x => new { x.State, x.At, x.PrivateNote }).ToListAsync(ct);
         var appointment = await db.Appointments.AsNoTracking()
@@ -188,6 +210,8 @@ public static partial class Endpoints
         {
             request.Id, request.Title, request.Description, request.CreatedAt, request.Revision,
             State = staff ? request.State : Workflow.CustomerState(request.State),
+            Priority = priorityVisible ? request.Priority : null,
+            CanChangePriority = priorityVisible && CanPrioritize(request),
             TechnicianId = staff ? request.TechnicianId : null,
             CanReadInternal = staff,
             InspectionAvailable = staff && (await ElectricalFeatures.LoadPolicy(db, tenant, ct)).AvailableFor(actor, ElectricalFeatures.Inspections, false),
@@ -344,6 +368,16 @@ public static partial class Endpoints
             return ApiProblem.Error(400, "invalid_idempotency_key", "Ein gültiger Idempotenzschlüssel ist erforderlich.");
         var operation = $"request:{id}";
         var fingerprint = SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { body, tag }, Json));
+        if (body.Action == "set_priority")
+        {
+            if (!actor.IsCompany) return ApiProblem.Denied();
+            await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock_shared(hashtextextended('electrical:policy',0))", ct);
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT pg_advisory_xact_lock_shared(hashtextextended({"platform:" + slug},0))", ct);
+            if (await FindTenant(db, slug, ct) is not { } current ||
+                !(await ElectricalFeatures.LoadPolicy(db, current, ct)).AvailableFor(actor, ElectricalFeatures.Dispatch, true))
+                return ApiProblem.NotFound();
+        }
         if (await db.Commands.FindAsync([tenant.Id, actor.Key, operation, key], ct) is { } previous)
         {
             // State-changing retries still require a current write privilege on the resource.
@@ -356,12 +390,17 @@ public static partial class Endpoints
             return ApiProblem.Error(412, "stale_revision", "Der Vorgang wurde inzwischen geändert.");
         var appointment = await db.Appointments.SingleOrDefaultAsync(x =>
             x.TenantId == tenant.Id && x.RequestId == id && !x.Cancelled, ct);
-        if (!Workflow.Actions(request, actor, appointment).Contains(body.Action))
+        if (!(body.Action == "set_priority" ? CanPrioritize(request) : Workflow.Actions(request, actor, appointment).Contains(body.Action)))
             return ApiProblem.Error(409, "invalid_transition", "Diese Änderung ist im aktuellen Zustand nicht möglich.");
         var previousCustomerState = Workflow.CustomerState(request.State);
         var previousArrival = appointment?.ArrivalStatus;
         switch (body.Action)
         {
+            case "set_priority":
+                if (!ValidRequestPriority(body.Priority))
+                    return ApiProblem.Error(422, "invalid_request_priority", "Bitte wählen Sie eine gültige Priorität.");
+                request.Priority = body.Priority!;
+                break;
             case "triage": request.State = "triage"; break;
             case "request_information":
                 request.ResumeState = request.State;
@@ -449,7 +488,10 @@ public static partial class Endpoints
         }
 
         request.Revision++;
-        Workflow.Record(db, request, actor, $"request.{body.Action}", body.Action == "reopen" ? body.Note!.Trim() : null);
+        if (body.Action == "set_priority")
+            db.Audit.Add(new(tenant.Id, Guid.NewGuid(), actor.Key, $"request.priority.{request.Priority}", id, DateTimeOffset.UtcNow));
+        else
+            Workflow.Record(db, request, actor, $"request.{body.Action}", body.Action == "reopen" ? body.Note!.Trim() : null);
         if (request.CustomerKey is not null &&
             (previousCustomerState != Workflow.CustomerState(request.State) || body.Action == "schedule" ||
              body.Action == "arrival" && previousArrival != appointment?.ArrivalStatus) &&
@@ -583,5 +625,7 @@ public sealed record RequestCommand(string Action, Guid? TechnicianId, DateTimeO
     DateTimeOffset? EndsAt, string? ArrivalStatus, string? StartsAtLocal, string? EndsAtLocal, string? StartsAtFold,
     string? EndsAtFold, string? Note,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
-    bool MoveAppointment = false);
+    bool MoveAppointment = false,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    string? Priority = null);
 public sealed record NewMessage(string Body);

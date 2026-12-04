@@ -2,8 +2,8 @@ import { PlatformSystemStatus } from './PlatformSystemStatus';
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { send, sessionUrl, uploadInvoice } from './api';
-import type { Company, Detail, InvoiceItem, InvoiceVersion, ReportView, RequestRow, Session } from './api';
+import { ApiError, send, sessionUrl, uploadInvoice } from './api';
+import type { Company, Detail, InvoiceItem, InvoiceVersion, ReportView, RequestPriority, RequestRow, Session } from './api';
 import { Activity, ArrowLeft, Building2, CalendarDays, ChevronRight, ClipboardList, FileText, History, LayoutDashboard, LockKeyhole, LogOut, MessagesSquare, Plug, Plus, Receipt, ShieldCheck, UploadCloud, UserRound, UsersRound } from 'lucide-react';
 import { CustomerHeader, CustomerHome, CustomerNav, Wordmark } from './CustomerPortal';
 import type { ServiceCategory } from './CustomerPortal';
@@ -76,6 +76,7 @@ function Badge({ state }: { state: string }) {
   const {t} = useOwnerLocale();
   return <span className={'badge ' + state}>{t(states[state] || state)}</span>;
 }
+const priorityLabels: Record<RequestPriority, string> = { normal: 'Normal', high: 'Hoch', urgent: 'Dringend' };
 
 type Portal = 'customer' | 'company' | 'technician' | 'platform';
 
@@ -496,19 +497,22 @@ function Dashboard({ company, session, portal }: { company: Company; session: Se
   const companyOverview = isCompany && section === 'overview';
   const availableQueues = (Object.keys(documentQueueLinks) as DocumentQueue[])
     .filter(key => company.documentQueues?.includes(key));
-  const [queue, setQueue] = useState<string>(() => requestedDocumentQueue() ?? '');
+  const [queue, setQueue] = useState<string>(() =>
+    new URLSearchParams(location.search).get('queue') === 'priority' ? 'priority' : requestedDocumentQueue() ?? '');
   const activeQueue = companyOverview && (queue === 'triage' || queue === 'dispatch' && company.dispatchAvailable ||
-    availableQueues.includes(queue as DocumentQueue)) ? queue : '';
+    queue === 'priority' && company.dispatchAvailable || availableQueues.includes(queue as DocumentQueue)) ? queue : '';
   const showToday = !isCompany && section === 'requests' && company.dispatchAvailable;
   const allowed = isCompany ? company.role === 'admin' || company.role === 'dispatcher' : company.role === 'technician';
   const [cursor, setCursor] = useState('');
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('');
+  const [priority, setPriority] = useState<RequestPriority | ''>('');
   const [sort, setSort] = useState(isCompany ? 'recent' : 'appointment');
   const list = useLoad<RequestPage>(session.signedIn && allowed && showRequests ? api + '/requests?view=staff'
     + (cursor ? '&cursor=' + encodeURIComponent(cursor) : '') + (query ? '&q=' + encodeURIComponent(query) : '')
-    + (activeQueue ? '&queue=' + activeQueue : '') : undefined);
+    + (activeQueue ? '&queue=' + activeQueue : '')
+    + (isCompany && company.dispatchAvailable && priority ? '&priority=' + priority : '') : undefined);
   const technicians = useLoad<{ id: string; name: string }[]>(session.signedIn && allowed && isCompany && section === 'technicians' ? api + '/technicians' : undefined);
   const selectedTech = new URLSearchParams(location.search).get('fachkraft');
   const directory = technicians.data?.filter(t => !selectedTech || t.id === selectedTech);
@@ -519,7 +523,7 @@ function Dashboard({ company, session, portal }: { company: Company; session: Se
         (Date.parse(b.appointment?.startsAt ?? '') || Infinity) : Date.parse(b.createdAt) - Date.parse(a.createdAt));
   const filters = [...new Set(result.map(row => row.state))];
   const detailPath = (row: RequestRow) => base + (isCompany ? '/betrieb' : '/technik') + '/anfragen/' + row.id
-    + (availableQueues.includes(activeQueue as DocumentQueue) ? '?queue=' + activeQueue : '');
+    + (activeQueue === 'priority' || availableQueues.includes(activeQueue as DocumentQueue) ? '?queue=' + activeQueue : '');
   if (!session.signedIn) return <Panel><h1>{isCompany ? t("Servicebetrieb") : t("Technik")}</h1><p>{t("Melden Sie sich mit Ihrem Arbeitskonto an.")}</p>
     <a href={login + '&mode=workforce'} className="primary">{t("Anmelden")}</a></Panel>;
   if (!allowed) return <Panel><h1>{t("Zugang zum Arbeitsbereich")}</h1><Notice text={t("Ihr Konto hat keinen Zugriff auf diesen Bereich.")}/></Panel>;
@@ -540,11 +544,12 @@ function Dashboard({ company, session, portal }: { company: Company; session: Se
       <div className="section-line"><h2>{isCompany ? t("Servicevorgänge") : t("Zugewiesene Aufträge")}</h2></div>
       {companyOverview && <label className="work-queue-picker">{t('Vorgangsliste')}
         <select value={activeQueue} onChange={event => {
-          setQueue(event.currentTarget.value); setCursor(''); setFilter('');
+          setQueue(event.currentTarget.value); setCursor(''); setFilter(''); setPriority('');
         }}>
           <option value="">{t('Alle Vorgänge')}</option>
           <option value="triage">{t('Eingang prüfen')}</option>
           {company.dispatchAvailable && <option value="dispatch">{t('Zuweisen oder terminieren')}</option>}
+          {company.dispatchAvailable && <option value="priority">{t('Priorisierte offene Vorgänge')}</option>}
           {availableQueues.map(key => <option key={key} value={key}>{t(documentQueueLinks[key].label)}</option>)}
         </select>
       </label>}
@@ -556,6 +561,16 @@ function Dashboard({ company, session, portal }: { company: Company; session: Se
         <label>{t("Status")}<select value={filter} onChange={e => setFilter(e.target.value)}>
           <option value="">{t("Alle in dieser Ansicht")}</option>{filters.map(value => <option key={value} value={value}>{t(states[value])}</option>)}
         </select></label>
+        {isCompany && company.dispatchAvailable && <label>{t('Priorität')}
+          <select aria-label={t('Priorität')} value={priority} onChange={event => {
+            setPriority(event.currentTarget.value as RequestPriority | '');
+            setCursor(''); setFilter('');
+          }}>
+            <option value="">{t('Alle Prioritäten')}</option>
+            {Object.entries(priorityLabels).filter(([value]) => activeQueue !== 'priority' || value !== 'normal')
+              .map(([value, name]) => <option key={value} value={value}>{t(name)}</option>)}
+          </select>
+        </label>}
         <label>{t("Sortierung")}<select value={sort} onChange={e => setSort(e.target.value)}>
           <option value="recent">{t("Neueste zuerst")}</option><option value="appointment">{t("Termin")}</option><option value="title">{t("Titel A–Z")}</option>
         </select></label>
@@ -567,7 +582,9 @@ function Dashboard({ company, session, portal }: { company: Company; session: Se
         <thead><tr><th scope="col">{t("Anfrage")}</th><th scope="col">{t("Status")}</th><th scope="col">{t("Termin")}</th></tr></thead>
         <tbody>{visible.map(row => <tr key={row.id}><th scope="row"><a href={detailPath(row)}>{row.title}</a>
           <small>{row.serviceCategory ? t(row.serviceLabel ?? row.serviceCategory) : date(row.createdAt)}</small></th>
-          <td><Badge state={row.state}/></td><td>{row.appointment ? date(row.appointment.startsAt) : t("Offen")}</td></tr>)}</tbody>
+          <td><Badge state={row.state}/>{row.priority && row.priority !== 'normal' &&
+            <small className="request-priority">{t('Priorität')} · {t(priorityLabels[row.priority])}</small>}</td>
+          <td>{row.appointment ? date(row.appointment.startsAt) : t("Offen")}</td></tr>)}</tbody>
       </table></div> : <ul className="request-cards technician-cards">{visible.map(row => <li key={row.id}>
         <a className="request-card" href={detailPath(row)}><div><strong>{row.title}</strong>
           <small>{row.appointment ? date(row.appointment.startsAt) : t("Noch kein Termin")}</small></div><Badge state={row.state}/></a>
@@ -638,9 +655,51 @@ function ClaimRequest({ session, id }: { session: Session; id: string }) {
 
 type RequestDetailTab = 'overview' | 'actions' | 'inspection' | 'inspection-publication' | 'report' | 'invoices' | 'messages' | 'internal' | 'timeline';
 
+function RequestPriorityEditor({ row, token, refresh, saved, onSaved }: {
+  row: Detail; token: string; refresh: () => void; saved: boolean; onSaved: (value: boolean) => void;
+}) {
+  const {t} = useOwnerLocale();
+  const [value, setValue] = useState<RequestPriority>(row.priority ?? 'normal');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const retryKey = useRef(crypto.randomUUID());
+  useEffect(() => {
+    setValue(row.priority ?? 'normal');
+    retryKey.current = crypto.randomUUID();
+  }, [row.revision, row.priority]);
+  return <section className="ticket-surface">
+    <h2>{t('Disposition')}</h2>
+    <form onSubmit={async event => {
+      event.preventDefault();
+      setBusy(true); setError(''); onSaved(false);
+      try {
+        await send(api + '/requests/' + row.id + '/commands', {action: 'set_priority', priority: value},
+          token, retryKey.current, row.revision);
+        onSaved(true);
+        refresh();
+      } catch (cause) {
+        setError((cause as Error).message);
+        if (cause instanceof ApiError && cause.status === 412) refresh();
+      } finally {setBusy(false);}
+    }}>
+      <label>{t('Priorität')}<select aria-label={t('Priorität')} value={value} disabled={busy} onChange={event => {
+        setValue(event.currentTarget.value as RequestPriority);
+        retryKey.current = crypto.randomUUID();
+        onSaved(false); setError('');
+      }}>
+        {Object.entries(priorityLabels).map(([key, name]) => <option value={key} key={key}>{t(name)}</option>)}
+      </select></label>
+      <button type="submit" disabled={busy || value === row.priority}>{t('Priorität speichern')}</button>
+      <Notice text={error}/>
+      {saved && <p role="status">{t('Priorität gespeichert.')}</p>}
+    </form>
+  </section>;
+}
+
 function RequestDetail({ session, id, portal }: { session: Session; id: string; portal: Portal }) {
   const {t} = useOwnerLocale();
   const [revision, setRevision] = useState(0);
+  const [prioritySaved, setPrioritySaved] = useState(false);
   const queue = portal === 'company' ? requestedDocumentQueue() : undefined;
   const [tab, setTab] = useState<RequestDetailTab>(() => queue ? documentQueueLinks[queue].tab : 'overview');
   const detail = useLoad<Detail>(session.signedIn ? api + '/requests/' + id : undefined, revision);
@@ -662,7 +721,8 @@ function RequestDetail({ session, id, portal }: { session: Session; id: string; 
     { id: 'timeline', label: 'Verlauf', icon: History },
   ];
   const selected = options.some(item => item.id === tab) ? tab : 'overview';
-  const back = base + (portal === 'company' ? queue ? '/betrieb?queue=' + queue + '#overview' : '/betrieb#requests'
+  const overviewQueue = queue ?? (new URLSearchParams(location.search).get('queue') === 'priority' ? 'priority' : undefined);
+  const back = base + (portal === 'company' ? overviewQueue ? '/betrieb?queue=' + overviewQueue + '#overview' : '/betrieb#requests'
     : portal === 'technician' ? '/technik#requests' : '/konto');
   const recentHistory = row.history.slice(-4).reverse();
   return <div className="request-workspace">
@@ -674,7 +734,8 @@ function RequestDetail({ session, id, portal }: { session: Session; id: string; 
           <h1>{row.title}</h1>
           <p>{t('Erstellt am')} {date(row.createdAt)} <span aria-hidden>·</span> {row.serviceCategory ? t(row.serviceLabel || row.serviceCategory) : t("Serviceanfrage")}</p>
         </div>
-        <Badge state={row.state}/>
+        <div><Badge state={row.state}/>{row.priority && row.priority !== 'normal' &&
+          <small className="request-priority">{t('Priorität')} · {t(priorityLabels[row.priority])}</small>}</div>
       </div>
     </header>
 
@@ -734,6 +795,9 @@ function RequestDetail({ session, id, portal }: { session: Session; id: string; 
           </section>
         </div>
         <aside className="request-workspace-aside" aria-label={t("Weitere Vorgangsdetails")}>
+          {portal === 'company' && row.canChangePriority &&
+            <RequestPriorityEditor row={row} token={session.csrfToken} saved={prioritySaved} onSaved={setPrioritySaved}
+              refresh={() => setRevision(value => value + 1)}/>}
           <section className="ticket-surface ticket-contact">
             <h2>{t("Kontakt")}</h2>
             {row.contactName ? <><div className="ticket-contact-avatar"><UserRound size={20} aria-hidden/></div>

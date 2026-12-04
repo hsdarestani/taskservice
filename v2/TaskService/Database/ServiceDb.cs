@@ -116,6 +116,7 @@ public sealed class ServiceRequest
     public string? CustomerKey { get; set; }
     public Guid? TechnicianId { get; set; }
     public string State { get; set; } = "received";
+    public string Priority { get; set; } = "normal";
     public string? ResumeState { get; set; }
     public int Revision { get; set; } = 1;
     public required DateTimeOffset CreatedAt { get; init; }

@@ -209,6 +209,7 @@ function Workspace({ portal, company, signedIn, logout, children }: {
   const root = portal === 'platform' ? '/plattform' : base + (portal === 'technician' ? '/technik' : '/betrieb');
   const permitted = navigationForRole(portal, company?.role);
   const menu = workspaceMenus[portal].filter(item => permitted.includes(item.id) && (item.id !== 'register' || company?.registerAvailable) && (item.id !== 'inspection-schedules' || company?.inspectionSchedulesAvailable) && (item.id !== 'instruments' || company?.instrumentsAvailable) && (item.id !== 'qualifications' || company?.qualificationsAvailable) && (item.id !== 'integrations' || company?.integrationsAvailable) &&
+    (item.id !== 'conversations' || company?.companyRoomAvailable) &&
     (!['dispatch', 'schedule'].includes(item.id) || company?.dispatchAvailable));
   const defaultSection = menu[0].id;
   const [hash, setHash] = useState(location.hash.slice(1) || defaultSection);
@@ -609,7 +610,7 @@ function Dashboard({ company, session, portal }: { company: Company; session: Se
     {isCompany && company.registerAvailable && section === 'register' && <AssetRegister api={api} base={base} token={session.csrfToken}/>}
     {isCompany && company.role === 'admin' && section === 'team' && <Team api={api} session={session}/>}
     {isCompany && company.integrationsAvailable && section === 'integrations' && <IntegrationInbox/>}
-    {section === 'conversations' && <div id="conversations"><Chat session={session} channel="company" title="Unternehmenschat"/></div>}
+    {section === 'conversations' && company.companyRoomAvailable && <div id="conversations"><Chat session={session} channel="company" title="Unternehmenschat"/></div>}
   </>;
 }
 

@@ -28,7 +28,7 @@ export function WorkingAvailability({ api, token, technician, date, onChanged }:
   const endpoint = api + '/dispatch/working-time' + (member ? '/' + encodeURIComponent(member) : '');
   const active = open && (technician || !!member);
   const view = useLoad<VersionedSchedule>(active ? endpoint : undefined, reload);
-  return <details className="slot-availability working-availability" onToggle={event => setOpen(event.currentTarget.open)}>
+  return <details className="working-availability" onToggle={event => setOpen(event.currentTarget.open)}>
     <summary>{t(technician ? 'Meine Einsatzverfügbarkeit' : 'Arbeitszeiten und Abwesenheiten')}</summary>
     {open && <>
       {!technician && <SearchableSelect label={t('Fachkraft für Verfügbarkeit')} name="availabilityMember" options={roster.data ?? []}

@@ -467,9 +467,9 @@ details summary {cursor:pointer;}
 .workspace-language {display:inline-flex; margin:0}
 .workspace-language select {width:auto; min-height:36px; padding:.25rem .35rem; font-size:.83rem}
 @media(max-width:600px) {.workspace-top-actions {gap:.35rem}.workspace-top .workspace-breadcrumb {min-width:0}.workspace-breadcrumb strong {overflow-wrap:anywhere}}
-.slot-availability {margin:.8rem 0; padding:.8rem 1rem; border:1px solid var(--ts-mode-edge-cbd8e7,#cbd8e7); border-radius:10px; background:var(--ts-mode-bg-f7fafe,#f7fafe)}
-.slot-availability summary {cursor:pointer; font-weight:600}
-.slot-availability form {display:grid; gap:.65rem; padding:.8rem 0; justify-items:start}
+:is(.slot-availability,.working-availability) {margin:.8rem 0; padding:.8rem 1rem; border:1px solid var(--ts-mode-edge-cbd8e7,#cbd8e7); border-radius:10px; background:var(--ts-mode-bg-f7fafe,#f7fafe)}
+:is(.slot-availability,.working-availability) summary {cursor:pointer; font-weight:600}
+:is(.slot-availability,.working-availability) form {display:grid; gap:.65rem; padding:.8rem 0; justify-items:start}
 .working-availability form > fieldset {box-sizing:border-box; width:100%; min-width:0; border:1px solid var(--ts-border); border-radius:10px; padding:.8rem}
 .working-availability .working-row {min-width:0; border:0; padding:.65rem 0; margin:.25rem 0 .75rem; border-bottom:1px solid var(--ts-border)}
 .working-availability legend {font-weight:650}

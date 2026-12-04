@@ -50,10 +50,29 @@ volume. The release requires more than 256 MiB in both memory checks, so the
 TaskService slice was short by about 165 MiB at that point. A
 [subsequent preflight](https://github.com/hsdarestani/publisher/actions/runs/47323981474)
 identified the same blocker at 88 MiB of slice headroom. The
-[latest preflight](https://github.com/hsdarestani/publisher/actions/runs/47325834463)
+[next preflight](https://github.com/hsdarestani/publisher/actions/runs/47325834463)
 recorded 124 MiB of slice headroom while host memory and database disk passed.
-These snapshots describe release headroom for the synthetic
-dataset. Representative workload and recovery capacity still need a rehearsal.
+
+The [read-only preflight on 4 December 2026](https://github.com/hsdarestani/publisher/actions/runs/47418185476)
+recorded 121 MiB of headroom under the 1,536 MiB slice limit, 657 MiB available on
+the host and 57.8 GiB free on the database volume. The slice needed approximately
+135 MiB more headroom to exceed 256 MiB at that point.
+
+| Scope | Used | Anonymous | File-backed | Inactive file |
+| --- | ---: | ---: | ---: | ---: |
+| TaskService slice | 1,415 MiB | 1,127 MiB | 272 MiB | 79 MiB |
+| ClamAV scanner | 959 MiB | 947 MiB | 9 MiB | 8 MiB |
+| API | 204 MiB | 94 MiB | 107 MiB | 23 MiB |
+| Worker | 147 MiB | 77 MiB | 68 MiB | 25 MiB |
+| Database | 103 MiB | 9 MiB | 89 MiB | 23 MiB |
+
+The scanner accounted for approximately 84% of anonymous slice memory in that
+sample. The slice's file-backed count included 162 MiB of shared memory. The
+79 MiB inactive file measurement is smaller than the 135 MiB shortfall. Memory
+pressure averages were zero during the snapshot. The slice had six cumulative
+OOM kills, with no event rate established by the snapshot. These measurements
+cover the synthetic dataset. Representative restore, reload and peak-load
+headroom still need a rehearsal.
 
 Collect the slice's `memory.current`, `memory.max`, `memory.stat`, `memory.events`
 and `memory.pressure` through normal activity, scanner reload and a representative
@@ -62,13 +81,13 @@ whether sustained working memory or reclaimable cache accounts for the gap.
 Record host pressure during the same periods and retain API/worker availability
 checks. [Linux cgroup memory controls](https://docs.kernel.org/admin-guide/cgroup-v2.html#memory-interface-files)
 
-If sustained working memory leaves insufficient headroom, compare a dedicated
-host sized for the restore and migration workload with an approved larger slice
-allocation on the current host. Validate either option with all co-hosted
-services operating, the existing hard gates, independently recoverable off-host
-backups and an isolated PostgreSQL restore at representative size. If file
-cache accounts for intermittent pressure, first measure whether an approved
-maintenance window meets the existing gate through the complete release.
+| Option requiring infrastructure authorization | Measurement and acceptance |
+| --- | --- |
+| Reserve a maintenance window with the existing allocation | Measure at idle, under representative workloads and across ClamAV reload. Proceed only if host and slice both stay above the existing 256 MiB floor through the complete release and recovery rehearsal. |
+| Test a larger TaskService slice on the current host | A 1,792 MiB cap would have left approximately 377 MiB of slice headroom at the measured usage. Validate the margin under co-hosted peak traffic, scanner reload and representative restore before any persistent setting change. |
+| Move TaskService to a dedicated host | Current service memory caps plus the 256 MiB migration budget total 2,432 MiB. Size the host above that sum with room for the OS, deployment overhead and measured growth, then repeat representative workload and independent off-host recovery. |
+
+Keep the hard release gates and co-hosted services operational during any rehearsal.
 
 ## Backups and rollback
 

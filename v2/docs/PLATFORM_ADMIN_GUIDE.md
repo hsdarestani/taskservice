@@ -16,6 +16,12 @@ Use **Feature management** (*Funktionsverwaltung*) for global and plan policy. U
 
 Use the company’s workforce administration to review memberships and role-specific report and invoice rights. Independent review and publication require the applicable company permissions. Use the platform audit to verify changes to onboarding, lifecycle, plans and company controls.
 
+## Set up operational working availability
+
+In **Dispatch** (*Disposition*), company administrators and dispatchers can open **Working hours and absences** (*Arbeitszeiten und Abwesenheiten*) and choose an active technician. Define repeating daily windows in Berlin time, enable the option to apply those hours to appointments, and add dated absences. A technician can view their own schedule in **Daily schedule** (*Tagesplan*).
+
+When assigning a technician, you can book an appointment in the same step. The slot check shows bookings, absences and times outside configured hours. Reschedule existing appointments before saving a working-hours edit that would make them unavailable. For dates when Berlin clocks repeat an hour, select the intended occurrence before saving an ambiguous local time.
+
 ## Readiness and escalation
 
 Use the Super Admin system status panel to confirm readiness and check the demo delivery holds. Review the company lifecycle and its audit history before suspension, reactivation or deactivation. Follow agreed retention, recovery and customer notification procedures before changing access. Domain, offboarding and off-host recovery scope is recorded in the [release acceptance matrix](RELEASE_ACCEPTANCE_MATRIX.md).

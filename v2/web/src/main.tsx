@@ -25,6 +25,7 @@ import { initializeTheme } from './theme';
 import { AssetPassport, AssetRegister } from './AssetRegister';
 import { WorkspaceSearch } from './WorkspaceSearch';
 import { DispatchCalendar } from './DispatchCalendar';
+import { slotAvailabilityLabel } from './WorkingAvailability';
 import { PolicyCenter, plans } from './PolicyCenter';
 import { CompanyFeatures } from './CompanyFeatures';
 import { CompanyLogoEditor } from './CompanyLogoEditor';
@@ -1071,21 +1072,25 @@ function Commands({ row, session, refresh, canCheckAvailability }: {
 }) {
   const {t} = useOwnerLocale();
   const [action, setAction] = useState(row.actions[0]);
+  const [bookWithAssignment, setBookWithAssignment] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const technicians = useLoad<{ id: string; name: string }[]>(action === 'assign' ? api + '/technicians' : undefined);
   const [slotQuery, setSlotQuery] = useState('');
   const [slotCheck, setSlotCheck] = useState(0);
-  const availability = useLoad<{ items: {name: string; booked: boolean}[] }>(
-    action === 'schedule' && slotQuery ? api + '/dispatch/availability?' + slotQuery : undefined, slotCheck);
+  const bookSlot = action === 'schedule' || action === 'assign' && bookWithAssignment && canCheckAvailability;
+  const availability = useLoad<{ items: {name: string; booked: boolean; unavailable?: 'absence' | 'outside_hours'}[] }>(
+    bookSlot && slotQuery ? api + '/dispatch/availability?' + slotQuery : undefined, slotCheck);
   const assigned = availability.data?.items[0];
   function checkSlot(form: HTMLFormElement) {
     if (!form.reportValidity()) return;
     const data = new FormData(form);
-    setSlotQuery(new URLSearchParams({
+    const query = new URLSearchParams({
       requestId: row.id, start: String(data.get('startsAt')), end: String(data.get('endsAt')),
       startFold: String(data.get('startsAtFold')), endFold: String(data.get('endsAtFold')),
-    }).toString());
+    });
+    if (action === 'assign') query.set('technicianId', String(data.get('technicianId')));
+    setSlotQuery(query.toString());
     setSlotCheck(value => value + 1);
   }
   async function submit(e: FormEvent<HTMLFormElement>) {
@@ -1095,7 +1100,7 @@ function Commands({ row, session, refresh, canCheckAvailability }: {
     if (action === 'assign') body.technicianId = String(data.get('technicianId'));
     if (action === 'arrival') body.arrivalStatus = String(data.get('arrivalStatus'));
     try {
-      if (action === 'schedule') {
+      if (bookSlot) {
         body.startsAtLocal = String(data.get('startsAt'));
         body.endsAtLocal = String(data.get('endsAt'));
         body.startsAtFold = String(data.get('startsAtFold'));
@@ -1110,9 +1115,12 @@ function Commands({ row, session, refresh, canCheckAvailability }: {
     <label>{t("Aktion")}<select aria-label={t("Aktion")} value={action} onChange={e => setAction(e.target.value)}>
       {row.actions.map(key => <option key={key} value={key}>{t(actions[key])}</option>)}
     </select></label>
-    {action === 'assign' && <><SearchableSelect label={t("Fachkraft")} name="technicianId" required options={technicians.data ?? []}/>
+    {action === 'assign' && <><SearchableSelect label={t("Fachkraft")} name="technicianId" required options={technicians.data ?? []}
+      onSelection={() => setSlotQuery('')}/>
+      {canCheckAvailability && <label className="working-restriction"><input type="checkbox" checked={bookWithAssignment}
+        onChange={event => setBookWithAssignment(event.currentTarget.checked)}/>{t('Gleichzeitig einen Termin vereinbaren')}</label>}
       <Notice text={technicians.error}/></>}
-    {action === 'schedule' && <>
+    {bookSlot && <>
       <div className="appointment-slot-fields">
         <label>{t("Beginn (Berliner Zeit)")}<input name="startsAt" type="datetime-local" required/></label>
         <label>{t("Ende (Berliner Zeit)")}<input name="endsAt" type="datetime-local" required/></label>
@@ -1130,16 +1138,16 @@ function Commands({ row, session, refresh, canCheckAvailability }: {
       {canCheckAvailability && <>
         <button type="button" disabled={busy} onClick={event => {
           if (event.currentTarget.form) checkSlot(event.currentTarget.form);
-        }}>{t('Belegung der zugewiesenen Fachkraft prüfen')}</button>
+        }}>{t(action === 'assign' ? 'Belegung der ausgewählten Fachkraft prüfen' : 'Belegung der zugewiesenen Fachkraft prüfen')}</button>
         {slotQuery && <div role="status">
           {availability.error || (availability.data
-            ? assigned ? assigned.name + ' · ' + t(assigned.booked ? 'Bereits eingeplant' : 'Kalender frei')
+            ? assigned ? assigned.name + ' · ' + t(slotAvailabilityLabel(assigned))
               : t('Die zugewiesene Fachkraft ist nicht aktiv.')
             : t('Belegung wird geprüft …'))}
         </div>}
       </>}
     </>}
-    {(action === 'schedule' || action === 'appointment_note') && <label>{t("Hinweis für den Kunden")}<textarea name="note"
+    {(bookSlot || action === 'appointment_note') && <label>{t("Hinweis für den Kunden")}<textarea name="note"
       maxLength={500} rows={2} defaultValue={row.appointment?.customerNote}/></label>}
     {action === 'reopen' && <label>{t("Interner Grund für die Wiedereröffnung")}<textarea name="note" required maxLength={500} rows={2}/></label>}
     {action === 'arrival' && <label>{t("Anfahrt")}<select aria-label={t("Anfahrt")} name="arrivalStatus">

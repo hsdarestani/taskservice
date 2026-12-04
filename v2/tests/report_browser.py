@@ -418,9 +418,10 @@ with sync_playwright() as playwright:
     expect(page.get_by_label("Datum", exact=True)).to_have_value(str(target))
     expect(page.get_by_role("region", name=str(target)).get_by_role("link")).to_be_visible()
     availability = page.locator("details.slot-availability")
-    availability.locator("summary").first.click()
-    availability.get_by_role("button",name="Belegung prüfen").click()
-    expect(availability.locator("li").filter(has_text="tech-a")).to_contain_text("Belegt")
+    availability.locator(":scope > summary").press("Enter")
+    expect(availability).to_have_attribute("open", "")
+    availability.get_by_role("button", name="Belegung prüfen").click()
+    expect(availability.locator("li").filter(has_text="tech-a")).to_contain_text("Bereits eingeplant")
     page.screenshot(path=output / "dispatch-calendar.png")
     for width in (390, 1366):
         page.set_viewport_size({"width": width, "height": 900})

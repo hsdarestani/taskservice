@@ -44,6 +44,8 @@ public sealed partial class ServiceDb(DbContextOptions<ServiceDb> options) : DbC
         model.Entity<ServiceRequest>().Property(x => x.Revision).IsConcurrencyToken();
         model.Entity<Claim>().ToTable("claims").HasKey(x => new { x.TenantId, x.RequestId });
         model.Entity<Appointment>().ToTable("appointments").HasKey(x => new { x.TenantId, x.Id });
+        model.Entity<WorkingAvailability>().ToTable("working_availability").HasKey(x => new { x.TenantId, x.TechnicianId });
+        model.Entity<WorkingAvailability>().Property(x => x.ScheduleJson).HasColumnType("jsonb");
         model.Entity<History>().ToTable("history").HasKey(x => new { x.TenantId, x.RequestId, x.Revision });
         model.Entity<Message>().ToTable("messages").HasKey(x => new { x.TenantId, x.Sequence });
         model.Entity<Message>().Property(x => x.Sequence).ValueGeneratedOnAdd();

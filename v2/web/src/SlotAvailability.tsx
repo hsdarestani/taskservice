@@ -1,21 +1,24 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { useLocale } from './locale';
+import { useOwnerLocale } from './ownerLocale';
+import { slotAvailabilityLabel } from './WorkingAvailability';
 import { useLoad } from './useLoad';
 
-type Roster = {items:{id:string;name:string;booked:boolean}[]; next?:string};
+type Roster = {items:{id:string;name:string;booked:boolean;unavailable?: 'absence' | 'outside_hours'}[]; next?:string};
 const copy = {
   de:{heading:'Kalenderbelegung prüfen',start:'Von (Berliner Zeit)',end:'Bis (Berliner Zeit)',submit:'Belegung prüfen',booked:'Belegt',free:'Kalender frei',
     none:'Keine aktiven Fachkräfte.',busy:'Belegung wird geprüft …',next:'Weitere Fachkräfte',first:'Erste Seite',dst:'Zeitumstellung',early:'Erste Stunde',late:'Zweite Stunde',auto:'Automatisch'},
   en:{heading:'Check calendar availability',start:'From (Berlin time)',end:'Until (Berlin time)',submit:'Check bookings',booked:'Booked',free:'Calendar clear',
     none:'No active technicians.',busy:'Checking bookings…',next:'More technicians',first:'First page',dst:'Daylight saving time',early:'First occurrence',late:'Second occurrence',auto:'Automatic'}
 };
-export function SlotAvailability({api, date}: {api:string;date:string}) {
+export function SlotAvailability({api, date, refresh}: {api:string;date:string;refresh:number}) {
   const t = copy[useLocale()];
+  const {t: label} = useOwnerLocale();
   const [query,setQuery] = useState('');
   const [cursor,setCursor] = useState('');
   const [revision,setRevision] = useState(0);
-  const roster = useLoad<Roster>(query ? api + '/dispatch/availability?' + query + (cursor ? '&cursor=' + encodeURIComponent(cursor) : '') : undefined, revision);
+  const roster = useLoad<Roster>(query ? api + '/dispatch/availability?' + query + (cursor ? '&cursor=' + encodeURIComponent(cursor) : '') : undefined, revision + refresh);
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = new FormData(e.currentTarget);
@@ -35,7 +38,7 @@ export function SlotAvailability({api, date}: {api:string;date:string}) {
     {query && <div aria-live="polite">{roster.error ? <p role="alert">{roster.error}</p> : !roster.data ? <p>{t.busy}</p> : <>
       {!roster.data.items.length && <p>{t.none}</p>}
       <ul className="availability-list">{roster.data.items.map(row => <li key={row.id}><strong>{row.name}</strong>
-        <span className={row.booked ? 'slot-booked' : 'slot-clear'}>{row.booked ? t.booked : t.free}</span></li>)}</ul>
+        <span className={row.booked || row.unavailable ? 'slot-booked' : 'slot-clear'}>{label(slotAvailabilityLabel(row))}</span></li>)}</ul>
       {roster.data.next && <button onClick={() => setCursor(roster.data!.next!)}>{t.next}</button>}
       {cursor && <button onClick={() => setCursor('')}>{t.first}</button>}</>}</div>}
   </details>;

@@ -41,6 +41,35 @@ check preserves the upload's non-downloadable state and triggers scan retries.
 Watch scanner health, file-scan retries and dead-letter counts through a complete
 FreshClam update and reload during the capacity rehearsal.
 
+## Production capacity preflight
+
+The [standard preflight on 4 December 2026](https://github.com/hsdarestani/publisher/actions/runs/47220684036)
+recorded 690 MiB of host memory available, 91 MiB of headroom inside
+`taskservice.slice`, a 13.4 MiB database and 58.4 GiB free on the database
+volume. The release requires more than 256 MiB in both memory checks, so the
+TaskService slice was short by about 165 MiB at that point. A
+[subsequent preflight](https://github.com/hsdarestani/publisher/actions/runs/47323981474)
+identified the same blocker at 88 MiB of slice headroom. The
+[latest preflight](https://github.com/hsdarestani/publisher/actions/runs/47325834463)
+recorded 124 MiB of slice headroom while host memory and database disk passed.
+These snapshots describe release headroom for the synthetic
+dataset. Representative workload and recovery capacity still need a rehearsal.
+
+Collect the slice's `memory.current`, `memory.max`, `memory.stat`, `memory.events`
+and `memory.pressure` through normal activity, scanner reload and a representative
+restore rehearsal. Review anonymous and file-backed memory separately to see
+whether sustained working memory or reclaimable cache accounts for the gap.
+Record host pressure during the same periods and retain API/worker availability
+checks. [Linux cgroup memory controls](https://docs.kernel.org/admin-guide/cgroup-v2.html#memory-interface-files)
+
+If sustained working memory leaves insufficient headroom, compare a dedicated
+host sized for the restore and migration workload with an approved larger slice
+allocation on the current host. Validate either option with all co-hosted
+services operating, the existing hard gates, independently recoverable off-host
+backups and an isolated PostgreSQL restore at representative size. If file
+cache accounts for intermittent pressure, first measure whether an approved
+maintenance window meets the existing gate through the complete release.
+
 ## Backups and rollback
 
 Run `backup.sh` with the configured secure backup location and public age recipient. Transfer the encrypted directory to the approved off-host destination with retention. Preserve the recovery identity and necessary deployment configuration separately, and verify the encrypted checksums before attempting recovery. Restore the PostgreSQL backup into a separate test system with the expected roles provisioned. Recover the Data Protection volume for continuity of protected application state, then repeat tenant and file access verification. The automated smoke tests are for disposable data.

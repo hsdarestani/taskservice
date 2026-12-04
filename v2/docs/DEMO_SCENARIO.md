@@ -4,13 +4,14 @@ Use the [public synthetic demo](https://taskservice.smarbiz.sbs) for the branded
 
 | Step | Persona and action | Observable result |
 | --- | --- | --- |
-| 1 | Platform operator checks the configured company, catalog and effective feature policies | Role-specific platform dashboard, audit record and scoped controls |
-| 2 | Customer selects an electrical service, fills the request and opens it after verified association | Customer timeline, customer-only access and visible confirmation |
-| 3 | Company dispatches the request and proposes an appointment | Assigned technician and a confirmed window scoped to the customer |
-| 4 | Technician reports travel or arrival, then records time, work, materials and results | Customer sees approved arrival updates. Company receives the work report for review. |
+| 1 | Platform operator provisions a synthetic electrical service company and reviews its branding, catalog and effective feature policies | Role-specific platform dashboard, audit record and scoped controls |
+| 2 | Customer selects an electrical service, fills the request and attaches a synthetic photo | Customer timeline, customer-only access and scanned intake evidence |
+| 3 | Company checks the availability of the assigned technician, sets the internal priority and proposes an appointment | The work queue reflects the priority and the customer sees a proposed window |
+| 4 | Customer confirms the window. Company reschedules it, then the customer confirms the replacement. Technician reports arrival, starts work and uploads a synthetic work photo | The prior confirmation clears. The customer sees arrival and the assigned team can open the scanned work photo. |
 | 5 | In the enabled disposable fixture, staff link an asset passport, record a calibrated instrument and qualification, submit a failed inspection, document corrective work and close a clean reinspection | Independent confirmation, immutable archived versions, overdue and closed planning states |
-| 6 | Designated publisher checks and publishes the customer-safe protocol or work report | Linked customer downloads the exact approved copy. An unrelated customer cannot retrieve it. |
-| 7 | Publisher replaces or withdraws the protocol | Only the currently published copy is available from the portal |
-| 8 | Customer changes the document email preference and reads ticket messages after a simulated connection interruption | Preference persists, outbound mail stays held, and the conversation catches up in order |
+| 6 | Technician submits time, work, materials and results. An independent reviewer approves the report and the invoice original | The approved report appears in the publication queue after its PDF is ready. The invoice original appears after scanning and approval. |
+| 7 | Designated publisher publishes the customer-safe inspection protocol, report and invoice. Company marks the job complete after report publication | The linked customer downloads the permitted documents. Earlier versions and unrelated accounts remain denied. |
+| 8 | Exchange a synthetic ticket message and show the customer's notification preference | The message persists. The demo holds external delivery. |
+| 9 | Review platform audit, request history and a denied cross-tenant read. Retire the isolated demonstration tenant | Audit shows the recorded actions and the retired tenant no longer serves the request. |
 
-The automation uses disposable PostgreSQL, Chromium and application-native synthetic sessions for inspection, notification preferences and chat recovery. The [V2 validation workflow](../../.github/workflows/taskservice-v2.yml) defines the required test commands and publishes the screenshots. Keep demonstration records fictitious. Use a configured local environment with inspection enabled for the full technical evidence flow.
+Publisher runs a single-request acceptance journey against the hosted isolated tenant with application-native sessions. The [V2 validation workflow](../../.github/workflows/taskservice-v2.yml) uses disposable PostgreSQL and Chromium to exercise portal actions and publish screenshots. The [acceptance matrix](RELEASE_ACCEPTANCE_MATRIX.md) records the exact runs and remaining interactive walkthrough evidence. Use synthetic records throughout.

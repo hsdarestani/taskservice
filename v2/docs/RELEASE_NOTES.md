@@ -1,16 +1,23 @@
 # Release notes
 
+## V4.0 preparation
+
+- The Company workspace offers audited internal priorities and a queue for open priority jobs. The hosted synthetic journey covers assignment, confirmation, reschedule, technician arrival, evidence scans, independent review and customer access to published documents.
+- Dispatch can check the assigned technician’s calendar from the appointment form. During the job, technicians can upload private work photos for the assigned team. The scanner must approve the photo before download.
+- The hosted company exercise verifies catalog visibility, required intake answers, suspension and reactivation with retained data and audit.
+- The standard release preflight identifies the specific host-memory, TaskService service group or disk threshold that blocked a release. The [operations guide](../ops/README.md#production-capacity-preflight) records the measurements and remediation options.
+
 ## V3.2 inspection and protocol acceptance
 
 - The inspection path links an asset passport, documents technician and reviewer authorization, records measurements and calibration evidence, and archives a versioned PDF.
 - The synthetic native-session acceptance covers failed results, corrective work, clean reinspection, customer-safe publication, replacement and revocation. The PDF fixture checks all pages, checksums and redaction.
-- Standards-specific protocols, legally qualified signatures and external acceptance require specialist validation. The hosted demo keeps the inspection feature off.
+- Standards-specific protocols, legally qualified signatures and external acceptance require specialist validation. Hosted testing enables inspections in a dedicated synthetic tenant.
 
 ## V3.3 communication and notification increments
 
 - Request conversations show recent messages, offer older history and catch up after a connection outage. The browser test exercises initial connection failure, backfill, account permissions and recovery.
 - Document email preferences apply to inspection protocols, work reports and invoices. Notifications are generic, and the worker verifies the current recipient binding and publication state before attempting delivery.
-- A versioned Web Push receiver opens the authenticated portal with a generic notification. Account-bound registration, delivery and logout/unsubscribe acceptance are tracked as further work. The synthetic demo holds actual external delivery.
+- A versioned Web Push receiver opens the authenticated portal with a generic notification. Controlled-provider tests cover account-bound registration, logout, unsubscribe and retry. The synthetic demo holds external delivery.
 
 ## V3.4 first responsive and accessibility pass
 

@@ -1285,6 +1285,55 @@ public sealed class PlatformTests(Lab lab) : IClassFixture<Lab>
     }
 
     [Fact]
+    public async Task CompanyRoomAppliesFeaturePolicyToHistoryWritesAndActiveStreams()
+    {
+        using var owner = lab.Client("platform-admin", mfa: true);
+        using var admin = lab.Client("admin-a", mfa: true);
+        using var customer = lab.Client("customer-a");
+        using var tech = lab.Client("tech-a");
+        const string company = "/api/v1/platform/companies/lab";
+        var room = lab.Base() + "/rooms/company";
+        var ticket = await lab.Insert("assigned", lab.TechA);
+        var internalRoom = lab.Base() + "/rooms/internal?requestId=" + ticket;
+        var revision = (await owner.GetFromJsonAsync<JsonElement>(company + "/features")).GetProperty("revision").GetInt32();
+        Task<HttpResponseMessage> Set(object command) => lab.Post(owner, company + "/commands", command, revision: revision++);
+        object Feature(string state) => new { action = "feature", feature = new { key = ElectricalFeatures.CompanyRoom, state } };
+        object Role(string state) => new { action = "scoped_feature",
+            scopedFeature = new { scope = "role", role = "technician", key = ElectricalFeatures.CompanyRoom, state } };
+
+        Assert.True((await tech.GetFromJsonAsync<JsonElement>(lab.Base())).GetProperty("companyRoomAvailable").GetBoolean());
+        Assert.Equal(HttpStatusCode.NotFound, (await customer.GetAsync(room)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await tech.GetAsync(Lab.TenantUrl("other") + "/rooms/company")).StatusCode);
+        var key = Guid.NewGuid().ToString();
+        var message = new { body = "Synthetische Einsatzbesprechung" };
+        Assert.Equal(HttpStatusCode.Created, (await lab.Post(tech, room, message, key)).StatusCode);
+        Assert.Equal(HttpStatusCode.Created, (await lab.Post(tech, room, message, key)).StatusCode);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        await using var hub = lab.ChatConnection("tech-a");
+        await hub.StartAsync(timeout.Token);
+        await using var watch = hub.StreamAsync<long>("Watch", "lab", "company", null, 0L, timeout.Token)
+            .GetAsyncEnumerator(timeout.Token);
+        Assert.True(await watch.MoveNextAsync());
+
+        Assert.Equal(HttpStatusCode.OK, (await Set(Role("disabled"))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await tech.GetAsync(room)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await lab.Post(tech, room, message, key)).StatusCode);
+        Assert.False((await tech.GetFromJsonAsync<JsonElement>(lab.Base())).GetProperty("companyRoomAvailable").GetBoolean());
+        await Assert.ThrowsAsync<HubException>(async () => { await watch.MoveNextAsync(); });
+        Assert.Equal(HttpStatusCode.OK, (await tech.GetAsync(internalRoom)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await admin.GetAsync(room)).StatusCode);
+
+        Assert.Equal(HttpStatusCode.OK, (await Set(Feature("disabled"))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await lab.Post(admin, room, message)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await admin.GetAsync(room)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Set(Role("default"))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await tech.GetAsync(room)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Set(Feature("default"))).StatusCode);
+        var history = await tech.GetFromJsonAsync<JsonElement>(room);
+        Assert.Equal(message.body, Assert.Single(history.GetProperty("items").EnumerateArray()).GetProperty("body").GetString());
+    }
+
+    [Fact]
     public async Task ChatHistorySupportsStableOlderPagesAndForwardCatchUp()
     {
         var id = await lab.Insert("assigned", lab.TechA);

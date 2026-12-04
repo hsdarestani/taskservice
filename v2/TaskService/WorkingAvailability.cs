@@ -118,11 +118,16 @@ public static partial class Endpoints
     private static Task<bool> ActiveTechnician(ServiceDb db, Guid tenant, Guid technician, CancellationToken ct) =>
         db.Members.AnyAsync(x => x.TenantId == tenant && x.Id == technician && x.Role == "technician" && x.Active, ct);
 
-    private static async Task<bool> DispatchWriteAllowed(ServiceDb db, string slug, Actor actor, CancellationToken ct)
+    private static async Task LockFeaturePolicy(ServiceDb db, string slug, CancellationToken ct)
     {
         await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock_shared(hashtextextended('electrical:policy',0))", ct);
         await db.Database.ExecuteSqlInterpolatedAsync(
             $"SELECT pg_advisory_xact_lock_shared(hashtextextended({"platform:" + slug},0))", ct);
+    }
+
+    private static async Task<bool> DispatchWriteAllowed(ServiceDb db, string slug, Actor actor, CancellationToken ct)
+    {
+        await LockFeaturePolicy(db, slug, ct);
         return await FindTenant(db, slug, ct) is { } current &&
             (await ElectricalFeatures.LoadPolicy(db, current, ct)).AvailableFor(actor, ElectricalFeatures.Dispatch, true);
     }

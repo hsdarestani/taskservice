@@ -153,6 +153,21 @@ with sync_playwright() as p:
             response.request.method == "POST") as logo:
         company_record.get_by_role("button", name="Logo veröffentlichen").click()
     assert logo.value.ok, logo.value.text()
+    company_record.get_by_role("searchbox", name="Funktion suchen").fill("Unternehmenschat")
+    room_policy = company_record.get_by_role("combobox", name="Unternehmenschat konfigurieren")
+    with platform_page.expect_response(lambda response: response.url.endswith("/companies/lab/commands") and
+            response.request.method == "POST") as room_disabled:
+        room_policy.select_option("disabled")
+    assert room_disabled.value.ok, room_disabled.value.text()
+    denied_chat, denied_page = sign_in("tech", 390, "/unternehmen/lab/technik")
+    expect(denied_page.get_by_role("link", name="Chat", exact=True)).to_have_count(0)
+    assert denied_page.request.get(origin + "/api/v1/tenants/lab/rooms/company",
+        headers={"X-TaskService-Session": "workforce"}).status == 404
+    denied_chat.close()
+    with platform_page.expect_response(lambda response: response.url.endswith("/companies/lab/commands") and
+            response.request.method == "POST") as room_enabled:
+        room_policy.select_option("default")
+    assert room_enabled.value.ok, room_enabled.value.text()
     platform_page.get_by_role("link", name="Änderungsprotokoll", exact=True).click()
     expect(platform_page.get_by_text("Firmenlogo veröffentlicht", exact=True)).to_be_visible()
     platform.close()
@@ -184,6 +199,12 @@ with sync_playwright() as p:
 
     register, rp = sign_in("admin", 1440, company_path)
     review_portal(rp, "company", "Service overview")
+    rp.get_by_role("link", name="Unternehmenschat", exact=True).click()
+    company_chat = rp.locator("#conversations")
+    company_chat.get_by_role("textbox").fill("Synthetische Einsatzbesprechung im Unternehmen")
+    company_chat.get_by_role("button", name="Nachricht senden", exact=True).click()
+    expect(company_chat.get_by_text("Synthetische Einsatzbesprechung im Unternehmen", exact=True)).to_be_visible()
+    rp.get_by_role("link", name="Übersicht", exact=True).click()
     queue = rp.get_by_label("Vorgangsliste")
     expect(queue).to_be_visible()
     with rp.expect_response(lambda response: "queue=dispatch" in response.url) as dispatch_list:
@@ -329,6 +350,8 @@ with sync_playwright() as p:
 
     tech, dashboard = sign_in("tech", 390, "/unternehmen/lab/technik")
     review_portal(dashboard, "technician", "My jobs")
+    dashboard.get_by_role("link", name="Chat", exact=True).click()
+    expect(dashboard.get_by_text("Synthetische Einsatzbesprechung im Unternehmen", exact=True)).to_be_visible()
     dashboard.close()
     page = tech.new_page()
     page.set_viewport_size({"width": 390, "height": 900})

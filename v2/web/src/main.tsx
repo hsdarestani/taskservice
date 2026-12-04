@@ -30,6 +30,7 @@ import { CompanyFeatures } from './CompanyFeatures';
 import { CompanyLogoEditor } from './CompanyLogoEditor';
 import { NativeLogin } from './NativeLogin';
 import { NotificationPreferences } from './NotificationPreferences';
+import { WorkPhotos } from './WorkPhotos';
 import { clearPushNotifications } from './PushPreferences';
 import { AcceptInvitation, InitialAdminSetup, Team } from './Team';
 import './styles.css';
@@ -786,6 +787,8 @@ function RequestDetail({ session, id, portal, canCheckAvailability }: {
                 : <span key={photo.id} className="ticket-attachment unavailable">{t('Foto')} {photo.ordinal} · {photo.scanStatus === 'pending' ? t("Wird geprüft") : t("Nicht verfügbar")}</span>)}</div>
             </div>}
           </section>
+          {portal !== 'customer' && row.canReadInternal &&
+            <WorkPhotos requestUrl={api + '/requests/' + id} token={session.csrfToken}/>}
           <section className="ticket-surface ticket-appointment" aria-labelledby="ticket-appointment-heading">
             <div className="ticket-surface-heading"><div className="ticket-heading-icon"><CalendarDays size={18} aria-hidden/></div>
               <div><h2 id="ticket-appointment-heading">{t("Einsatztermin")}</h2><p>{t("Zeitpunkt und Anfahrtsstatus")}</p></div></div>

@@ -96,6 +96,15 @@ export async function uploadInvoice(url: string, file: File, csrfToken: string, 
   }));
 }
 
+export function photoBody(file: File) {
+  return new Promise<{ mime: string; content: string }>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve({ mime: file.type, content: String(reader.result).split(',')[1] });
+    reader.onerror = () => reject(new Error('Ein Foto konnte nicht gelesen werden.'));
+    reader.readAsDataURL(file);
+  });
+}
+
 export async function get<T>(url: string, signal?: AbortSignal): Promise<T> {
   return parse<T>(await fetch(url, { signal, headers: { ...sessionHeaders, Accept: 'application/json' } }));
 }

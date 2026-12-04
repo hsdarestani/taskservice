@@ -2,6 +2,15 @@ import { useLocale, textFor } from './locale';
 
 // Shared product UI copy; user-entered names, form content and API errors remain unchanged.
 const english: Record<string,string> = {
+  "Interne Einsatzfotos": "Internal work photos",
+  "Diese Einsatzfotos sind für das zuständige Team sichtbar.": "These photos are visible to the assigned team.",
+  "Einsatzfotos werden geladen …": "Loading work photos…",
+  "Keine Einsatzfotos vorhanden.": "There are no work photos yet.",
+  "Einsatzfoto {count} herunterladen": "Download work photo {count}",
+  "Einsatzfoto": "Work photo",
+  "Einsatzfoto hinzufügen": "Add work photo",
+  "Einsatzfoto zur Prüfung hochgeladen.": "Work photo uploaded for scanning.",
+  "Wähle ein PNG-, JPEG- oder WebP-Foto mit höchstens 350 kB.": "Choose a PNG, JPEG or WebP photo up to 350 KB.",
   "Priorität": "Priority",
   "Alle Prioritäten": "All priorities",
   "Hoch": "High",

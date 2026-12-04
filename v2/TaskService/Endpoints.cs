@@ -26,6 +26,9 @@ public static partial class Endpoints
         group.MapPost("/requests", Submit).RequireRateLimiting("guest").WithMetadata(new RequestSizeLimitAttribute(1450000));
         group.MapGet("/catalog", ReadCatalog);
         group.MapGet("/requests/{id:guid}/photos/{photoId:guid}", DownloadPhoto);
+        group.MapGet("/requests/{id:guid}/work-photos", WorkPhotos);
+        group.MapPost("/requests/{id:guid}/work-photos", AddWorkPhoto)
+            .WithMetadata(new RequestSizeLimitAttribute(470000)).RequireRateLimiting("work-photo-upload");
         group.MapPost("/requests/{id:guid}/claim", ClaimRequest).RequireRateLimiting("guest");
         group.MapPost("/requests/{id:guid}/commands", Change);
         group.MapGet("/dispatch", DispatchCalendar);
@@ -221,7 +224,7 @@ public static partial class Endpoints
             IntakeAnswers = JsonSerializer.Deserialize<RecordedAnswer[]>(request.IntakeAnswersJson, Json),
             ContactName = actor.IsCompany ? request.ContactName : null,
             ContactPhone = actor.IsCompany ? request.ContactPhone : null,
-            Photos = await db.RequestPhotos.Where(x => x.TenantId == tenant.Id && x.RequestId == id)
+            Photos = await db.RequestPhotos.Where(x => x.TenantId == tenant.Id && x.RequestId == id && !x.WorkforceOnly)
                 .OrderBy(x => x.Ordinal).Select(x => new { x.Id, x.Ordinal, x.ScanStatus }).ToListAsync(ct),
             History = history.Select(x => new
             {

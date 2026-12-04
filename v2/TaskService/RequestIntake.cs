@@ -50,15 +50,18 @@ public static partial class Endpoints
         if (photos is null)
             return;
         for (var index = 0; index < photos.Length; index++)
-        {
-            var photo = photos[index]!;
-            var id = Guid.NewGuid();
-            db.RequestPhotos.Add(new(request.TenantId, request.Id, id, index + 1, photo.Mime, photo.Content.Length,
-                SHA256.HashData(photo.Content)));
-            db.RequestPhotoFiles.Add(new(request.TenantId, request.Id, id, photo.Content));
-            db.Outbox.Add(new(request.TenantId, Guid.NewGuid(), "request_photo_scan",
-                JsonSerializer.Serialize(new PhotoScanJob(request.Id, id), Json), DateTimeOffset.UtcNow));
-        }
+            QueuePhoto(db, request, photos[index]!, index + 1);
+    }
+
+    private static Guid QueuePhoto(ServiceDb db, ServiceRequest request, NewRequestPhoto photo, int ordinal, bool workforceOnly = false)
+    {
+        var id = Guid.NewGuid();
+        db.RequestPhotos.Add(new(request.TenantId, request.Id, id, ordinal, photo.Mime, photo.Content.Length,
+            SHA256.HashData(photo.Content)) { WorkforceOnly = workforceOnly });
+        db.RequestPhotoFiles.Add(new(request.TenantId, request.Id, id, photo.Content));
+        db.Outbox.Add(new(request.TenantId, Guid.NewGuid(), "request_photo_scan",
+            JsonSerializer.Serialize(new PhotoScanJob(request.Id, id), Json), DateTimeOffset.UtcNow));
+        return id;
     }
 
     private static async Task<IResult> DownloadPhoto(ServiceDb db, string slug, Guid id, Guid photoId, HttpContext http,
@@ -67,9 +70,13 @@ public static partial class Endpoints
         if (await FindTenant(db, slug, ct) is not { } tenant)
             return ApiProblem.NotFound();
         await using var tx = await db.ForTenant(tenant.Id, ct);
+        await Lock(db, $"{tenant.Id}:request:{id}", ct);
         var actor = await Actor.Read(db, tenant, http, ct);
-        if (await FindRequest(db, tenant, id, ct) is not { } request || !actor.CanRead(request) ||
-            await db.RequestPhotos.FindAsync([tenant.Id, id, photoId], ct) is not { ScanStatus: "clean" } photo ||
+        if (await FindRequest(db, tenant, id, ct) is not { } request || !actor.CanRead(request))
+            return ApiProblem.NotFound();
+        if (CanReadWorkPhotos(actor, request))
+            await ScopeWorkPhotos(db, id, ct);
+        if (await db.RequestPhotos.FindAsync([tenant.Id, id, photoId], ct) is not { ScanStatus: "clean" } photo ||
             await db.RequestPhotoFiles.FindAsync([tenant.Id, id, photoId], ct) is not { } file ||
             file.Content.Length != photo.Size || !CryptographicOperations.FixedTimeEquals(photo.Checksum, SHA256.HashData(file.Content)))
             return ApiProblem.NotFound();
@@ -78,7 +85,8 @@ public static partial class Endpoints
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         var extension = photo.Mime == "image/jpeg" ? "jpg" : photo.Mime["image/".Length..];
-        return Results.File(file.Content, photo.Mime, $"Anfragefoto-{photo.Ordinal}.{extension}");
+        var name = photo.WorkforceOnly ? $"Einsatzfoto-{photo.Ordinal - 3}" : $"Anfragefoto-{photo.Ordinal}";
+        return Results.File(file.Content, photo.Mime, $"{name}.{extension}");
     }
 }
 

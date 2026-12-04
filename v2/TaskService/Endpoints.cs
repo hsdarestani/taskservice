@@ -48,6 +48,7 @@ public static partial class Endpoints
         MapReports(group);
         MapInvoices(group);
         MapNotificationPreferences(group);
+        MapMailRecovery(group);
         MapPushSubscriptions(group);
         MapPlatform(app);
         MapTeam(group);

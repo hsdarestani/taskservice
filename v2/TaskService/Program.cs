@@ -53,7 +53,10 @@ if (args is ["worker"])
 {
     builder.Services.AddDbContext<ServiceDb>(options => options.UseNpgsql(Connection("Worker")));
     if (!NativeIdentity.MailHeld(builder.Configuration))
+    {
+        builder.Services.AddSingleton<MailTransport>();
         builder.Services.AddHostedService<MailWorker>();
+    }
     if (PushSettings.Available(builder.Configuration))
     {
         builder.Services.AddHttpClient("web-push", client => client.Timeout = TimeSpan.FromSeconds(15))

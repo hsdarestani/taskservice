@@ -22,6 +22,13 @@ Inspection, work report and invoice publication all queue the same generic sign-
 
 New document notices use the `mail_document` outbox kind so an older worker will leave them pending during a rollback. Existing legacy messages still use the original delivery contract. In the demo, both kinds of notices are held as `mail_held`; external SMTP remains disabled. A production rollback across this migration requires holding outbound mail while operators verify policy compatibility.
 
+## Email retry and failure review
+
+An SMTP attempt retains the same message identifier across retry. The worker backs off between attempts and records a terminal failure after the eighth attempt. It also closes an expired final lease if the worker stopped before recording the provider outcome. SMTP acceptance can be uncertain when the connection drops after a submission. Use the event identifier to check the authorized provider's logs before initiating another delivery attempt.
+
+A company administrator can open **Team and rights** (*Team und Rechte*) and review delivery failures for that company. The list includes the event identifier, message type, failure time and attempt count. Mark an investigated failure as reviewed to remove it from the open list and record the action in the audit trail.
+
+An authorized operator can explicitly enable `Mail:AllowManualReplay` in a delivery-enabled environment. The feature permits one manual retry for a document notice that entered the dead-letter state in the previous seven days. The worker rechecks the publication and the recipient's current preferences before contacting SMTP. Environment-held delivery stays held. Expired claim invitations and other transactional links use their original issuance or recovery workflow.
 
 ## Account-bound Web Push
 

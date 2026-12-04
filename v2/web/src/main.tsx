@@ -31,6 +31,7 @@ import { CompanyFeatures } from './CompanyFeatures';
 import { CompanyLogoEditor } from './CompanyLogoEditor';
 import { NativeLogin } from './NativeLogin';
 import { NotificationPreferences } from './NotificationPreferences';
+import { MailRecovery } from './MailRecovery';
 import { WorkPhotos } from './WorkPhotos';
 import { clearPushNotifications } from './PushPreferences';
 import { AcceptInvitation, InitialAdminSetup, Team } from './Team';
@@ -608,7 +609,9 @@ function Dashboard({ company, session, portal }: { company: Company; session: Se
     {isCompany && company.qualificationsAvailable && section === 'qualifications' && <QualificationRegister api={api} token={session.csrfToken}/>}
     {isCompany && company.instrumentsAvailable && section === 'instruments' && <InstrumentRegister api={api} token={session.csrfToken}/>}
     {isCompany && company.registerAvailable && section === 'register' && <AssetRegister api={api} base={base} token={session.csrfToken}/>}
-    {isCompany && company.role === 'admin' && section === 'team' && <Team api={api} session={session}/>}
+    {isCompany && company.role === 'admin' && section === 'team' && <>
+      <Team api={api} session={session}/><MailRecovery api={api} token={session.csrfToken}/>
+    </>}
     {isCompany && company.integrationsAvailable && section === 'integrations' && <IntegrationInbox/>}
     {section === 'conversations' && company.companyRoomAvailable && <div id="conversations"><Chat session={session} channel="company" title="Unternehmenschat"/></div>}
   </>;

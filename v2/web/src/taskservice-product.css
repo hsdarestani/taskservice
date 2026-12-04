@@ -473,6 +473,8 @@ details summary {cursor:pointer;}
 .working-availability form > fieldset {box-sizing:border-box; width:100%; min-width:0; border:1px solid var(--ts-border); border-radius:10px; padding:.8rem}
 .working-availability .working-row {min-width:0; border:0; padding:.65rem 0; margin:.25rem 0 .75rem; border-bottom:1px solid var(--ts-border)}
 .working-availability legend {font-weight:650}
+.mail-recovery-list li,.mail-recovery-list .actions {display:flex;flex-wrap:wrap;gap:.6rem}
+.mail-recovery-list li > div {min-width:0;overflow-wrap:anywhere}
 .working-restriction {display:flex; align-items:center; gap:.5rem}
 .working-restriction input[type=checkbox] {width:auto; min-width:1rem}
 .dispatch-calendar .availability-list {display:grid; padding:0; list-style:none; gap:.25rem}

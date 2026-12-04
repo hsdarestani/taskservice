@@ -35,6 +35,7 @@ public sealed partial class ServiceDb
 
 public sealed record RequestPhoto(Guid TenantId, Guid RequestId, Guid Id, int Ordinal, string Mime, int Size, byte[] Checksum)
 {
+    public bool WorkforceOnly { get; init; }
     public string ScanStatus { get; set; } = "pending";
 }
 public sealed record RequestPhotoFile(Guid TenantId, Guid RequestId, Guid Id, byte[] Content);

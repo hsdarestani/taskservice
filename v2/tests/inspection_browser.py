@@ -2,6 +2,7 @@
 import os
 import hashlib
 import re
+from base64 import b64decode
 import subprocess
 from uuid import uuid4
 from datetime import datetime, timedelta
@@ -169,6 +170,9 @@ with sync_playwright() as p:
     page.screenshot(path=output / "company-assigned-slot-check.png")
     page.locator('input[name="endsAt"]').fill(f"{tomorrow}T11:00")
     expect(page.get_by_text("inspection-tech · Kalender frei", exact=True)).to_have_count(0)
+    with page.expect_response(lambda response: response.url.endswith("/commands") and response.request.method == "POST") as scheduled:
+        page.get_by_role("button", name="Änderung speichern").click()
+    assert scheduled.value.status == 200
     page.get_by_role("tab", name="Elektroprüfung", exact=True).click()
     panel.get_by_label("Anlage suchen").fill("Inspection browser asset")
     panel.get_by_label("Anlage", exact=True).select_option(label="Inspection browser asset · BROWSER-015")
@@ -188,7 +192,31 @@ with sync_playwright() as p:
     expect(page.get_by_role("heading", name="Inspection browser asset")).to_be_visible()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.go_back()
-    page.get_by_role("combobox", name="Request section").select_option("inspection")
+    request_sections = page.get_by_role("combobox", name="Request section")
+    request_sections.select_option("actions")
+    page.get_by_role("combobox", name="Action", exact=True).select_option("start")
+    with page.expect_response(lambda response: response.url.endswith("/commands") and response.request.method == "POST") as started:
+        page.get_by_role("button", name="Save change").click()
+    assert started.value.status == 200
+    request_sections.select_option("overview")
+    evidence = page.get_by_role("region", name="Internal work photos")
+    png = b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+lpb8AAAAASUVORK5CYII=")
+    evidence.get_by_label("Work photo", exact=True).set_input_files({
+        "name": "synthetic-evidence.png", "mimeType": "image/png", "buffer": png,
+    })
+    with page.expect_response(lambda response: response.url.endswith("/work-photos") and response.request.method == "POST") as uploaded:
+        evidence.get_by_role("button", name="Add work photo").click()
+    assert uploaded.value.status == 201
+    expect(evidence.get_by_text("Work photo uploaded for scanning.")).to_be_visible()
+    photo_id = uploaded.value.json()["id"]
+    for attempt in range(10):
+        if evidence.get_by_role("link", name="Download work photo 1").is_visible():
+            break
+        evidence.get_by_role("button", name="Refresh").click()
+        page.wait_for_timeout(500)
+    expect(evidence.get_by_role("link", name="Download work photo 1")).to_be_visible()
+    page.screenshot(path=output / "technician-work-photo-mobile.png")
+    request_sections.select_option("inspection")
     panel.get_by_label("Inspection basis / applicable requirements").fill("Synthetic browser test")
     panel.get_by_label("Search instruments").fill("QA-BROWSER-017")
     panel.get_by_label("Registered test instrument").select_option(label="Browser QA meter · QA-BROWSER-017")
@@ -340,6 +368,8 @@ with sync_playwright() as p:
     assert publish_page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     publish_page.screenshot(path=output / "inspection-publication-company-1024.png")
     customer_sections = cp.get_by_role("combobox", name="Bereich des Servicevorgangs")
+    expect(cp.get_by_role("heading", name="Interne Einsatzfotos")).to_have_count(0)
+    assert cp.request.get(origin + f"/api/v1/tenants/lab/requests/{request_id}/photos/{photo_id}").status == 404
     customer_sections.select_option("inspection-publication")
     customer_area = cp.locator(".inspection-publication")
     expect(customer_sections.get_by_role("option", name="Elektroprüfung", exact=True)).to_have_count(0)

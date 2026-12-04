@@ -83,6 +83,52 @@ public sealed class PlatformTests(Lab lab) : IClassFixture<Lab>
     }
 
     [Fact]
+    public async Task WorkEvidenceRequiresAssignmentAndStaysPrivateAfterScanning()
+    {
+        using var technician = lab.Client("tech-a");
+        using var otherTech = lab.Client("tech-chat");
+        using var company = lab.Client("admin-a", mfa: true);
+        using var customer = lab.Client("customer-a");
+        var png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+lpb8AAAAASUVORK5CYII=");
+        var input = new NewRequestPhoto("image/png", png);
+        var requestId = await lab.Insert("in_progress", lab.TechA);
+        var path = lab.Base() + "/requests/" + requestId;
+        var upload = path + "/work-photos";
+        Assert.Equal(HttpStatusCode.Forbidden, (await lab.Post(company, upload, input)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await lab.Post(customer, upload, input)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await lab.Post(otherTech, upload, input)).StatusCode);
+        var early = await lab.Insert("assigned", lab.TechA);
+        Assert.Equal(HttpStatusCode.Conflict,
+            (await lab.Post(technician, lab.Base() + "/requests/" + early + "/work-photos", input)).StatusCode);
+
+        var key = Guid.NewGuid().ToString();
+        var issued = await lab.Post(technician, upload, input, key);
+        Assert.Equal(HttpStatusCode.Created, issued.StatusCode);
+        var photo = (await issued.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        Assert.Equal(await issued.Content.ReadAsStringAsync(),
+            await (await lab.Post(technician, upload, input, key)).Content.ReadAsStringAsync());
+        var download = path + "/photos/" + photo;
+        Assert.Equal(HttpStatusCode.NotFound, (await technician.GetAsync(download)).StatusCode);
+        for (var attempt = 0; attempt < 20 && (await technician.GetAsync(download)).StatusCode == HttpStatusCode.NotFound; attempt++)
+            await lab.ProcessPhoto(Lab.LocalClamAv() ?? new FixtureInvoiceScanner(clean: true));
+        Assert.Equal(png, await technician.GetByteArrayAsync(download));
+        Assert.Equal(png, await company.GetByteArrayAsync(download));
+        Assert.Equal(HttpStatusCode.NotFound, (await customer.GetAsync(download)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await otherTech.GetAsync(download)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await customer.GetAsync(upload)).StatusCode);
+        Assert.Empty((await company.GetFromJsonAsync<JsonElement>(path)).GetProperty("photos").EnumerateArray());
+        Assert.Single((await company.GetFromJsonAsync<JsonElement>(upload)).GetProperty("items").EnumerateArray());
+
+        // A runtime connection without the explicit per-request context only sees intake evidence.
+        await using var db = new NpgsqlConnection(lab.Runtime);
+        await db.OpenAsync();
+        await using var tx = await db.BeginTransactionAsync();
+        await Lab.Scope(db, lab.TenantA);
+        Assert.Equal(0L, await Lab.Read<long>(db, $"select count(*) from ts.request_photos where id='{photo}'"));
+        Assert.Equal(0L, await Lab.Read<long>(db, $"select count(*) from ts.request_photo_files where id='{photo}'"));
+    }
+
+    [Fact]
     public async Task GuestClaimBindsOnlyOneRequestToAuthenticatedSubject()
     {
         using var guest = lab.Client();
@@ -1716,7 +1762,7 @@ public sealed class PlatformTests(Lab lab) : IClassFixture<Lab>
             {
                 var heldBeforeBrowser = await lab.DemoHeldMail(lab.TenantA);
                 await lab.RunBrowser(browserScript, invoice: false, nativeInspection: true);
-                Assert.Equal(heldBeforeBrowser + 2, await lab.DemoHeldMail(lab.TenantA));
+                Assert.Equal(heldBeforeBrowser + 4, await lab.DemoHeldMail(lab.TenantA));
             }
         }
         finally { Assert.Equal(HttpStatusCode.OK, (await Set("default", featureRevision + 1)).StatusCode); }
@@ -2495,6 +2541,8 @@ public sealed class Lab : IAsyncLifetime
                     await ProcessInvoice(scanner);
                 else
                     await ProcessReport();
+                if (nativeInspection)
+                    await ProcessPhoto(scanner);
                 await Task.Delay(500, timeout.Token);
             }
         });

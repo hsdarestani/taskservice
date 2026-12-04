@@ -4,7 +4,7 @@ import { ThemeControl } from './ThemeControl';
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { ArrowRight, Camera, Check, CheckCircle2, ClipboardList, Grid2X2, Home, MapPin, Search, ShieldCheck, Zap, Plug, Lightbulb, Cable, ScanLine, Network, Sun, Wrench, UserRound, X } from 'lucide-react';
-import { send } from './api';
+import { photoBody, send } from './api';
 import { companyLogoUrl } from './CompanyLogoEditor';
 import { emptyForm } from './ServiceFormEditor';
 import type { ServiceForm } from './ServiceFormEditor';
@@ -157,15 +157,6 @@ export function CustomerHome({ base, api, company, session, categories, catalogE
 const stepTitles = ['Was muss erledigt werden?', 'Erzähl uns mehr darüber', 'Wie können wir dich erreichen?'];
 const mimeTypes = ['image/jpeg', 'image/png', 'image/webp'];
 const fileHelp = 'Bis zu 3 Fotos im Format JPG, PNG oder WebP, je maximal 350 KB.';
-
-function photoBody(file: File) {
-  return new Promise<{ mime: string; content: string }>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve({ mime: file.type, content: String(reader.result).split(',')[1] });
-    reader.onerror = () => reject(new Error('Ein Foto konnte nicht gelesen werden.'));
-    reader.readAsDataURL(file);
-  });
-}
 
 function RequestWizard({ categories, initial, api, session, base, privacyNoticeUrl, onClose }: {
   categories: ServiceCategory[]; initial: string; api: string; base: string; session: Session; privacyNoticeUrl?: string; onClose: () => void;

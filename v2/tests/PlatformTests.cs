@@ -1334,6 +1334,146 @@ public sealed class PlatformTests(Lab lab) : IClassFixture<Lab>
     }
 
     [Fact]
+    public async Task MailWorkerRetriesWithOneMessageIdentityAndRetiresAnExpiredFinalLease()
+    {
+        using var environment = Lab.PreserveConnectionEnvironment();
+        await using var isolated = new Lab();
+        await isolated.InitializeAsync();
+        var protection = new EphemeralDataProtectionProvider();
+        await using var testDb = isolated.OpenFixtureDatabase();
+        var transient = Guid.NewGuid();
+        var permanent = Guid.NewGuid();
+        var expiredFinal = Guid.NewGuid();
+        var held = Guid.NewGuid();
+        var activeLease = Guid.NewGuid();
+        var now = DateTimeOffset.UtcNow;
+        var payload = Workflow.ProtectMail(protection, "recipient@taskservice-demo.invalid", "Synthetic mail", "Synthetic message");
+        testDb.Outbox.AddRange(
+            new Outbox(isolated.TenantA, transient, "mail", payload, now.AddMinutes(-3)),
+            new Outbox(isolated.TenantA, permanent, "mail", payload, now.AddMinutes(-1)) { Attempts = 7 },
+            new Outbox(isolated.TenantA, expiredFinal, "mail", payload, now.AddMinutes(-2))
+                { Attempts = 8, LeaseId = Guid.NewGuid(), LeasedUntil = now.AddSeconds(-1) },
+            new Outbox(isolated.TenantA, activeLease, "mail", payload, now.AddMinutes(-2))
+                { Attempts = 8, LeaseId = Guid.NewGuid(), LeasedUntil = now.AddMinutes(2) },
+            new Outbox(isolated.TenantA, held, "mail_held", payload, now.AddMinutes(-4)));
+        await testDb.SaveChangesAsync();
+
+        await using var services = isolated.CreateWorkerServices();
+        var configuration = new ConfigurationBuilder().Build();
+        var transport = new FixtureMailTransport(configuration, transient);
+        var worker = new MailWorker(services.GetRequiredService<IServiceScopeFactory>(), protection, transport,
+            configuration, NullLogger<MailWorker>.Instance);
+        await worker.Dispatch(CancellationToken.None);
+        Assert.Equal(transient, Assert.Single(transport.Attempts));
+        var pending = await Read(transient);
+        Assert.Null(pending.CompletedAt);
+        Assert.Null(pending.LeaseId);
+        Assert.InRange(pending.AvailableAt, now.AddSeconds(19), DateTimeOffset.UtcNow.AddSeconds(29));
+        Assert.NotNull((await Read(expiredFinal)).DeadAt);
+        Assert.Null((await Read(activeLease)).DeadAt);
+
+        await testDb.Outbox.Where(x => x.TenantId == isolated.TenantA && x.Id == transient)
+            .ExecuteUpdateAsync(set => set.SetProperty(x => x.AvailableAt, now.AddMinutes(-3)));
+        await worker.Dispatch(CancellationToken.None);
+        Assert.Equal(2, (await Read(transient)).Attempts);
+        Assert.NotNull((await Read(transient)).CompletedAt);
+        await worker.Dispatch(CancellationToken.None);
+        await worker.Dispatch(CancellationToken.None);
+        Assert.Equal(new[] { transient, transient, permanent }, transport.Attempts);
+        Assert.Equal(8, (await Read(permanent)).Attempts);
+        Assert.NotNull((await Read(permanent)).DeadAt);
+        Assert.Equal(0, (await Read(held)).Attempts);
+
+        Task<Outbox> Read(Guid id) => testDb.Outbox.AsNoTracking().SingleAsync(x => x.TenantId == isolated.TenantA && x.Id == id);
+    }
+
+    private sealed class FixtureMailTransport(IConfiguration configuration, Guid transient) : MailTransport(configuration)
+    {
+        public List<Guid> Attempts { get; } = [];
+
+        public override Task Send(Guid eventId, MailPayload payload, CancellationToken ct)
+        {
+            Assert.Equal("recipient@taskservice-demo.invalid", payload.To);
+            Attempts.Add(eventId);
+            return eventId == transient && Attempts.Count(id => id == transient) == 2
+                ? Task.CompletedTask
+                : Task.FromException(new System.Net.Mail.SmtpException("Synthetic transport failure"));
+        }
+    }
+
+    [Fact]
+    public async Task MailRecoveryScopesFailureMetadataAndKeepsDemoReplayHeld()
+    {
+        using var environment = Lab.PreserveConnectionEnvironment();
+        await using var isolated = new Lab();
+        await isolated.InitializeAsync();
+        using var admin = isolated.Client("admin-a", mfa: true);
+        using var dispatcher = isolated.Client("report-reviewer", mfa: true);
+        using var customer = isolated.Client("customer-a");
+        await using var testDb = isolated.OpenFixtureDatabase();
+        var failed = DateTimeOffset.UtcNow.AddMinutes(-10);
+        var first = Guid.NewGuid();
+        var other = Guid.NewGuid();
+        testDb.Outbox.AddRange(new Outbox(isolated.TenantA, first, "mail_document", "private_payload", failed) { Attempts = 8, DeadAt = failed },
+            new Outbox(isolated.TenantB, other, "mail_document", "other_private_payload", failed) { Attempts = 8, DeadAt = failed },
+            new Outbox(isolated.TenantA, Guid.NewGuid(), "mail_held", "held_private_payload", failed) { DeadAt = failed });
+        await testDb.SaveChangesAsync();
+        var path = isolated.Base() + "/mail-recovery";
+        var response = await admin.GetAsync(path);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True(response.Headers.CacheControl?.NoStore);
+        var json = await response.Content.ReadAsStringAsync();
+        Assert.DoesNotContain("private_payload", json);
+        var list = JsonSerializer.Deserialize<JsonElement>(json);
+        Assert.False(list.GetProperty("replayEnabled").GetBoolean());
+        var entry = Assert.Single(list.GetProperty("items").EnumerateArray());
+        Assert.Equal(first, entry.GetProperty("id").GetGuid());
+        Assert.False(entry.GetProperty("mayRetry").GetBoolean());
+        var deadAt = entry.GetProperty("deadAt").GetDateTimeOffset();
+        Assert.Equal(HttpStatusCode.Forbidden, (await dispatcher.GetAsync(path)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await customer.GetAsync(path)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await admin.GetAsync(Lab.TenantUrl("other") + "/mail-recovery")).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await isolated.Post(admin, $"{path}/{first}/commands", new { action = "retry", deadAt })).StatusCode);
+        var command = new { action = "acknowledge", deadAt };
+        Assert.Equal(HttpStatusCode.NotFound, (await isolated.Post(admin, $"{path}/{other}/commands", command)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await isolated.Post(admin, $"{path}/{first}/commands",
+            new { action = "acknowledge", deadAt = deadAt.AddMinutes(-1) })).StatusCode);
+        var key = Guid.NewGuid().ToString();
+        Assert.Equal(HttpStatusCode.OK, (await isolated.Post(admin, $"{path}/{first}/commands", command, key)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await isolated.Post(admin, $"{path}/{first}/commands", command, key)).StatusCode);
+        var reviewed = await admin.GetFromJsonAsync<JsonElement>(path);
+        Assert.Empty(reviewed.GetProperty("items").EnumerateArray());
+        Assert.Single(await testDb.Audit.Where(a => a.TenantId == isolated.TenantA && a.ObjectId == first &&
+            a.Action == "mail.recovery.acknowledge").ToListAsync());
+        Assert.Null((await testDb.Outbox.AsNoTracking().SingleAsync(j => j.TenantId == isolated.TenantB && j.Id == other)).CompletedAt);
+
+        var replay = Guid.NewGuid();
+        testDb.Outbox.Add(new(isolated.TenantA, replay, "mail_document", "synthetic_replay", failed) { Attempts = 8, DeadAt = failed });
+        await testDb.SaveChangesAsync();
+        using var settings = new TestEnvironment(new()
+        {
+            ["Demo__Enabled"] = "false", ["Mail__DeliveryMode"] = "enabled",
+            ["Mail__Host"] = "localhost", ["Mail__AllowManualReplay"] = "true"
+        });
+        await using var permittedHost = isolated.IsolatedHost();
+        using var permitted = permittedHost.CreateClient(new() { BaseAddress = new Uri("https://localhost") });
+        permitted.DefaultRequestHeaders.Add("X-Test-Subject", "admin-a");
+        permitted.DefaultRequestHeaders.Add("X-Test-Mfa", "1");
+        list = await permitted.GetFromJsonAsync<JsonElement>(path);
+        entry = Assert.Single(list.GetProperty("items").EnumerateArray());
+        Assert.True(entry.GetProperty("mayRetry").GetBoolean());
+        var replayCommand = new { action = "retry", deadAt = entry.GetProperty("deadAt").GetDateTimeOffset() };
+        Assert.Equal(HttpStatusCode.OK, (await isolated.Post(permitted, $"{path}/{replay}/commands", replayCommand)).StatusCode);
+        var queued = await testDb.Outbox.AsNoTracking().SingleAsync(x => x.TenantId == isolated.TenantA && x.Id == replay);
+        Assert.Equal(0, queued.Attempts);
+        Assert.Null(queued.DeadAt);
+        await testDb.Database.ExecuteSqlInterpolatedAsync($"UPDATE ts.outbox SET dead_at={replayCommand.deadAt}, attempts=8 WHERE tenant_id={isolated.TenantA} AND id={replay}");
+        entry = Assert.Single((await permitted.GetFromJsonAsync<JsonElement>(path)).GetProperty("items").EnumerateArray());
+        Assert.False(entry.GetProperty("mayRetry").GetBoolean());
+        Assert.Equal(HttpStatusCode.NotFound, (await isolated.Post(permitted, $"{path}/{replay}/commands", replayCommand)).StatusCode);
+    }
+
+    [Fact]
     public async Task ChatHistorySupportsStableOlderPagesAndForwardCatchUp()
     {
         var id = await lab.Insert("assigned", lab.TechA);
@@ -2616,6 +2756,12 @@ public sealed class Lab : IAsyncLifetime
             SELECT tenant_id, id, CASE name WHEN 'inspection-reviewer' THEN 'report.approve' ELSE 'report.publish' END
             FROM ts.members WHERE tenant_id={TenantA} AND name IN ('inspection-reviewer','inspection-publisher');
             """);
+        var failed = DateTimeOffset.UtcNow.AddMinutes(-5);
+        var fixtureMail = Workflow.ProtectMail(factory.Services.GetRequiredService<IDataProtectionProvider>(),
+            customerEmail, "Synthetic failure", "Synthetic browser failure");
+        db.Outbox.Add(new(TenantA, Guid.NewGuid(), "mail_document", fixtureMail, failed)
+            { Attempts = 8, DeadAt = failed });
+        await db.SaveChangesAsync();
         await SeedChatHistory(id);
         return (id, await Insert("assigned", technician.Id));
     }
@@ -2718,6 +2864,19 @@ public sealed class Lab : IAsyncLifetime
         await using var db = new ServiceDb(new DbContextOptionsBuilder<ServiceDb>().UseNpgsql(worker).Options);
         return await ReportWorker.ProcessNext(db, TenantA, NullLogger.Instance, CancellationToken.None);
     }
+
+    internal ServiceDb OpenFixtureDatabase() => new(new DbContextOptionsBuilder<ServiceDb>().UseNpgsql(admin).Options);
+
+    internal static TestEnvironment PreserveConnectionEnvironment() => new(new()
+    {
+        ["ConnectionStrings__Runtime"] = Environment.GetEnvironmentVariable("ConnectionStrings__Runtime"),
+        ["ConnectionStrings__Platform"] = Environment.GetEnvironmentVariable("ConnectionStrings__Platform"),
+        ["PublicBaseUrl"] = Environment.GetEnvironmentVariable("PublicBaseUrl"),
+        ["Mail__Host"] = Environment.GetEnvironmentVariable("Mail__Host")
+    });
+
+    internal ServiceProvider CreateWorkerServices() => new ServiceCollection()
+        .AddDbContext<ServiceDb>(options => options.UseNpgsql(worker)).BuildServiceProvider();
 
     public async Task Revoke(Guid id)
     {
@@ -2856,7 +3015,7 @@ internal sealed class TestEnvironment : IDisposable
 {
     private readonly Dictionary<string, string?> previous;
 
-    public TestEnvironment(Dictionary<string, string> variables)
+    public TestEnvironment(Dictionary<string, string?> variables)
     {
         previous = variables.Keys.ToDictionary(key => key, Environment.GetEnvironmentVariable);
         foreach (var (key, value) in variables)

@@ -7,7 +7,7 @@ using TaskService.Database;
 
 namespace TaskService;
 
-public sealed class MailWorker(IServiceScopeFactory scopes, IDataProtectionProvider protection,
+public sealed class MailWorker(IServiceScopeFactory scopes, IDataProtectionProvider protection, MailTransport transport,
     IConfiguration config, ILogger<MailWorker> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -30,7 +30,7 @@ public sealed class MailWorker(IServiceScopeFactory scopes, IDataProtectionProvi
         } while (await timer.WaitForNextTickAsync(stoppingToken));
     }
 
-    private async Task Dispatch(CancellationToken ct)
+    internal async Task Dispatch(CancellationToken ct)
     {
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ServiceDb>();
@@ -43,9 +43,16 @@ public sealed class MailWorker(IServiceScopeFactory scopes, IDataProtectionProvi
             Outbox? item;
             await using (var tx = await db.ForTenant(tenant, ct))
             {
+                // A worker can stop after committing the final lease and before recording its result.
+                await db.Database.ExecuteSqlInterpolatedAsync($"""
+                    UPDATE ts.outbox SET dead_at = now(), lease_id = NULL, leased_until = NULL
+                    WHERE tenant_id = {tenant} AND kind IN ('mail', 'mail_document') AND completed_at IS NULL
+                      AND dead_at IS NULL AND attempts >= 8 AND (leased_until IS NULL OR leased_until <= now())
+                    """, ct);
                 var due = await db.Outbox.FromSqlInterpolated($"""
                     SELECT * FROM ts.outbox
-                    WHERE tenant_id = {tenant} AND kind IN ('mail', 'mail_document') AND completed_at IS NULL AND dead_at IS NULL
+                    WHERE tenant_id = {tenant} AND kind IN ('mail', 'mail_document') AND completed_at IS NULL
+                      AND dead_at IS NULL AND attempts < 8
                       AND available_at <= now() AND (leased_until IS NULL OR leased_until <= now())
                     ORDER BY available_at, id LIMIT 1 FOR UPDATE SKIP LOCKED
                     """).ToListAsync(ct);
@@ -86,13 +93,7 @@ public sealed class MailWorker(IServiceScopeFactory scopes, IDataProtectionProvi
             var payload = JsonSerializer.Deserialize<MailPayload>(json)!;
             if (!await DocumentNotifications.CanDeliver(db, item.TenantId, payload, ct))
                 return true; // Canceled by current preference, recipient binding or publication state.
-            using var message = new MailMessage(config["Mail:From"]!, payload.To, payload.Subject, payload.Content);
-            using var smtp = new SmtpClient(config["Mail:Host"]!, config.GetValue("Mail:Port", 587)) { EnableSsl = true };
-            if (config["Mail:Username"] is { Length: > 0 } username)
-                smtp.Credentials = new NetworkCredential(username, config["Mail:Password"]);
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            timeout.CancelAfter(TimeSpan.FromSeconds(35));
-            await smtp.SendMailAsync(message, timeout.Token);
+            await transport.Send(item.Id, payload, ct);
             return true;
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
@@ -101,5 +102,24 @@ public sealed class MailWorker(IServiceScopeFactory scopes, IDataProtectionProvi
                 item.Id, ex.GetType().Name);
             return false;
         }
+    }
+}
+
+public class MailTransport(IConfiguration config)
+{
+    public virtual async Task Send(Guid eventId, MailPayload payload, CancellationToken ct)
+    {
+        var sender = new MailAddress(config["Mail:From"]!);
+        using var message = new MailMessage(sender, new MailAddress(payload.To))
+        {
+            Subject = payload.Subject, Body = payload.Content
+        };
+        message.Headers.Add("Message-ID", $"<{eventId:N}@{sender.Host}>");
+        using var smtp = new SmtpClient(config["Mail:Host"]!, config.GetValue("Mail:Port", 587)) { EnableSsl = true };
+        if (config["Mail:Username"] is { Length: > 0 } username)
+            smtp.Credentials = new NetworkCredential(username, config["Mail:Password"]);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(35));
+        await smtp.SendMailAsync(message, timeout.Token);
     }
 }

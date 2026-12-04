@@ -2,6 +2,7 @@ import { useLocale, textFor } from './locale';
 
 // Shared product UI copy; user-entered names, form content and API errors remain unchanged.
 const english: Record<string,string> = {
+  "Alle Status": "All statuses",
   "Priorität": "Priority",
   "Alle Prioritäten": "All priorities",
   "Hoch": "High",
@@ -9,6 +10,11 @@ const english: Record<string,string> = {
   "Priorität speichern": "Save priority",
   "Priorität gespeichert.": "Priority saved.",
   "Priorisierte offene Vorgänge": "Open priority jobs",
+  "Belegung der zugewiesenen Fachkraft prüfen": "Check assigned technician’s calendar",
+  "Bereits eingeplant": "Already booked",
+  "Kalender frei": "Calendar clear",
+  "Die zugewiesene Fachkraft ist nicht aktiv.": "The assigned technician is inactive.",
+  "Belegung wird geprüft …": "Checking bookings…",
   "Anlagenpass öffnen": "Open equipment passport",
   "Funktionen und Leistungen": "Features and services",
   "Funktion suchen": "Search features",

@@ -167,3 +167,9 @@
   margin-block-start: .25rem;
   font-weight: 650;
 }
+.appointment-slot-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 235px), 1fr));
+  gap: 12px;
+}
+.appointment-slot-fields input { min-width: 0; }

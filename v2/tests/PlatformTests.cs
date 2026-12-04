@@ -1907,6 +1907,17 @@ public sealed class PlatformTests(Lab lab) : IClassFixture<Lab>
         var roster = (await company.GetFromJsonAsync<JsonElement>(availability)).GetProperty("items").EnumerateArray().ToList();
         Assert.True(roster.Single(x => x.GetProperty("id").GetGuid() == lab.TechA).GetProperty("booked").GetBoolean());
         Assert.False(roster.Single(x => x.GetProperty("id").GetGuid() == lab.TechChat).GetProperty("booked").GetBoolean());
+        var single = (await company.GetFromJsonAsync<JsonElement>(availability + "&requestId=" + id))
+            .GetProperty("items").EnumerateArray().Single();
+        Assert.Equal(lab.TechA, single.GetProperty("id").GetGuid());
+        Assert.False(single.GetProperty("booked").GetBoolean()); // A reschedule can overlap its existing slot.
+        var withConflict = await lab.Insert("assigned", lab.TechA);
+        var blocked = (await company.GetFromJsonAsync<JsonElement>(availability + "&requestId=" + withConflict))
+            .GetProperty("items").EnumerateArray().Single();
+        Assert.True(blocked.GetProperty("booked").GetBoolean());
+        Assert.Equal(HttpStatusCode.Forbidden, (await tech.GetAsync(availability + "&requestId=" + id)).StatusCode);
+        var foreign = await lab.Insert("assigned", tenant: lab.TenantB);
+        Assert.Equal(HttpStatusCode.NotFound, (await company.GetAsync(availability + "&requestId=" + foreign)).StatusCode);
         var adjacent = await company.GetFromJsonAsync<JsonElement>(lab.Base() + "/dispatch/availability?start=2030-03-31T00:15&end=2030-03-31T00:30");
         Assert.False(adjacent.GetProperty("items").EnumerateArray().Single(x => x.GetProperty("id").GetGuid() == lab.TechA).GetProperty("booked").GetBoolean());
         Assert.Equal(HttpStatusCode.Forbidden, (await tech.GetAsync(availability)).StatusCode);

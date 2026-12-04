@@ -289,6 +289,18 @@ body { font-family: Inter, "Segoe UI", Arial, system-ui, sans-serif; color: var(
 .workspace .workspace-filters label { margin: 0; }
 .workspace .workspace-filters input, .workspace .workspace-filters select { min-height: 44px; }
 .workspace .workspace-filters button { min-width: 88px; }
+.workspace .workspace-filters.with-priority {
+  grid-template-columns: minmax(155px,1.4fr) auto repeat(3,minmax(115px,1fr));
+}
+@media (min-width: 701px) and (max-width: 1200px) {
+  .workspace .workspace-filters.with-priority { grid-template-columns: repeat(3,minmax(0,1fr)); }
+  .workspace .workspace-filters.with-priority label:first-child { grid-column: span 2; }
+  .workspace .workspace-filters.with-priority label:last-child { grid-column: auto; }
+}
+@media (max-width: 700px) {
+  .workspace .workspace-filters.with-priority { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .workspace .workspace-filters.with-priority label:last-child { grid-column: 1 / -1; }
+}
 .workspace .request-table-wrap { overflow-x: auto; border: 1px solid var(--ts-border); border-radius: 12px; }
 .workspace .request-table { min-width: 490px; width: 100%; border-collapse: collapse; font-size: 13px; }
 .workspace .request-table thead { background: var(--ts-mode-bg-f7f9fd,#f7f9fd); color: var(--ts-mode-fg-62728b,#62728b); }

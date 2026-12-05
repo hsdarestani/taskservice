@@ -35,6 +35,7 @@ import { NotificationPreferences } from './NotificationPreferences';
 import { MailRecovery } from './MailRecovery';
 import { OutboundRecovery } from './OutboundRecovery';
 import { IntegrationMappings } from './IntegrationMappings';
+import { CustomerPrivacyCases, CompanyPrivacyCases } from './PrivacyCases';
 import { WorkPhotos } from './WorkPhotos';
 import { clearPushNotifications } from './PushPreferences';
 import { AcceptInvitation, InitialAdminSetup, Team } from './Team';
@@ -680,6 +681,7 @@ function Dashboard({ company, session, portal }: { company: Company; session: Se
     {isCompany && company.registerAvailable && section === 'register' && <AssetRegister api={api} base={base} token={session.csrfToken}/>}
     {isCompany && company.role === 'admin' && section === 'team' && <>
       <Team api={api} session={session}/><MailRecovery api={api} token={session.csrfToken}/>
+      <CompanyPrivacyCases endpoint={api+'/privacy/cases'} token={session.csrfToken} requestPath={base+'/betrieb/anfragen'}/>
     </>}
     {isCompany && company.integrationsAvailable && section === 'integrations' && <IntegrationInbox/>}
     {isCompany && company.integrationsAvailable && company.role === 'admin' && section === 'integrations' && <IntegrationMappings api={api} token={session.csrfToken} requestPath={base + '/betrieb/anfragen'}/>}
@@ -915,6 +917,7 @@ function RequestDetail({ session, id, portal, canCheckAvailability }: {
             {portal === 'customer' && row.canCorrectContact && <RequestContactEditor row={row} token={session.csrfToken}
               saved={() => {setContactSaved(true); setRevision(value => value + 1);}}/>}
           </section>
+          {portal === 'customer' && <CustomerPrivacyCases endpoint={api+'/requests/'+id+'/privacy/cases'} token={session.csrfToken}/>}
           <section className="ticket-surface ticket-recent-history">
             <div className="ticket-surface-heading ticket-surface-heading-inline"><h2>{t("Letzte Aktivitäten")}</h2>
               <button type="button" onClick={() => setTab('timeline')}>{t("Alle ansehen")}</button></div>

@@ -16,6 +16,7 @@ public sealed partial class ServiceDb(DbContextOptions<ServiceDb> options) : DbC
     public DbSet<Audit> Audit => Set<Audit>();
     public DbSet<Command> Commands => Set<Command>();
     public DbSet<Outbox> Outbox => Set<Outbox>();
+    public DbSet<PrivacyCase> PrivacyCases => Set<PrivacyCase>();
 
     public async Task<IDbContextTransaction> ForTenant(Guid tenantId, CancellationToken ct)
     {
@@ -52,6 +53,7 @@ public sealed partial class ServiceDb(DbContextOptions<ServiceDb> options) : DbC
         model.Entity<Audit>().ToTable("audit").HasKey(x => new { x.TenantId, x.Id });
         model.Entity<Command>().ToTable("commands").HasKey(x => new { x.TenantId, x.Actor, x.Operation, x.Key });
         model.Entity<Outbox>().ToTable("outbox").HasKey(x => new { x.TenantId, x.Id });
+        model.Entity<PrivacyCase>().ToTable("privacy_cases").HasKey(x => new { x.TenantId, x.Id });
         ConfigureReports(model);
         ConfigureInvoices(model);
         ConfigurePlatform(model);

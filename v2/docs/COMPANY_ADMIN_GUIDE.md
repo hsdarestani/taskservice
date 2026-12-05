@@ -19,6 +19,8 @@ Use the request conversation for customer-facing messages and **Company chat** f
 
 See [Integration API](INTEGRATION_API.md) for connection mapping and reconciliation. Data ownership remains explicit, and a signed receipt does not change request state. Commercial integration activation requires an approved connection and recipient.
 
+Under **Team and permissions**, the company administrator can open **Privacy requests**. Start review of an incoming case, place it on hold or resume it, and record a documented decision reference before closure. A held case cannot close until resumed. The register does not execute erasure, alter documents or determine retention periods. Apply the controller's approved procedures outside this non-destructive status workflow, and record the reference without entering personal data. Closed cases remain selectable for review.
+
 ## Escalate
 
 Report permission, availability or scanning errors to the authorized operator. Include the time, workflow and synthetic reference rather than private payloads or credentials. Follow [operations](../ops/README.md) for a release incident and the [acceptance matrix](RELEASE_ACCEPTANCE_MATRIX.md) for open field validation. Agree retention, offboarding and data handover policies before commercial use.

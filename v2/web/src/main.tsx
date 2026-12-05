@@ -33,6 +33,7 @@ import { CompanyDomains } from './CompanyDomains';
 import { NativeLogin } from './NativeLogin';
 import { NotificationPreferences } from './NotificationPreferences';
 import { MailRecovery } from './MailRecovery';
+import { OutboundRecovery } from './OutboundRecovery';
 import { WorkPhotos } from './WorkPhotos';
 import { clearPushNotifications } from './PushPreferences';
 import { AcceptInvitation, InitialAdminSetup, Team } from './Team';
@@ -650,7 +651,7 @@ function Dashboard({ company, session, portal }: { company: Company; session: Se
       <Team api={api} session={session}/><MailRecovery api={api} token={session.csrfToken}/>
     </>}
     {isCompany && company.integrationsAvailable && section === 'integrations' && <IntegrationInbox/>}
-    {isCompany && company.outboundIntegrationsAvailable && section === 'integrations' && <OutboundIntegrationStatus/>}
+    {isCompany && company.outboundIntegrationsAvailable && section === 'integrations' && <OutboundIntegrationStatus token={session.csrfToken}/>}
     {section === 'conversations' && company.companyRoomAvailable && <div id="conversations"><Chat session={session} channel="company" title="Unternehmenschat"/></div>}
   </>;
 }
@@ -673,7 +674,7 @@ function IntegrationInbox() {
   </section>;
 }
 
-function OutboundIntegrationStatus() {
+function OutboundIntegrationStatus({token}: {token: string}) {
   const {t} = useOwnerLocale();
   const [revision, refresh] = useState(0);
   const result = useLoad<{ held: boolean; pending: number; failed: number; lastDelivered?: string }>(api + '/integrations/outbound', revision);
@@ -690,6 +691,8 @@ function OutboundIntegrationStatus() {
         <div><dt>{t('Zuletzt zugestellt')}</dt><dd>{result.data.lastDelivered ? date(result.data.lastDelivered) : t('Noch keine Zustellung')}</dd></div>
       </dl>
     </>}
+    <OutboundRecovery endpoint={api + '/integrations/outbound/failures'} token={token}
+      deliveryHeld={result.data?.held !== false} onResolved={() => refresh(value => value + 1)}/>
   </section>;
 }
 

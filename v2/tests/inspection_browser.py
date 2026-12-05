@@ -58,7 +58,7 @@ with sync_playwright() as p:
         return context, page
 
     def review_portal(page, portal, english_heading):
-        appearance = page.get_by_role("combobox", name="Darstellung", exact=True)
+        appearance = page.locator(".theme-control select")
         expect(appearance).to_have_value("system")
         page.emulate_media(color_scheme="dark", reduced_motion="reduce")
         expect(page.locator("html")).to_have_attribute("data-theme", "dark")
@@ -76,10 +76,36 @@ with sync_playwright() as p:
             page.set_viewport_size({"width": width, "height": 900})
             page.evaluate("window.scrollTo(0, 0)")
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), (portal, width)
+            nav = page.get_by_role("navigation", name="Demo · Choose a workspace", exact=True)
+            links = nav.locator(".demo-workspaces-content")
+            switcher = nav.get_by_role("button", name="Demo · Choose a workspace", exact=True)
+            if width <= 900:
+                expect(links).to_be_hidden()
+                switcher.focus()
+                switcher.press("Enter")
+                expect(switcher).to_have_attribute("aria-expanded", "true")
+                expect(links).to_be_visible()
+                first_link = links.get_by_role("link").first
+                switcher.press("Tab")
+                expect(first_link).to_be_focused()
+                first_link.press("Escape")
+                expect(switcher).to_be_focused()
+                expect(links).to_be_hidden()
+            else:
+                expect(switcher).to_be_hidden()
+                expect(links).to_be_visible()
             if portal != "customer":
                 assert page.get_by_role("button", name="Sign out", exact=True).evaluate(
                     "el => el.getBoundingClientRect().right <= innerWidth"), (portal, width)
+            else:
+                expect(page.locator(".request-card > .badge").first).to_have_css("white-space", "nowrap")
             page.screenshot(path=output / f"unified-{portal}-{width}.png")
+            page.get_by_role("combobox", name="Language").select_option("de")
+            appearance.select_option("light")
+            expect(page.locator("html")).to_have_attribute("data-theme", "light")
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), (portal, width, "de-light")
+            page.get_by_role("combobox", name="Sprache").select_option("en")
+            appearance.select_option("dark")
         page.get_by_role("combobox", name="Language").select_option("de")
         appearance.select_option("system")
         page.emulate_media(color_scheme="light", reduced_motion="no-preference")
@@ -137,6 +163,26 @@ with sync_playwright() as p:
     platform, platform_page = sign_in("platform", 1440, "/plattform")
     review_portal(platform_page, "platform", "Platform overview")
     platform_page.get_by_role("link", name="Unternehmen", exact=True).click()
+    platform_page.set_viewport_size({"width": 390, "height": 900})
+    creation = platform_page.locator(".company-create")
+    creation.locator("summary").click()
+    creation.get_by_label(re.compile("Portaladresse")).fill("onboarding-lab")
+    creation.get_by_label("Unternehmensname").fill("Elektrodienst Onboarding")
+    creation.get_by_label("Markenfarbe").fill("#0b645e")
+    preview = creation.get_by_role("region", name="Vorschau des Kundenportals")
+    expect(preview.get_by_text("Elektrodienst Onboarding", exact=True)).to_be_visible()
+    expect(preview.get_by_text("/unternehmen/onboarding-lab", exact=True)).to_be_visible()
+    assert platform_page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    creation.screenshot(path=output / "branded-company-onboarding-390.png")
+    with platform_page.expect_response(lambda response: response.url.endswith("/platform/companies") and
+            response.request.method == "POST") as created:
+        creation.get_by_role("button", name="Unternehmen anlegen", exact=True).click()
+    assert created.value.status == 201, created.value.text()
+    new_record = platform_page.locator(".company-record").filter(has_text="/unternehmen/onboarding-lab")
+    expect(new_record.get_by_role("heading", name="Erste Administration einladen")).to_be_visible()
+    expect(new_record.get_by_role("link", name="Kundenportal öffnen")).to_have_attribute("href", "/unternehmen/onboarding-lab")
+    platform_page.get_by_role("button", name="Suche zurücksetzen").click()
+    platform_page.set_viewport_size({"width": 1440, "height": 900})
     company_record = platform_page.locator(".company-record").filter(has_text="/unternehmen/lab")
     company_record.locator("summary").click()
     brand = "Werkstatt Nord · Synthetischer Elektroservice"
@@ -548,6 +594,7 @@ with sync_playwright() as p:
         const bounds = el.getBoundingClientRect();
         return bounds.width === 18 && bounds.height === 18 && getComputedStyle(el.parentElement).display === 'flex';
     }""")
+    preferences.get_by_role("button", name="Demo · Arbeitsbereich wählen", exact=True).click()
     assert preferences.locator(".demo-workspaces-links").evaluate(
         "el => getComputedStyle(el).gridTemplateColumns.split(' ').length") == 2
     assert preferences.evaluate("document.documentElement.scrollWidth <= innerWidth")

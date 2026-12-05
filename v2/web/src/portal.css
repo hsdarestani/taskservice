@@ -108,6 +108,8 @@ body:has(.request-dialog[open]) { overflow: hidden; }
 .request-cards, .staff-directory { list-style: none; margin: 14px 0; padding: 0; display: grid; gap: 10px; min-width: 0; }
 .request-card { border: 1px solid var(--line); border-radius: 12px; background: var(--ts-mode-bg-ffffff,white); display: flex; align-items: center; justify-content: space-between; padding: 14px 16px; gap: 10px; color: var(--navy); text-decoration: none; overflow-wrap: anywhere; }
 .request-card strong { display: block; margin: 4px 0; }
+.request-card > div { min-width: 0; }
+.request-card > .badge { flex: none; white-space: nowrap; overflow-wrap: normal; }
 .request-card:hover { border-color: var(--ts-mode-edge-79a5e8,#79a5e8); background: var(--ts-mode-bg-fafcff,#fafcff); }
 
 .workspace { min-height: 100dvh; display: grid; grid-template-columns: 220px minmax(0,1fr); background: var(--ts-mode-bg-f5f8fc,#f5f8fc); }

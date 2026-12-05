@@ -84,6 +84,16 @@ six across the two preflights. The samples show operating conditions at two
 release checks. Representative load, scanner reload and restore still need
 separate measurements.
 
+The [following standard preflight](https://github.com/hsdarestani/publisher/actions/runs/47535546431)
+measured 93 MiB of slice headroom at the same 1,536 MiB limit, 710 MiB available
+on the host, and 57.7 GiB free on the database volume. The slice needed about
+163 MiB more headroom. It held 93 MiB of inactive file memory and the scanner
+used about 969 MiB. The cumulative OOM-kill count stayed at six. Under this
+measured load, a 1,792 MiB slice would have provided approximately 349 MiB of
+headroom and a 2,048 MiB slice approximately 605 MiB. These estimates hold the
+observed load constant and require an authorized peak-load, scanner-reload and
+restore rehearsal before selection.
+
 Collect the slice's `memory.current`, `memory.max`, `memory.stat`, `memory.events`
 and `memory.pressure` through normal activity, scanner reload and a representative
 restore rehearsal. Review anonymous and file-backed memory separately to see

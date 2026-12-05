@@ -121,7 +121,7 @@ function App() {
   }
   const demoBanner = session.data.demo && <><aside className="demo-bar" aria-label={t("Demoversion")}>
     <strong>DEMO</strong><span>{t('Nur Testdaten verwenden.')}{session.data.mailEnabled === false && ' '+t('E-Mail-Versand ist deaktiviert.')}</span>
-  </aside><DemoNavigation tenant={slug || session.data.demoTenant}/></>;
+  </aside><DemoNavigation tenant={slug || session.data.demoTenant} compact={session.data.signedIn}/></>;
   if (path[0] === 'anmelden' && session.data.native) return <>{demoBanner}
     <header className="bar"><Wordmark href="/"/><ThemeControl/><LanguageControl/></header>
     <main id="inhalt" className="account-main"><NativeLogin session={session.data}/></main></>;
@@ -268,6 +268,7 @@ function Platform({ session }: { session: Session }) {
   const section = useContext(WorkspaceSectionContext);
   const [expandedCompany, setExpandedCompany] = useState<string | null>(null);
   const [companyFeedback, setCompanyFeedback] = useState('');
+  const [createdCompany, setCreatedCompany] = useState<string>();
   const [reload, setReload] = useState(0);
   const [cursor, setCursor] = useState('');
   const [auditCursor, setAuditCursor] = useState<{ id: string; before: string }>();
@@ -364,6 +365,8 @@ function Platform({ session }: { session: Session }) {
               </summary>
               <div className="company-record-body">
                 {item.lifecycle === 'active' && <div className="company-workspace-links"><a className="primary" href={'/unternehmen/'+encodeURIComponent(item.slug)+'/betrieb'}><Building2 size={17}/>{locale === 'en' ? 'Open company workspace' : 'Unternehmenspanel öffnen'}</a><a href={'/unternehmen/'+encodeURIComponent(item.slug)}><UserRound size={17}/>{locale === 'en' ? 'Open customer portal' : 'Kundenportal öffnen'}</a><a href={'/unternehmen/'+encodeURIComponent(item.slug)+'/technik'}><UsersRound size={17}/>{locale === 'en' ? 'Open technician workspace' : 'Technikerpanel öffnen'}</a></div>}
+                {item.lifecycle === 'active' && <InitialAdminSetup session={session}
+                  initiallyOpen={createdCompany === item.slug} companyUrl={platformApi + '/companies/' + encodeURIComponent(item.slug)}/>}
                 {expandedCompany === item.slug && item.lifecycle !== 'deactivated' &&
                   <CompanyFeatures companyPath={platformApi + '/companies/' + encodeURIComponent(item.slug)}
                     revision={item.revision} csrfToken={session.csrfToken} onChange={refresh}/>}
@@ -374,8 +377,6 @@ function Platform({ session }: { session: Session }) {
                     onSaved={message => { setCompanyFeedback(message); refresh(); }}/>}
                 {expandedCompany === item.slug && <CompanyDomains companyPath={platformApi + '/companies/' + encodeURIComponent(item.slug)}
                   token={session.csrfToken} allowChanges={item.lifecycle === 'active'}/>}
-                {item.lifecycle === 'active' && <InitialAdminSetup session={session}
-                  companyUrl={platformApi + '/companies/' + encodeURIComponent(item.slug)}/>}
               </div>
             </details>)}</div>
           <div className="platform-pagination">
@@ -387,7 +388,14 @@ function Platform({ session }: { session: Session }) {
           <div><h2>{t("Neues Unternehmen")}</h2><p className="muted">{t("Ein neues Serviceportal einrichten.")}</p></div>
         </div>
           <details className="company-create"><summary>{t('Neues Portal erstellen')} <Plus size={17} aria-hidden/></summary>
-            <CompanyEditor session={session} refresh={refresh}/>
+            <CompanyEditor session={session} refresh={refresh} onCreated={created => {
+              setCreatedCompany(created.slug);
+              setCompanySearch(created.slug);
+              setCompanyQuery(created.slug);
+              setCompanyLifecycle('');
+              setExpandedCompany(created.slug);
+              setCompanyFeedback(t('Kundenportal für {name} erstellt. Richte als Nächstes den Administrationszugang ein.', {name: created.name}));
+            }}/>
           </details>
         </Panel>
       </div>}
@@ -405,40 +413,60 @@ function Platform({ session }: { session: Session }) {
   </>;
 }
 
-function CompanyEditor({ session, refresh, company }: { session: Session; refresh: () => void; company?: PlatformCompany }) {
+function CompanyEditor({ session, refresh, company, onCreated }: {
+  session: Session; refresh: () => void; company?: PlatformCompany; onCreated?: (company: PlatformCompany) => void;
+}) {
   const {t} = useOwnerLocale();
   const [action, setAction] = useState(company ? 'brand' : 'provision');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [draft, setDraft] = useState({slug: '', name: '', accent: '#075aca'});
+  const commandKey = useRef(crypto.randomUUID());
   const identity = action === 'brand' || action === 'provision';
   async function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault(); setError(''); setBusy(true);
     const data = Object.fromEntries(new FormData(e.currentTarget));
     try {
-      await send(company ? platformApi + '/companies/' + encodeURIComponent(company.slug) + '/commands' : platformApi + '/companies',
-        company ? { ...data, action } : data, session.csrfToken, crypto.randomUUID(), company?.revision ?? 0);
+      const saved = await send<PlatformCompany>(company ? platformApi + '/companies/' + encodeURIComponent(company.slug) + '/commands' : platformApi + '/companies',
+        company ? { ...data, action } : data, session.csrfToken, company ? crypto.randomUUID() : commandKey.current, company?.revision ?? 0);
+      if (!company) {
+        commandKey.current = crypto.randomUUID();
+        setDraft({slug: '', name: '', accent: '#075aca'});
+        onCreated?.(saved);
+      }
       refresh();
     } catch (x) { setError((x as Error).message); }
     finally { setBusy(false); }
   }
-  return <form onSubmit={save}>
+  return <form onSubmit={save} onInput={() => { if (!company) commandKey.current = crypto.randomUUID(); }}>
     {company
       ? <label>{t("Unternehmensaktion")}<select value={action} onChange={e => setAction(e.target.value)}>
         {['brand', 'plan', company.lifecycle === 'active' ? 'suspend' : 'activate', 'deactivate'].map(key =>
           <option key={key} value={key}>{t(platformAction[key])}</option>)}
       </select></label>
       : <label>{t('Portaladresse')} <small>{t("Kleinbuchstaben, Ziffern und Bindestriche, zum Beispiel werkstatt-nord.")}</small>
-        <input name="slug" maxLength={63} pattern="[a-z0-9]+(?:-[a-z0-9]+)*" required/></label>}
+        <input name="slug" value={draft.slug} onChange={event => setDraft({...draft, slug: event.target.value})}
+          maxLength={63} pattern="[a-z0-9]+(?:-[a-z0-9]+)*" required/></label>}
     {identity
       ? <div className="columns">
-        <label>{t("Unternehmensname")}<input name="name" defaultValue={company?.name} maxLength={120} required/></label>
-        <label>{t("Markenfarbe")}<input name="accent" type="color" defaultValue={company?.accent || '#075aca'} required/></label>
+        <label>{t("Unternehmensname")}{company
+          ? <input name="name" defaultValue={company.name} maxLength={120} required/>
+          : <input name="name" value={draft.name} onChange={event => setDraft({...draft, name: event.target.value})} maxLength={120} required/>}</label>
+        <label>{t("Markenfarbe")}{company
+          ? <input name="accent" type="color" defaultValue={company.accent} required/>
+          : <input name="accent" type="color" value={draft.accent} onChange={event => setDraft({...draft, accent: event.target.value})} required/>}</label>
       </div>
       : action === 'plan' ? <label>{t("Tarif")}<select name="plan" defaultValue={company?.planCode}>
         {Object.entries(plans).map(([code, label]) => <option key={code} value={code}>{t(label)}</option>)}</select></label>
       : <><label>{t("Begründung")}<textarea name="reason" maxLength={500} rows={2} required/></label>
         {action === 'deactivate' && <p>{t("Das Portal wird deaktiviert. Die gespeicherten Vorgänge bleiben erhalten.")}</p>}
       </>}
+    {!company && <section className="company-portal-preview" aria-label={t('Vorschau des Kundenportals')}>
+      <p className="muted">{t('Vorschau des Kundenportals')}</p>
+      <div><span className="company-avatar" style={{backgroundColor: draft.accent}} aria-hidden/>
+        <div><strong>{draft.name.trim() || t('Unternehmensname')}</strong>
+          <small>/unternehmen/{draft.slug || '…'}</small></div></div>
+    </section>}
     <button className="primary" disabled={busy}>{busy ? t("Wird gespeichert …") : t(platformAction[action])}</button>
     <Notice text={error}/>
   </form>;

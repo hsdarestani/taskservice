@@ -19,7 +19,13 @@ TaskService can queue a `request.completed` event in the same transaction that f
 
 An operator can configure an isolated environment with `Integration:Outbound:Enabled` and a connection under `Integration:Outbound:Destinations:{connectionId}`. Each test connection requires `TenantSlug`, `Verified`, `Endpoint`, `Secret` and a list `AllowedEventTypes` containing `request.completed`. Configure a recipient with permission to process the synthetic tenant’s events. The worker accepts only the confirmed HTTPS endpoint, checks public addresses at connection time and disables redirects. Changing or removing a destination ends queued delivery to that binding. Keep credentials in the environment secret store. The public demo holds outbound delivery.
 
-Successful delivery, a retired destination, and terminal failure record an audit entry. The worker applies bounded retry backoff with `Retry-After` for temporary errors. Treat a network interruption after submission as an unknown outcome and deduplicate on the event ID. The isolated automated recipient verifies signatures and retries without an external delivery. Mapping, operational replay and a hosted recipient need separate acceptance.
+Successful delivery, a retired destination, and terminal failure record an audit entry. The worker applies bounded retry backoff with `Retry-After` for temporary errors. Treat a network interruption after submission as an unknown outcome and deduplicate on the event ID. The isolated automated recipient verifies signatures and retries without an external delivery. Mapping and a hosted recipient need separate acceptance.
+
+## Delivery recovery
+
+Company administrators can review terminal deliveries in **Integrations**. `GET /api/v1/tenants/{slug}/integrations/outbound/failures` returns only the event ID, terminal timestamp, attempt count and replay eligibility. The listing omits signing secrets, payloads and endpoint URLs. Pass the returned `nextCursor` for another page.
+
+Use the browser session, CSRF token and an idempotency key with `POST /api/v1/tenants/{slug}/integrations/outbound/failures/{eventId}/commands`. Submit `action` as `acknowledge` or `retry` with the listed `deadAt` timestamp. Acknowledgment records the reviewed failure without delivering it. An operator can enable `Integration:Outbound:AllowManualReplay` in the authorized integration environment. An active approved connection can replay a failure within seven days once. The worker rechecks the tenant feature, approved destination, and original binding, and it signs the original body with the same event ID. The public demo holds retries.
 
 ## SCC
 

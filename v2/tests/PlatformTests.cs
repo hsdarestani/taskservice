@@ -1950,8 +1950,15 @@ public sealed class PlatformTests(Lab lab) : IClassFixture<Lab>
             if (Environment.GetEnvironmentVariable("TASKSERVICE_INSPECTION_BROWSER") is { Length: > 0 } browserScript)
             {
                 var heldBeforeBrowser = await lab.DemoHeldMail(lab.TenantA);
+                await using var db = lab.OpenFixtureDatabase();
+                var deadWebhook = new Outbox(lab.TenantA, Guid.NewGuid(), OutboundIntegrations.Kind, "synthetic-held-fixture", DateTimeOffset.UtcNow)
+                    { DeadAt = DateTimeOffset.UtcNow, Attempts = 6 };
+                db.Outbox.Add(deadWebhook);
+                await db.SaveChangesAsync();
                 await lab.RunBrowser(browserScript, invoice: false, nativeInspection: true);
                 Assert.Equal(heldBeforeBrowser + 9, await lab.DemoHeldMail(lab.TenantA));
+                Assert.True(await db.Audit.AnyAsync(entry => entry.TenantId == lab.TenantA && entry.ObjectId == deadWebhook.Id &&
+                    entry.Action == "integration.outbound.acknowledge"));
             }
         }
         finally
@@ -2630,7 +2637,34 @@ public sealed class PlatformTests(Lab lab) : IClassFixture<Lab>
             .ExecuteUpdateAsync(set => set.SetProperty(job => job.AvailableAt, DateTimeOffset.UtcNow.AddMinutes(-1)));
         await dispatcher.Dispatch(CancellationToken.None);
         Assert.Equal(2, provider.Attempts);
+        var dead = await Item();
+        Assert.Null(dead.CompletedAt);
+        var failures = status + "/failures";
+        Assert.Equal(HttpStatusCode.Forbidden, (await technician.GetAsync(failures)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await admin.GetAsync(Lab.TenantUrl("other") + "/integrations/outbound/failures")).StatusCode);
+        var page = await admin.GetFromJsonAsync<OutboundFailurePage>(failures);
+        var failure = Assert.Single(page!.Items);
+        Assert.Equal(queued.Id, failure.Id);
+        Assert.False(failure.MayRetry);
+        Assert.Equal(dead.DeadAt, failure.DeadAt);
+        Assert.Equal(2, failure.Attempts);
+        var resolution = failures + $"/{failure.Id}/commands";
+        var replay = new OutboundFailureCommand("retry", failure.DeadAt);
+        Assert.Equal(HttpStatusCode.Conflict, (await isolated.Post(admin, resolution, replay)).StatusCode);
+        config["Integration:Outbound:AllowManualReplay"] = "true";
+        Assert.True(Assert.Single((await admin.GetFromJsonAsync<OutboundFailurePage>(failures))!.Items).MayRetry);
+        Assert.Equal(HttpStatusCode.NotFound, (await isolated.Post(admin, resolution,
+            replay with { DeadAt = failure.DeadAt.AddSeconds(-1) })).StatusCode);
+        var recoveryKey = Guid.NewGuid().ToString("D");
+        for (var attempt = 0; attempt < 2; attempt++)
+            Assert.Equal(HttpStatusCode.OK, (await isolated.Post(admin, resolution, replay, recoveryKey)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await isolated.Post(admin, resolution, replay)).StatusCode);
+        Assert.Null((await Item()).DeadAt);
+        await dispatcher.Dispatch(CancellationToken.None);
+        Assert.Equal(3, provider.Attempts);
         Assert.NotNull((await Item()).CompletedAt);
+        Assert.Equal(1, await database.Audit.CountAsync(entry => entry.TenantId == isolated.TenantA && entry.ObjectId == queued.Id &&
+            entry.Action == "integration.outbound.retry"));
         var completed = await admin.GetFromJsonAsync<OutboundDeliveryState>(status);
         Assert.Equal(0, completed!.Pending);
         Assert.NotNull(completed.LastDelivered);
@@ -2642,6 +2676,7 @@ public sealed class PlatformTests(Lab lab) : IClassFixture<Lab>
     private sealed class SyntheticIntegrationRecipient(string endpoint, byte[] key, Guid id, Guid resource)
         : HttpMessageHandler, IHttpClientFactory
     {
+        private byte[]? original;
         public int Attempts { get; private set; }
         public HttpClient CreateClient(string name) => new(this, disposeHandler: false);
 
@@ -2650,6 +2685,8 @@ public sealed class PlatformTests(Lab lab) : IClassFixture<Lab>
             Assert.Equal(HttpMethod.Post, request.Method);
             Assert.Equal(endpoint, request.RequestUri?.AbsoluteUri);
             var raw = await request.Content!.ReadAsByteArrayAsync(ct);
+            original ??= raw;
+            Assert.Equal(original, raw);
             var eventId = Assert.Single(request.Headers.GetValues("webhook-id"));
             var timestamp = Assert.Single(request.Headers.GetValues("webhook-timestamp"));
             Assert.Equal(id.ToString("D"), eventId);
@@ -2660,10 +2697,12 @@ public sealed class PlatformTests(Lab lab) : IClassFixture<Lab>
             Assert.Equal(resource, body.RootElement.GetProperty("resourceId").GetGuid());
             Assert.Equal("lab", body.RootElement.GetProperty("tenant").GetString());
             Assert.Equal(new[] { "state" }, body.RootElement.GetProperty("data").EnumerateObject().Select(x => x.Name));
-            return ++Attempts == 1 ? new(HttpStatusCode.TooManyRequests)
+            return ++Attempts switch
             {
-                Headers = { RetryAfter = new RetryConditionHeaderValue(TimeSpan.FromSeconds(120)) }
-            } : new(HttpStatusCode.NoContent);
+                1 => new(HttpStatusCode.TooManyRequests) { Headers = { RetryAfter = new RetryConditionHeaderValue(TimeSpan.FromSeconds(120)) } },
+                2 => new(HttpStatusCode.UnprocessableEntity),
+                _ => new(HttpStatusCode.NoContent),
+            };
         }
     }
 

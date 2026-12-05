@@ -64,6 +64,7 @@ with sync_playwright() as playwright:
     company = platform_page.locator("details.company-record").filter(
         has=platform_page.get_by_text("Servicewerkstatt Browserprüfung", exact=True))
     expect(company).to_be_visible()
+    expect(company.get_by_role("heading", name="Erste Administration einladen")).to_be_visible()
     company_search = platform_page.get_by_role("searchbox", name="Unternehmen suchen")
     company_search.fill(slug)
     company_search.press("Enter")
@@ -143,7 +144,7 @@ with sync_playwright() as playwright:
     dialog.get_by_role("button", name="Weiter").click()
     expect(dialog.get_by_text("Schritt 3 von 3")).to_be_visible()
     public.close()
-    platform_page.get_by_role("button", name="Ersteinrichtung anzeigen").click()
+    expect(company.get_by_role("button", name="Ersteinrichtung ausblenden")).to_have_attribute("aria-expanded", "true")
     platform_page.get_by_label("Name der Administration").fill("Test Administration")
     platform_page.get_by_label("E-Mail-Adresse der Administration").fill("browser-initial@example.invalid")
     with platform_page.expect_response(lambda r: r.url.endswith("/setup") and r.request.method == "POST") as onboarding:

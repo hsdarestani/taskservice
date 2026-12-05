@@ -27,6 +27,17 @@ Company administrators can review terminal deliveries in **Integrations**. `GET 
 
 Use the browser session, CSRF token and an idempotency key with `POST /api/v1/tenants/{slug}/integrations/outbound/failures/{eventId}/commands`. Submit `action` as `acknowledge` or `retry` with the listed `deadAt` timestamp. Acknowledgment records the reviewed failure without delivering it. An operator can enable `Integration:Outbound:AllowManualReplay` in the authorized integration environment. An active approved connection can replay a failure within seven days once. The worker rechecks the tenant feature, approved destination, and original binding, and it signs the original body with the same event ID. The public demo holds retries.
 
+## Request mappings and reconciliation
+
+An approved synthetic connection can correlate its signed envelope `resourceId` with a TaskService request. Enable `AllowRequestMapping` on that tenant-bound inbound connection and configure explicit `AllowedEventTypes`. This setting authorizes company administrators to maintain those links. It does not grant machine credentials access to the browser API or apply received data to the service request.
+
+| Interface | Contract |
+| --- | --- |
+| `GET /api/v1/tenants/{slug}/integrations/connections/{connectionId}/mappings` | Company administrator view of the connection's mappings. Returns the local request ID, external UUID, status, mapping revision and latest accepted receipt matching the external UUID and connection. The optional `cursor` paginates results. Raw payloads and credentials are excluded. |
+| `POST /api/v1/tenants/{slug}/integrations/connections/{connectionId}/mappings/{externalId}/commands` | With a company administrator session and CSRF token, use `If-Match: "r0"` and an idempotency key with `{"action":"bind","requestId":"<request UUID>"}`. To retire a binding, submit `{"action":"retire"}` with the current mapping revision. |
+
+A connection can have one active mapping for each local request. A retired external UUID remains reserved to preserve receipt history. Signed inbox acceptance continues independently of whether a mapping exists. Compare the latest accepted receipt revision with the partner system and resolve status discrepancies through the authorized service workflow. Partner-specific field ownership and automated application of incoming events require separate approval.
+
 ## SCC
 
 SCC remains dependent on official documentation, approved test access and agreed data ownership. The platform-neutral contract above can be exercised independently.

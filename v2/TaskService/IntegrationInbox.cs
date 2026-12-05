@@ -34,6 +34,7 @@ public static partial class Endpoints
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound);
         MapOutboundRecovery(tenant);
+        MapIntegrationMappings(tenant);
         tenant.MapGet("/integrations/outbound", ReadOutboundDelivery)
             .Produces<OutboundDeliveryState>().ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound);

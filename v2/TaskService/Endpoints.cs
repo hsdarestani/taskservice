@@ -48,6 +48,7 @@ public static partial class Endpoints
         MapReports(group);
         MapInvoices(group);
         MapNotificationPreferences(group);
+        group.MapGet("/privacy/request-export", ExportCustomerRequests).RequireRateLimiting("customer-export");
         MapMailRecovery(group);
         MapPushSubscriptions(group);
         MapPlatform(app);

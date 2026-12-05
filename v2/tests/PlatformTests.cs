@@ -2460,6 +2460,44 @@ public sealed class PlatformTests(Lab lab) : IClassFixture<Lab>
     }
 
     [Fact]
+    public async Task CustomerRequestDataExportIsPrivateAuditedAndTenantScoped()
+    {
+        using var owner = lab.Client("customer-a", customerRealm: true);
+        using var otherCustomer = lab.Client("customer-b", customerRealm: true);
+        using var staff = lab.Client("admin-a", mfa: true);
+        using var guest = lab.Client();
+        var ownRequest = await lab.Insert("assigned", lab.TechA);
+        var outside = await lab.Insert("verified", tenant: lab.TenantB);
+        var history = lab.Request(ownRequest) + "/commands";
+        const string privateMarker = "Synthetic internal-only note";
+        var room = lab.Base() + "/rooms/internal?requestId=" + ownRequest;
+        Assert.Equal(HttpStatusCode.Created, (await lab.Post(staff, room, new { body = privateMarker })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await lab.Post(staff, history, new { action = "set_priority", priority = "urgent" }, revision: 1)).StatusCode);
+        var endpoint = lab.Base() + "/privacy/request-export";
+        Assert.Equal(HttpStatusCode.Forbidden, (await guest.GetAsync(endpoint)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await staff.GetAsync(endpoint)).StatusCode);
+        using var result = await owner.GetAsync(endpoint);
+        Assert.Equal(HttpStatusCode.OK, result.StatusCode);
+        Assert.True(result.Headers.CacheControl?.NoStore);
+        Assert.Equal("attachment", result.Content.Headers.ContentDisposition?.DispositionType);
+        Assert.Equal("application/json", result.Content.Headers.ContentType?.MediaType);
+        var raw = await result.Content.ReadAsStringAsync();
+        Assert.DoesNotContain(outside.ToString("D"), raw);
+        Assert.DoesNotContain(privateMarker, raw);
+        Assert.DoesNotContain("urgent", raw);
+        var entries = JsonSerializer.Deserialize<JsonElement>(raw).GetProperty("requests").EnumerateArray().ToArray();
+        var record = Assert.Single(entries, item => item.GetProperty("id").GetGuid() == ownRequest);
+        Assert.Equal("under_review", record.GetProperty("state").GetString());
+        Assert.False(record.TryGetProperty("technicianId", out _));
+        Assert.Empty((await otherCustomer.GetFromJsonAsync<JsonElement>(endpoint)).GetProperty("requests").EnumerateArray());
+        var foreign = await owner.GetFromJsonAsync<JsonElement>(Lab.TenantUrl("other") + "/privacy/request-export");
+        Assert.Contains(foreign.GetProperty("requests").EnumerateArray(), item => item.GetProperty("id").GetGuid() == outside);
+        Assert.DoesNotContain(foreign.GetProperty("requests").EnumerateArray(), item => item.GetProperty("id").GetGuid() == ownRequest);
+        await using var db = lab.OpenFixtureDatabase();
+        Assert.True(await db.Audit.AnyAsync(entry => entry.TenantId == lab.TenantA && entry.Action == "privacy.request_export.started"));
+    }
+
+    [Fact]
     public async Task VerifiedPublicAliasEnforcesHostTenantOriginAndCanonicalLogin()
     {
         using var settings = new TestEnvironment(new()

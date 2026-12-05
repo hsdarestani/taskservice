@@ -478,7 +478,13 @@ function Account({ session, loginLink, logout, intakeAvailable }: { intakeAvaila
         {requests.data?.nextCursor && <button onClick={() => setCursor(requests.data!.nextCursor!)}>{t("Weitere Anfragen")}</button>}
         {cursor && <button onClick={() => setCursor('')}>{t("Zur ersten Seite")}</button>}
       </Panel>}
-    {session.signedIn && <NotificationPreferences api={api} token={session.csrfToken} push={session.native === true && !session.demo}/>}
+    {session.signedIn && <>
+      <NotificationPreferences api={api} token={session.csrfToken} push={session.native === true && !session.demo}/>
+      <Panel><h2>{t('Deine Anfragedaten')}</h2>
+        <p>{t('Lade die Anfragedaten herunter, die mit deinem Kundenkonto bei diesem Betrieb verknüpft sind.')}</p>
+        <a className="text-link" href={api + '/privacy/request-export'} download>{t('Anfragedaten herunterladen')}</a>
+      </Panel>
+    </>}
   </>;
 }
 

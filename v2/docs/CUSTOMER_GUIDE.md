@@ -21,3 +21,7 @@ Open **Work report**, **Invoices** or the applicable inspection document tab whi
 In **My account** under **Notifications** (*Benachrichtigungen*), choose whether to receive an email when a new document is available. You can still view available documents in your account with the email setting off. A company can provide contact or verification messages as part of the service request.
 
 Sign out after using a shared device. For help reclaiming a request or confirming the right account, contact your electrical service company using its published support details.
+
+## Download your request data
+
+Open **My account** (*Mein Konto*) and select **Download request data** (*Anfragedaten herunterladen*). The JSON file contains request details and intake answers linked to your customer account with that company. Keep the downloaded file private. Published documents and conversations remain available in the request view. Contact the company to request corrections or to discuss additional record access.

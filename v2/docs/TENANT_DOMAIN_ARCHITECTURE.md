@@ -17,6 +17,14 @@ Keep session cookies host-only and each service worker on its own origin. Build 
 
 Treat TLS issuance and tenant ownership as separate checks. Manage certificates and private keys at the edge. Bind issuance to the host claim, make retries idempotent and require a fresh ownership check after a DNS target change. ACME DNS-01 supports platform-managed wildcard TLS. Provision each customer-managed hostname through an authorized edge workflow.
 
+### Public alias routing and canonical sign-in
+
+In an authorized test environment, administrators can enable `TenantDomains:EnforceHostBindings` after the edge and certificate have been verified. Set `PublicBaseUrl` to the canonical HTTPS origin. List each approved exact hostname and company slug as `TenantDomains:VerifiedAliases:{index}:Host` and `TenantDomains:VerifiedAliases:{index}:TenantSlug`. Keep host headers from the trusted edge and restrict forwarded protocol processing to configured proxies. The synthetic demo runs with the existing canonical paths by default.
+
+A bound alias serves the active company's public landing page, catalog, brand and public assets. Customer account entry redirects to the canonical origin. Authentication endpoints, callbacks, private APIs, workspace routes and tenant paths for other companies are denied at the alias. Request cookies and authorization headers are cleared before serving public alias requests. Remove an entry from the application configuration and verify the binding is gone before asking the authorized edge operator to remove its route and certificate. The company's canonical portal and data remain accessible under normal permissions.
+
+The host boundary consumes the verified allowlist. The ownership registry, DNS challenge, certificate issuance and renewal, and automated edge reconciliation still require their own implementation and acceptance.
+
 ## Acceptance
 
 Use a platform-controlled test zone and two isolated synthetic tenants. Verify exact host and path isolation on both portal and API requests, duplicate claims, old ownership token replay, absent or expired proof, HTTPS renewal failure, authentication callbacks, cookie separation, and successful removal while the canonical path remains available. Record DNS/HTTPS proofs only after the actual test. The synthetic demo currently serves canonical paths.

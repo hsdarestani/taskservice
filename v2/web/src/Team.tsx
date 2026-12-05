@@ -114,9 +114,11 @@ function MemberEditor({ member, endpoint, session, onSave }: { member: Member; e
   </details>;
 }
 
-export function InitialAdminSetup({ companyUrl, session }: { companyUrl: string; session: Session }) {
+export function InitialAdminSetup({ companyUrl, session, initiallyOpen = false }: {
+  companyUrl: string; session: Session; initiallyOpen?: boolean;
+}) {
   const {t} = useOwnerLocale();
-  const [show, setShow] = useState(false);
+  const [show, setShow] = useState(initiallyOpen);
   const [revision, setRevision] = useState(0);
   const status = useLoad<{ state: 'active' | 'pending' | 'missing' | 'inactive'; pendingId?: string }>(
     show ? companyUrl + '/setup' : undefined, revision);

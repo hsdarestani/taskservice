@@ -484,6 +484,11 @@ body { font-family: Inter, "Segoe UI", Arial, system-ui, sans-serif; color: var(
 .workspace .company-create[open] > summary svg { transform: rotate(45deg); }
 .workspace .company-create form { padding: 2px 0 3px; }
 .workspace .company-create .primary { width: 100%; }
+.company-portal-preview { border: 1px solid var(--ts-border); border-radius: 12px; padding: 14px; margin-block: 4px; }
+.company-portal-preview p { margin: 0 0 8px; }
+.company-portal-preview > div { display: flex; align-items: center; gap: 10px; }
+.company-portal-preview > div > div { min-width: 0; overflow-wrap: anywhere; }
+.company-portal-preview small { display: block; color: var(--ts-muted); }
 @media (max-width:520px) {
  .workspace .company-directory details.company-record > summary { gap: 9px; padding: 10px; }
  .company-avatar { width: 35px; height: 35px; border-radius: 9px; }

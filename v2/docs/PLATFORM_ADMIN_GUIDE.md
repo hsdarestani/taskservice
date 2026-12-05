@@ -4,11 +4,11 @@ Use the Platform Admin workspace at `/plattform` with an authorized platform acc
 
 ## Provision a company
 
-1. In **Companies** (*Unternehmen*), create the company with its portal slug and display name. Check the portal address before sharing it.
-2. In initial setup, create the first administrator invitation for the intended verified address. If an open invitation needs replacement, revoke it and issue a new invitation. Use the environment’s authorized invitation channel.
+1. In **Companies** (*Unternehmen*), enter the portal slug, display name and brand color. Check the customer portal preview before creating the company.
+2. The new company opens with initial setup expanded. Create the first administrator invitation for the intended verified address. If an open invitation needs replacement, revoke it and issue a new invitation. Use the environment’s authorized invitation channel.
 3. Set the plan and the required company features. Review the effective states in the company card after saving.
 4. Configure the required locations, assign staff to the appropriate location and check effective feature restrictions before handing the company over.
-5. Set the company accent and publish its approved logo. Open the customer portal and verify the brand, catalog and forms, including the language, required fields and public services.
+5. Publish the approved company logo and adjust the accent as needed. Open the customer portal and verify the brand, catalog and forms, including the language, required fields and public services.
 
 ## Manage features and access
 

@@ -122,6 +122,14 @@ dialog[open] { animation:ts-dialog-enter var(--ts-duration-normal) var(--ts-ease
 /* Clearly separate demo navigation from the real, role-restricted application. */
 .demo-workspaces{position:relative;background:var(--ts-surface,#fff);color:var(--ts-ink,#17243c);border-bottom:1px solid var(--ts-border,#dce4ee);padding:12px clamp(12px,3vw,32px);}
 .demo-workspaces-inner{max-width:1440px;margin:auto;display:grid;gap:8px;min-width:0;}
+.demo-workspaces-content{display:grid;gap:8px;min-width:0;}
+.demo-switcher{display:none;}
+@media(max-width:900px){
+ .demo-workspaces-compact .demo-switcher{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px;width:100%;padding:6px 12px;}
+ .demo-workspaces-compact .demo-workspaces-content[data-open="false"]{display:none;}
+ .demo-workspaces-compact .demo-workspaces-title strong{display:none;}
+ .demo-switcher[aria-expanded="true"] svg{transform:rotate(180deg);}
+}
 .demo-workspaces-title{display:flex;align-items:baseline;flex-wrap:wrap;gap:6px 16px;}
 .demo-workspaces-title strong{font-size:14px;}.demo-workspaces-title small{font-size:12px;color:var(--ts-muted,#59697e);}
 .demo-workspaces-links{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;}

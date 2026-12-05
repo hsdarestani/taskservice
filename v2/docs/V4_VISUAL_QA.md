@@ -1,0 +1,33 @@
+# V4.0 visual QA evidence checkpoint
+
+**Revision:** `fc5721fa0f99f2ade9a1e44db48037cf829aa4ab`, [CI 47551070793](https://github.com/hsdarestani/taskservice/actions/runs/47551070793). This validated the exact source tree merged in PR #46. The [original screenshot archive](https://github.com/hsdarestani/taskservice/actions/runs/47551070793/artifacts/15946275100) contains native-session Chromium captures of disposable PostgreSQL fixtures, including document renders, theme/language states and workflow steps. The panels below are reduced contact sheets made from those real captures, not renderings of a proposed design. Full originals in the CI archive remain the reference.
+
+## 390 CSS pixels
+
+![Four actual Chromium portal captures at 390 px: platform, company, technician, customer](qa/v4-rc/mobile.jpg)
+
+The Company form controls use the available width. The Technician and Customer portals show compact mobile navigation and readable request state badges. The Platform capture is scrolled to the readiness and company summary. The red readiness message is intentional in this disposable deployment configuration. These screenshots do not prove physical device ergonomics.
+
+## 768 CSS pixels
+
+![Four actual Chromium portal captures at 768 px](qa/v4-rc/tablet.jpg)
+
+The Company queue adapts its search, filters and table. The Technician day view keeps direct access to jobs and team communication; the Customer list remains readable. Platform summary and directory panels are vertically arranged.
+
+## 1024 CSS pixels
+
+![Four actual Chromium portal captures at 1024 px](qa/v4-rc/laptop.jpg)
+
+The workforce portals transition to persistent left navigation and an operational content region. Customer identity and branding remain in the header. The captured Company queue shows filter and table alignment.
+
+## 1440 CSS pixels
+
+![Four actual Chromium portal captures at 1440 px](qa/v4-rc/desktop.jpg)
+
+The desktop captures use the shared navy sidebar and page hierarchy. The Company capture shows team management rather than the queue; this is a different workflow state, not a same-state pixel-diff comparison. The Technician content is deliberately centered and the Customer list retains clear status indicators.
+
+## Functional and visual verification scope
+
+The same CI run produced actual evidence of the full authenticated service journey, branding controls, booking, linked customer correction/export, inspection review and PDF pages, controlled delivery recovery with external delivery held, and the original role/tenant boundaries. Earlier [PR #42 browser test](https://github.com/hsdarestani/taskservice/actions/runs/47536714659) is the baseline for the improved mobile chooser, onboarding and status badge layouts. That work and the later mapping UI must retain the existing overflow, keyboard, locale and appearance assertions; screenshots alone are not a substitute for functional tests.
+
+Outstanding: comprehensive screen-reader and accessibility testing across all dialogs and pages, physical iOS/Android and field testing, same-state screenshots for every changed screen in subsequent revisions, and customer/operational approval. This report does not certify full WCAG compliance or commercial acceptance. The public customer landing was separately inspected on 5 December; its branded service catalog and account gate rendered, with email held.

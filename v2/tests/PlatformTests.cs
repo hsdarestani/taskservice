@@ -2603,6 +2603,56 @@ public sealed class PlatformTests(Lab lab, ITestOutputHelper output) : IClassFix
     }
 
     [Fact]
+    public async Task PrivacyCasesAreScopedAuditedAndNeverEraseBusinessRecords()
+    {
+        using var owner = lab.Client("customer-a", customerRealm: true);
+        using var unrelated = lab.Client("customer-b", customerRealm: true);
+        using var admin = lab.Client("admin-a", mfa: true);
+        using var tech = lab.Client("tech-a");
+        using var guest = lab.Client();
+        var requestId = await lab.Insert("assigned", lab.TechA);
+        var endpoint = lab.Request(requestId) + "/privacy/cases";
+        var queue = lab.Base() + "/privacy/cases";
+        Assert.Equal(HttpStatusCode.Forbidden, (await guest.GetAsync(endpoint)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await admin.GetAsync(endpoint)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await unrelated.GetAsync(endpoint)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await owner.GetAsync(Lab.TenantUrl("other") + $"/requests/{requestId}/privacy/cases")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await tech.GetAsync(queue)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await owner.GetAsync(queue)).StatusCode);
+        var key = Guid.NewGuid().ToString("D");
+        var created = await lab.Post(owner,endpoint,new PrivacyCaseCreate("erasure"),key);
+        Assert.Equal(HttpStatusCode.Created,created.StatusCode);
+        var item = (await created.Content.ReadFromJsonAsync<PrivacyCaseView>())!;
+        Assert.Equal(item.Id,(await (await lab.Post(owner,endpoint,new PrivacyCaseCreate("erasure"),key)).Content.ReadFromJsonAsync<PrivacyCaseView>())!.Id);
+        Assert.Equal(HttpStatusCode.Conflict,(await lab.Post(owner,endpoint,new PrivacyCaseCreate("erasure"))).StatusCode);
+        var command = queue + $"/{item.Id}/commands";
+        Assert.Equal(HttpStatusCode.Forbidden,(await lab.Post(tech,command,new PrivacyCaseCommand("review",null),revision:1)).StatusCode);
+        Assert.Contains((await admin.GetFromJsonAsync<PrivacyCasePage>(queue))!.Items,row=>row.Id==item.Id);
+        Assert.Equal(HttpStatusCode.Conflict,(await lab.Post(admin,command,new PrivacyCaseCommand("hold","QA-HOLD"),revision:1)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK,(await lab.Post(admin,command,new PrivacyCaseCommand("review",null),revision:1)).StatusCode);
+        Assert.Equal(HttpStatusCode.PreconditionFailed,(await lab.Post(admin,command,new PrivacyCaseCommand("hold","QA-HOLD"),revision:1)).StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity,(await lab.Post(admin,command,new PrivacyCaseCommand("hold",null),revision:2)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK,(await lab.Post(admin,command,new PrivacyCaseCommand("hold","QA-HOLD"),revision:2)).StatusCode);
+        Assert.Equal("hold",Assert.Single((await owner.GetFromJsonAsync<PrivacyCaseView[]>(endpoint))!).State);
+        Assert.DoesNotContain("QA-HOLD",await owner.GetStringAsync(endpoint));
+        Assert.Equal(HttpStatusCode.Conflict,(await lab.Post(admin,command,new PrivacyCaseCommand("close","QA-CLOSE"),revision:3)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK,(await lab.Post(admin,command,new PrivacyCaseCommand("resume","QA-RESUME"),revision:3)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK,(await lab.Post(admin,command,new PrivacyCaseCommand("close","QA-CLOSE"),revision:4)).StatusCode);
+        Assert.Equal("closed",Assert.Single((await owner.GetFromJsonAsync<PrivacyCaseView[]>(endpoint))!).State);
+        Assert.DoesNotContain((await admin.GetFromJsonAsync<PrivacyCasePage>(queue))!.Items,row=>row.Id==item.Id);
+        Assert.Contains((await admin.GetFromJsonAsync<PrivacyCasePage>(queue+"?closed=true"))!.Items,row=>row.Id==item.Id&&row.DecisionReference=="QA-CLOSE");
+        await using var db = lab.OpenFixtureDatabase();
+        Assert.Equal("assigned",(await db.Requests.FindAsync(lab.TenantA,requestId))!.State);
+        Assert.Equal(5,await db.Audit.CountAsync(row=>row.TenantId==lab.TenantA&&row.ObjectId==item.Id&&row.Action.StartsWith("privacy.case.")));
+        await using var runtime = new NpgsqlConnection(lab.Runtime);
+        await runtime.OpenAsync();
+        Assert.Equal(0L,await Lab.Read<long>(runtime,"SELECT count(*) FROM ts.privacy_cases"));
+        await using var tx = await runtime.BeginTransactionAsync();
+        await Lab.Scope(runtime,lab.TenantB);
+        Assert.Equal(0L,await Lab.Read<long>(runtime,"SELECT count(*) FROM ts.privacy_cases"));
+    }
+
+    [Fact]
     public async Task CustomerRequestDataExportIsPrivateAuditedAndTenantScoped()
     {
         using var owner = lab.Client("customer-a", customerRealm: true);

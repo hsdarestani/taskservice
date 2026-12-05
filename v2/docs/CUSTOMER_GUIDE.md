@@ -27,3 +27,5 @@ Sign out after using a shared device. For help reclaiming a request or confirmin
 ## Download your request data
 
 Open **My account** (*Mein Konto*) and select **Download request data** (*Anfragedaten herunterladen*). The JSON file contains request details and intake answers linked to your customer account with that company. Keep the downloaded file private. Published documents and conversations remain available in the request view. Contact the company to request corrections or to discuss additional record access.
+
+In a linked request, open **Privacy requests** (*Datenschutzanliegen*) to ask the company to review access, correction, erasure or restriction. The account shows whether the case is received, under review, on hold or closed. Submission and status tracking do not automatically alter or delete records. The company must evaluate your request through its approved privacy process.

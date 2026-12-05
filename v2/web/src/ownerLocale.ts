@@ -2,6 +2,12 @@ import { useLocale, textFor } from './locale';
 
 // Shared product UI copy; user-entered names, form content and API errors remain unchanged.
 const english: Record<string,string> = {
+  "Bitte wählen Sie ein Datenschutzanliegen.": "Choose a privacy request.",
+  "Ein Anliegen dieser Art wird bereits bearbeitet.": "A request of this type is already being reviewed.",
+  "Das Anliegen wurde inzwischen geändert.": "The request has changed in the meantime.",
+  "Dieser Bearbeitungsschritt ist nicht verfügbar.": "This review step is unavailable.",
+  "Geben Sie eine interne Referenz zur dokumentierten Entscheidung an (keine personenbezogenen Daten).": "Enter an internal reference to the documented decision (no personal data).",
+  "Für diesen Schritt ist keine Referenz erforderlich.": "This step does not require a reference.",
   "Arbeitszeiten und Abwesenheiten": "Working hours and absences",
   "Meine Einsatzverfügbarkeit": "My working availability",
   "Fachkraft für Verfügbarkeit": "Technician for availability",

@@ -49,6 +49,7 @@ public static partial class Endpoints
         MapInvoices(group);
         MapNotificationPreferences(group);
         group.MapGet("/privacy/request-export", ExportCustomerRequests).RequireRateLimiting("customer-export");
+        MapPrivacyCases(group);
         group.MapPost("/requests/{id:guid}/contact-correction", CorrectRequestContact)
             .WithMetadata(new RequestSizeLimitAttribute(1024));
         MapMailRecovery(group);

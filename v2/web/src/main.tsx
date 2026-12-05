@@ -29,6 +29,7 @@ import { slotAvailabilityLabel } from './WorkingAvailability';
 import { PolicyCenter, plans } from './PolicyCenter';
 import { CompanyFeatures } from './CompanyFeatures';
 import { CompanyLogoEditor } from './CompanyLogoEditor';
+import { CompanyDomains } from './CompanyDomains';
 import { NativeLogin } from './NativeLogin';
 import { NotificationPreferences } from './NotificationPreferences';
 import { MailRecovery } from './MailRecovery';
@@ -371,6 +372,8 @@ function Platform({ session }: { session: Session }) {
                   <CompanyLogoEditor slug={item.slug} name={item.name} revision={item.revision}
                     version={item.logoVersion} suspended={item.lifecycle === 'suspended'} token={session.csrfToken}
                     onSaved={message => { setCompanyFeedback(message); refresh(); }}/>}
+                {expandedCompany === item.slug && <CompanyDomains companyPath={platformApi + '/companies/' + encodeURIComponent(item.slug)}
+                  token={session.csrfToken} allowChanges={item.lifecycle === 'active'}/>}
                 {item.lifecycle === 'active' && <InitialAdminSetup session={session}
                   companyUrl={platformApi + '/companies/' + encodeURIComponent(item.slug)}/>}
               </div>

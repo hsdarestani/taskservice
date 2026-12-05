@@ -89,6 +89,9 @@ builder.Services.AddAntiforgery(options =>
     options.Cookie.Path = "/";
 });
 builder.Services.AddSingleton<ReleaseGate>();
+builder.Services.AddHttpClient("domain-ownership", client => client.Timeout = TimeSpan.FromSeconds(6))
+    .ConfigurePrimaryHttpMessageHandler(PushTransport.CreateHandler).RemoveAllLoggers();
+builder.Services.AddSingleton<DomainOwnershipResolver>();
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = 429;
@@ -97,6 +100,9 @@ builder.Services.AddRateLimiter(options =>
     options.AddConcurrencyLimiter("work-photo-upload", limiter => { limiter.PermitLimit = 2; limiter.QueueLimit = 0; });
     options.AddPolicy("platform-status", http => RateLimitPartition.GetFixedWindowLimiter(
         http.Connection.RemoteIpAddress?.ToString() ?? "local", _ => new FixedWindowRateLimiterOptions
+        { PermitLimit = 12, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+    options.AddPolicy("domain-proof", http => RateLimitPartition.GetFixedWindowLimiter(
+        Actor.Subject(http.User) ?? http.Connection.RemoteIpAddress?.ToString() ?? "local", _ => new FixedWindowRateLimiterOptions
         { PermitLimit = 12, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
     options.AddPolicy("native-auth", http => RateLimitPartition.GetFixedWindowLimiter(
         http.Connection.RemoteIpAddress?.ToString() ?? "local",

@@ -75,6 +75,7 @@ public sealed partial class ServiceDb(DbContextOptions<ServiceDb> options) : DbC
         model.Entity<InspectionPublication>().ToTable("inspection_publications").HasKey(x => new { x.TenantId, x.RequestId, x.Sequence });
         model.Entity<NotificationPreference>().ToTable("notification_preferences").HasKey(x => new { x.TenantId, x.CustomerKey });
         model.Entity<CompanyLogo>().ToTable("company_logos").HasKey(x => new { x.TenantId, x.Version });
+        model.Entity<TenantDomainClaim>().ToTable("tenant_domain_claims").HasKey(x => x.Hostname);
         model.Entity<PushDevice>().ToTable("push_subscriptions").HasKey(x => new { x.TenantId, x.Id });
         ConfigureNativeIdentity(model);
         foreach (var entity in model.Model.GetEntityTypes())

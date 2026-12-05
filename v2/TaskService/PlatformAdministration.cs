@@ -15,6 +15,7 @@ public static partial class Endpoints
     {
         var group = app.MapGroup("/api/v1/platform").AddEndpointFilter<CsrfFilter>();
         MapCompanyBranding(group);
+        MapDomainClaims(group);
         group.MapGet("/policies/{scope}", ReadPolicy);
         group.MapPost("/policies/{scope}", SavePolicy).WithMetadata(new RequestSizeLimitAttribute(8192));
         group.MapGet("/overview", Platform);

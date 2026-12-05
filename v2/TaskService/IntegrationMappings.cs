@@ -10,6 +10,9 @@ public static partial class Endpoints
 {
     private static void MapIntegrationMappings(RouteGroupBuilder tenant)
     {
+        tenant.MapGet("/integrations/connections", ReadIntegrationConnections)
+            .Produces<IntegrationConnectionSummary[]>().ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound);
         tenant.MapGet("/integrations/connections/{connectionId:guid}/mappings", ReadIntegrationMappings)
             .Produces<IntegrationMappingPage>().ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound);
@@ -20,6 +23,24 @@ public static partial class Endpoints
             .ProducesProblem(StatusCodes.Status403Forbidden).ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict).ProducesProblem(StatusCodes.Status412PreconditionFailed)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+    }
+
+    private static async Task<IResult> ReadIntegrationConnections(ServiceDb db, string slug,
+        IConfiguration config, HttpContext http, CancellationToken ct)
+    {
+        if (await FindTenant(db, slug, ct) is not { } tenant) return ApiProblem.NotFound();
+        await using var tx = await db.ForTenant(tenant.Id, ct);
+        var actor = await Actor.Read(db, tenant, http, ct);
+        if (actor.Membership?.Role != "admin") return ApiProblem.Denied();
+        if (!(await ElectricalFeatures.LoadPolicy(db, tenant, ct)).AvailableFor(actor, ElectricalFeatures.IntegrationInbox, true))
+            return ApiProblem.NotFound();
+        http.Response.Headers.CacheControl = "private, no-store";
+        var connections = config.GetSection("Integration:Connections").GetChildren()
+            .Where(entry => entry["TenantSlug"] == tenant.Slug && Guid.TryParseExact(entry.Key, "D", out _))
+            .Select(entry => Guid.Parse(entry.Key)).Distinct().Order()
+            .Select(id => new IntegrationConnectionSummary(id, AllowsIntegrationMapping(config, id, tenant, true)))
+            .ToArray();
+        return Results.Ok(connections);
     }
 
     private static bool AllowsIntegrationMapping(IConfiguration config, Guid connection, Tenant tenant, bool write)
@@ -113,6 +134,7 @@ public static partial class Endpoints
 }
 
 public sealed record IntegrationMappingCommand(string? Action, Guid? RequestId);
+public sealed record IntegrationConnectionSummary(Guid Id, bool MappingEnabled);
 public sealed record IntegrationMappingCommandReceipt(Guid ExternalId, Guid RequestId, int Revision, bool Active);
 public sealed record IntegrationMappingReceipt(Guid EventId, string EventType, int Revision, DateTimeOffset ReceivedAt);
 public sealed record IntegrationMappingEntry(Guid ExternalId, Guid RequestId, int Revision, bool Active,

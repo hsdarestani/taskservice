@@ -173,3 +173,7 @@
   gap: 12px;
 }
 .appointment-slot-fields input { min-width: 0; }
+
+.request-contact-editor { margin-block-start: 1rem; }
+.request-contact-editor summary { cursor: pointer; color: var(--ts-primary); font-weight: 650; }
+.request-contact-editor form { display: grid; gap: .75rem; margin-block-start: .75rem; }

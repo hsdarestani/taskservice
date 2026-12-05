@@ -2,6 +2,8 @@
 
 ## V4.0 preparation
 
+- The source includes signed outbound recovery, tenant domain ownership and request mapping against accepted signed receipts. Contact correction for linked customers is restricted to early request states. The mapping and contact correction release remains pending hosted capacity verification; do not represent the previous rolled-back attempt as successful.
+- Dedicated [Company administrator](COMPANY_ADMIN_GUIDE.md) and [Technician](TECHNICIAN_GUIDE.md) guides complement the customer and platform guides. External SCC access, real DNS/TLS, field equipment protocol acceptance, production identity, approved delivery and independent off-host recovery remain distinct gates.
 - The Company workspace offers audited internal priorities and a queue for open priority jobs. The hosted synthetic journey covers assignment, confirmation, reschedule, technician arrival, evidence scans, independent review and customer access to published documents.
 - Dispatch can check the assigned technician’s calendar from the appointment form. During the job, technicians can upload private work photos for the assigned team. The scanner must approve the photo before download.
 - The hosted company exercise verifies catalog visibility, required intake answers, suspension and reactivation with retained data and audit.

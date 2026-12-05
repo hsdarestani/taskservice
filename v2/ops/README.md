@@ -43,6 +43,10 @@ FreshClam update and reload during the capacity rehearsal.
 
 ## Production capacity preflight
 
+The [5 December preflight](https://github.com/hsdarestani/publisher/actions/runs/47538585514) measured 1,465.64 MiB slice usage and 70.36 MiB headroom. The fixed floor requires more than 256 MiB; the observed deficit was over 185.64 MiB. Host available memory was 668.59 MiB and database disk availability was 57.53 GiB. The database was 23.16 MiB (up from the earlier 13.4 MiB measurement). The scanner consumed 969.24 MiB of its 1,344 MiB cap; API 213.06/256 MiB, worker 107.25/256 MiB, and database 133.60/320 MiB. The service group recorded six cumulative OOM kills, while these individual container samples reported zero. The [subsequent rollout](https://github.com/hsdarestani/publisher/actions/runs/47538585554) reached the migration rehearsal but failed the existing 192 MiB fixture provisioning gate at 190 MiB. Publisher verified the rollback. Do not retry deployment until capacity is demonstrably sufficient.
+
+At this measured group usage, a 1,792 MiB cap would have about 326 MiB free and a 2,048 MiB cap about 582 MiB free. Neither is an authorization to change the host: reserve must remain available to co-hosted applications throughout the representative scanner reload, migration, restore and load rehearsals. Consider 2,048 MiB as the candidate allocation for a measured trial, or a dedicated host with at least 4 GiB RAM (prefer 8 GiB for growth and recovery headroom, subject to measured workload). No release floor, scanner or unrelated application is to be weakened or interrupted. [Publisher PR #180](https://github.com/hsdarestani/publisher/pull/180) adds a separate read-only snapshot of host total/swap/pressure, cgroup peaks, service limits, I/O, disk and isolated fixture growth. The snapshot is measurement only and cannot authorize a capacity change.
+
 The [standard preflight on 4 December 2026](https://github.com/hsdarestani/publisher/actions/runs/47220684036)
 recorded 690 MiB of host memory available, 91 MiB of headroom inside
 `taskservice.slice`, a 13.4 MiB database and 58.4 GiB free on the database

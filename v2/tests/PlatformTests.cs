@@ -877,6 +877,12 @@ public sealed class PlatformTests(Lab lab, ITestOutputHelper output) : IClassFix
         using var mappedAdmin = host.CreateClient(new() { BaseAddress = new Uri("https://localhost") });
         mappedAdmin.DefaultRequestHeaders.Add("X-Test-Subject", "admin-a");
         mappedAdmin.DefaultRequestHeaders.Add("X-Test-Mfa", "1");
+        var connectionList = lab.Base() + "/integrations/connections";
+        Assert.Equal(HttpStatusCode.Forbidden, (await machine.GetAsync(connectionList)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await mappedAdmin.GetAsync(Lab.TenantUrl("other") + "/integrations/connections")).StatusCode);
+        var availableConnections = await mappedAdmin.GetFromJsonAsync<IntegrationConnectionSummary[]>(connectionList);
+        Assert.Equal(connection, Assert.Single(availableConnections!.Where(row => row.MappingEnabled)).Id);
+        Assert.DoesNotContain("whsec_", await mappedAdmin.GetStringAsync(connectionList));
         var mappings = lab.Base() + $"/integrations/connections/{connection:D}/mappings";
         var command = mappings + $"/{resourceId:D}/commands";
         Assert.Equal(HttpStatusCode.Forbidden, (await machine.GetAsync(mappings)).StatusCode);

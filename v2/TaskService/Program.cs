@@ -65,6 +65,13 @@ if (args is ["worker"])
         builder.Services.AddSingleton<PushTransport>();
         builder.Services.AddHostedService<PushWorker>();
     }
+    if (OutboundIntegrations.Enabled(builder.Configuration))
+    {
+        builder.Services.AddHttpClient("outbound-integrations", client => client.Timeout = TimeSpan.FromSeconds(15))
+            .ConfigurePrimaryHttpMessageHandler(PushTransport.CreateHandler).RemoveAllLoggers();
+        builder.Services.AddSingleton<OutboundTransport>();
+        builder.Services.AddHostedService<OutboundIntegrationWorker>();
+    }
     builder.Services.AddHostedService<ReportWorker>();
     builder.Services.AddSingleton<InvoiceScanner, ClamAvScanner>();
     builder.Services.AddHostedService<InvoiceScanWorker>();

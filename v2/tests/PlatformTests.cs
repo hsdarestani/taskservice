@@ -1528,7 +1528,7 @@ public sealed class PlatformTests(Lab lab) : IClassFixture<Lab>
             Assert.Equal(HttpStatusCode.Forbidden, (await lab.Post(unauthorized, path + "/commands", enable, revision: 1)).StatusCode);
         }
         var features = await owner.GetFromJsonAsync<JsonElement>(path + "/features");
-        Assert.Equal(27, features.GetProperty("items").GetArrayLength());
+        Assert.Equal(28, features.GetProperty("items").GetArrayLength());
         var form = new NewRequest("Wallbox installieren", "Angebot für die Montage einer Wallbox.", "qa@example.invalid",
             "wallbox", "Test Kunde", "+49 1234567", null);
         Assert.Equal(HttpStatusCode.Conflict, (await lab.Post(guest, tenant + "/requests", form)).StatusCode);
@@ -2517,6 +2517,119 @@ public sealed class PlatformTests(Lab lab) : IClassFixture<Lab>
         Assert.Equal(expected, TenantHostBoundary.NormalizeHostname(value));
 
     [Fact]
+    public async Task OutboundCompletionUsesScopedDestinationAndSignsEveryRetry()
+    {
+        using var environment = Lab.PreserveConnectionEnvironment();
+        await using var isolated = new Lab();
+        await isolated.InitializeAsync();
+        var connection = Guid.NewGuid().ToString("D");
+        var otherConnection = Guid.NewGuid().ToString("D");
+        var secret = RandomNumberGenerator.GetBytes(32);
+        const string endpoint = "https://synthetic.example.test/v1/events";
+        var target = $"Integration__Outbound__Destinations__{connection}__";
+        using var integration = new TestEnvironment(new()
+        {
+            ["Demo__Enabled"] = "false", ["Integration__Outbound__Enabled"] = "true",
+            [target + "Verified"] = "true", [target + "TenantSlug"] = "lab",
+            [target + "Endpoint"] = endpoint, [target + "Secret"] = "whsec_" + Convert.ToBase64String(secret),
+            [target + "AllowedEventTypes__0"] = "request.completed",
+            [$"Integration__Outbound__Destinations__{otherConnection}__Verified"] = "true",
+            [$"Integration__Outbound__Destinations__{otherConnection}__TenantSlug"] = "other"
+        });
+        using var owner = isolated.Client("platform-admin", mfa: true);
+        using var admin = isolated.Client("admin-a", mfa: true);
+        using var technician = isolated.Client("tech-a");
+        using var reviewer = isolated.Client("report-reviewer", mfa: true);
+        using var publisher = isolated.Client("report-publisher", mfa: true);
+        const string policyPath = "/api/v1/platform/companies/lab";
+        var policy = await owner.GetFromJsonAsync<JsonElement>(policyPath + "/features");
+        Assert.Equal(HttpStatusCode.OK, (await isolated.Post(owner, policyPath + "/commands", new
+        {
+            action = "feature", feature = new { key = ElectricalFeatures.IntegrationOutbound, state = "enabled" }
+        }, revision: policy.GetProperty("revision").GetInt32())).StatusCode);
+
+        var request = await isolated.Insert("in_progress", isolated.TechA);
+        var requestPath = isolated.Request(request);
+        var report = requestPath + "/report/commands";
+        Assert.Equal(HttpStatusCode.OK, (await isolated.Post(technician, report, new
+        {
+            action = "submit", activities = new[] { new { description = "Synthetic work", minutes = 15 } }, result = "Synthetic report"
+        }, revision: 0)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await isolated.Post(reviewer, report, new { action = "approve", version = 1 }, revision: 1)).StatusCode);
+        Assert.True(await isolated.ProcessReport());
+        Assert.Equal(HttpStatusCode.OK, (await isolated.Post(publisher, report, new { action = "publish", version = 1 }, revision: 2)).StatusCode);
+        var retryKey = Guid.NewGuid().ToString("D");
+        var completion = new { action = "complete" };
+        for (var attempt = 0; attempt < 2; attempt++)
+            Assert.Equal(HttpStatusCode.OK, (await isolated.Post(admin, requestPath + "/commands", completion, retryKey, 1)).StatusCode);
+
+        await using var database = isolated.OpenFixtureDatabase();
+        Task<Outbox> Item() => database.Outbox.AsNoTracking().SingleAsync(job => job.Kind == OutboundIntegrations.Kind);
+        var queued = await Item();
+        Assert.Equal(isolated.TenantA, queued.TenantId);
+        Assert.DoesNotContain("request.completed", queued.Payload);
+        var status = isolated.Base() + "/integrations/outbound";
+        Assert.Equal(HttpStatusCode.Forbidden, (await technician.GetAsync(status)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await admin.GetAsync(Lab.TenantUrl("other") + "/integrations/outbound")).StatusCode);
+        var pending = await admin.GetFromJsonAsync<OutboundDeliveryState>(status);
+        Assert.False(pending!.Held);
+        Assert.Equal(1, pending.Pending);
+        var hostServices = isolated.HostServices;
+        using var provider = new SyntheticIntegrationRecipient(endpoint, secret, queued.Id, request);
+        var config = hostServices.GetRequiredService<IConfiguration>();
+        var protection = hostServices.GetRequiredService<IDataProtectionProvider>();
+        var transport = new OutboundTransport(provider, config);
+        await using var worker = isolated.CreateWorkerServices();
+        var dispatcher = new OutboundIntegrationWorker(worker.GetRequiredService<IServiceScopeFactory>(), protection, transport,
+            NullLogger<OutboundIntegrationWorker>.Instance);
+        await dispatcher.Dispatch(CancellationToken.None);
+        await dispatcher.Dispatch(CancellationToken.None);
+        Assert.Equal(1, provider.Attempts);
+        var after = await Item();
+        Assert.InRange(after.AvailableAt, DateTimeOffset.UtcNow.AddSeconds(118), DateTimeOffset.UtcNow.AddSeconds(121));
+        Assert.Null(after.CompletedAt);
+        await database.Outbox.Where(job => job.Id == queued.Id && job.TenantId == isolated.TenantA)
+            .ExecuteUpdateAsync(set => set.SetProperty(job => job.AvailableAt, DateTimeOffset.UtcNow.AddMinutes(-1)));
+        await dispatcher.Dispatch(CancellationToken.None);
+        Assert.Equal(2, provider.Attempts);
+        Assert.NotNull((await Item()).CompletedAt);
+        var completed = await admin.GetFromJsonAsync<OutboundDeliveryState>(status);
+        Assert.Equal(0, completed!.Pending);
+        Assert.NotNull(completed.LastDelivered);
+        Assert.True(await database.Audit.AnyAsync(entry => entry.TenantId == isolated.TenantA && entry.ObjectId == queued.Id &&
+            entry.Action == "integration.outbound.sent"));
+        Assert.Null(OutboundIntegrations.Destination(config, connection, "other"));
+    }
+
+    private sealed class SyntheticIntegrationRecipient(string endpoint, byte[] key, Guid id, Guid resource)
+        : HttpMessageHandler, IHttpClientFactory
+    {
+        public int Attempts { get; private set; }
+        public HttpClient CreateClient(string name) => new(this, disposeHandler: false);
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Assert.Equal(HttpMethod.Post, request.Method);
+            Assert.Equal(endpoint, request.RequestUri?.AbsoluteUri);
+            var raw = await request.Content!.ReadAsByteArrayAsync(ct);
+            var eventId = Assert.Single(request.Headers.GetValues("webhook-id"));
+            var timestamp = Assert.Single(request.Headers.GetValues("webhook-timestamp"));
+            Assert.Equal(id.ToString("D"), eventId);
+            byte[] signed = [.. System.Text.Encoding.ASCII.GetBytes($"{eventId}.{timestamp}."), .. raw];
+            Assert.Equal("v1," + Convert.ToBase64String(HMACSHA256.HashData(key, signed)),
+                Assert.Single(request.Headers.GetValues("webhook-signature")));
+            using var body = JsonDocument.Parse(raw);
+            Assert.Equal(resource, body.RootElement.GetProperty("resourceId").GetGuid());
+            Assert.Equal("lab", body.RootElement.GetProperty("tenant").GetString());
+            Assert.Equal(new[] { "state" }, body.RootElement.GetProperty("data").EnumerateObject().Select(x => x.Name));
+            return ++Attempts == 1 ? new(HttpStatusCode.TooManyRequests)
+            {
+                Headers = { RetryAfter = new RetryConditionHeaderValue(TimeSpan.FromSeconds(120)) }
+            } : new(HttpStatusCode.NoContent);
+        }
+    }
+
+    [Fact]
     public async Task OpenApi31IsServedAndPlatformAccessRequiresAssurance()
     {
         using var guest = lab.Client();
@@ -2534,6 +2647,11 @@ public sealed class PlatformTests(Lab lab) : IClassFixture<Lab>
             Assert.True(documented.TryGetProperty(status, out _), $"Missing webhook response {status}");
         Assert.StartsWith("3.1.", api.GetProperty("openapi").GetString());
         Assert.True(api.GetProperty("paths").TryGetProperty("/api/v1/tenants/{slug}/requests", out _));
+        var inbox = api.GetProperty("paths").GetProperty("/api/v1/tenants/{slug}/integrations/inbox").GetProperty("get");
+        var inboxResponses = inbox.GetProperty("responses");
+        Assert.True(inboxResponses.GetProperty("200").GetProperty("content").TryGetProperty("application/json", out _));
+        Assert.True(inboxResponses.TryGetProperty("403", out _));
+        Assert.True(inboxResponses.TryGetProperty("404", out _));
         Assert.Equal(HttpStatusCode.Forbidden, (await guest.GetAsync("/api/v1/platform/overview")).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await platform.GetAsync("/api/v1/platform/overview")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await platform.GetAsync(lab.Request(lab.FixtureA))).StatusCode);
@@ -3001,6 +3119,7 @@ public sealed class Lab : IAsyncLifetime
     }
 
     internal ServiceDb OpenFixtureDatabase() => new(new DbContextOptionsBuilder<ServiceDb>().UseNpgsql(admin).Options);
+    internal IServiceProvider HostServices => factory.Services;
 
     internal static TestEnvironment PreserveConnectionEnvironment() => new(new()
     {

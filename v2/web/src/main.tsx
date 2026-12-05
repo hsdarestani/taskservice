@@ -210,7 +210,7 @@ function Workspace({ portal, company, signedIn, logout, children }: {
   const t = (de: string) => textFor(lang,de);
   const root = portal === 'platform' ? '/plattform' : base + (portal === 'technician' ? '/technik' : '/betrieb');
   const permitted = navigationForRole(portal, company?.role);
-  const menu = workspaceMenus[portal].filter(item => permitted.includes(item.id) && (item.id !== 'register' || company?.registerAvailable) && (item.id !== 'inspection-schedules' || company?.inspectionSchedulesAvailable) && (item.id !== 'instruments' || company?.instrumentsAvailable) && (item.id !== 'qualifications' || company?.qualificationsAvailable) && (item.id !== 'integrations' || company?.integrationsAvailable) &&
+  const menu = workspaceMenus[portal].filter(item => permitted.includes(item.id) && (item.id !== 'register' || company?.registerAvailable) && (item.id !== 'inspection-schedules' || company?.inspectionSchedulesAvailable) && (item.id !== 'instruments' || company?.instrumentsAvailable) && (item.id !== 'qualifications' || company?.qualificationsAvailable) && (item.id !== 'integrations' || company?.integrationsAvailable || company?.outboundIntegrationsAvailable) &&
     (item.id !== 'conversations' || company?.companyRoomAvailable) &&
     (!['dispatch', 'schedule'].includes(item.id) || company?.dispatchAvailable));
   const defaultSection = menu[0].id;
@@ -616,6 +616,7 @@ function Dashboard({ company, session, portal }: { company: Company; session: Se
       <Team api={api} session={session}/><MailRecovery api={api} token={session.csrfToken}/>
     </>}
     {isCompany && company.integrationsAvailable && section === 'integrations' && <IntegrationInbox/>}
+    {isCompany && company.outboundIntegrationsAvailable && section === 'integrations' && <OutboundIntegrationStatus/>}
     {section === 'conversations' && company.companyRoomAvailable && <div id="conversations"><Chat session={session} channel="company" title="Unternehmenschat"/></div>}
   </>;
 }
@@ -635,6 +636,26 @@ function IntegrationInbox() {
       {inbox.data.map(event => <li key={event.eventId}><span><strong>{event.eventType}</strong>
         <small>Revision {event.revision}</small></span><small>{date(event.receivedAt)}</small></li>)}
     </ul>}
+  </section>;
+}
+
+function OutboundIntegrationStatus() {
+  const {t} = useOwnerLocale();
+  const [revision, refresh] = useState(0);
+  const result = useLoad<{ held: boolean; pending: number; failed: number; lastDelivered?: string }>(api + '/integrations/outbound', revision);
+  return <section className="panel" aria-labelledby="outbound-delivery-title">
+    <div className="section-line"><h2 id="outbound-delivery-title">{t('Ausgehende Serviceereignisse')}</h2>
+      <button className="text-button" onClick={() => refresh(value => value + 1)}>{t('Aktualisieren')}</button></div>
+    <Notice text={result.error}/>
+    {!result.data && !result.error && <p role="status">{t('Zustellstatus wird geladen …')}</p>}
+    {result.data && <>
+      {result.data.held && <p className="muted">{t('Externe Webhook-Zustellung ist in dieser Umgebung gesperrt.')}</p>}
+      <dl className="workspace-metrics outbound-delivery-metrics">
+        <div><dt>{t('Ausstehend')}</dt><dd>{result.data.pending}</dd></div>
+        <div><dt>{t('Fehlgeschlagen')}</dt><dd>{result.data.failed}</dd></div>
+        <div><dt>{t('Zuletzt zugestellt')}</dt><dd>{result.data.lastDelivered ? date(result.data.lastDelivered) : t('Noch keine Zustellung')}</dd></div>
+      </dl>
+    </>}
   </section>;
 }
 

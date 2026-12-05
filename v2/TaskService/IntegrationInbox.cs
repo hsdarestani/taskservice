@@ -29,7 +29,13 @@ public static partial class Endpoints
             .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .Produces(StatusCodes.Status429TooManyRequests);
-        tenant.MapGet("/integrations/inbox", ReadIntegrationInbox);
+        tenant.MapGet("/integrations/inbox", ReadIntegrationInbox)
+            .Produces<IntegrationInboxEntry[]>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+        tenant.MapGet("/integrations/outbound", ReadOutboundDelivery)
+            .Produces<OutboundDeliveryState>().ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound);
     }
 
     private static async Task<IResult> ReceiveWebhook(ServiceDb db, Guid connectionId,
@@ -117,8 +123,25 @@ public static partial class Endpoints
             return ApiProblem.NotFound();
         var events = await db.IntegrationInbox.AsNoTracking().Where(x => x.TenantId == tenant.Id)
             .OrderByDescending(x => x.ReceivedAt).ThenByDescending(x => x.EventId).Take(50)
-            .Select(x => new { x.EventId, x.EventType, x.Revision, x.ReceivedAt }).ToArrayAsync(ct);
+            .Select(x => new IntegrationInboxEntry(x.EventId, x.EventType, x.Revision, x.ReceivedAt)).ToArrayAsync(ct);
         return Results.Ok(events);
+    }
+
+    private static async Task<IResult> ReadOutboundDelivery(ServiceDb db, string slug, IConfiguration config,
+        HttpContext http, CancellationToken ct)
+    {
+        if (await FindTenant(db, slug, ct) is not { } tenant) return ApiProblem.NotFound();
+        await using var tx = await db.ForTenant(tenant.Id, ct);
+        var actor = await Actor.Read(db, tenant, http, ct);
+        if (actor.Membership?.Role != "admin") return ApiProblem.Denied();
+        if (!(await ElectricalFeatures.LoadPolicy(db, tenant, ct)).Available(ElectricalFeatures.IntegrationOutbound, false))
+            return ApiProblem.NotFound();
+        var state = await db.Database.SqlQuery<OutboundDeliveryCounts>($"""
+            SELECT pending AS "Pending", failed AS "Failed", last_delivered AS "LastDelivered"
+            FROM ts.outbound_delivery_state({tenant.Id}, {actor.Key})
+            """).SingleOrDefaultAsync(ct);
+        return state is null ? ApiProblem.Denied() : Results.Ok(new OutboundDeliveryState(
+            !OutboundIntegrations.HasDestination(config, tenant.Slug), state.Pending, state.Failed, state.LastDelivered));
     }
 
     private static bool ValidWebhookSignature(IConfiguration definition, string id, string timestamp, byte[] body, string header)
@@ -180,3 +203,6 @@ public sealed record ExternalEvent(Guid Id, string Type, int SchemaVersion, Date
     string Tenant, Guid ResourceId, int Revision, JsonElement Data);
 
 public sealed record ExternalEventReceipt(Guid Id, string State);
+public sealed record IntegrationInboxEntry(Guid EventId, string EventType, int Revision, DateTimeOffset ReceivedAt);
+public sealed record OutboundDeliveryState(bool Held, long Pending, long Failed, DateTimeOffset? LastDelivered);
+internal sealed record OutboundDeliveryCounts(long Pending, long Failed, DateTimeOffset? LastDelivered);

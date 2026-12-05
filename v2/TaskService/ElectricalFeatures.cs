@@ -13,6 +13,7 @@ public static class ElectricalFeatures
 {
     public const string Dispatch = "dispatch.calendar";
     public const string IntegrationInbox = "integrations.inbox";
+    public const string IntegrationOutbound = "integrations.outbound";
     public const string Register = "assets.register";
     public const string Search = "workspace.search";
     public const string Intake = "requests.intake";
@@ -46,6 +47,7 @@ public static class ElectricalFeatures
         new(ReportProcessing, "Arbeitsberichte bearbeiten", "Process work reports", true),
         new(InvoiceProcessing, "Rechnungen bearbeiten", "Process invoices", true),
         new(IntegrationInbox, "Integrationseingang", "Integration inbox", true),
+        new(IntegrationOutbound, "Ausgehende Serviceereignisse", "Outbound service events", false),
         new(Register, "Kunden- und Anlagenregister", "Customer and asset register", false),
         new(Search, "Arbeitsbereich durchsuchen", "Workspace search", true),
         new(Intake, "Kundenanfragen", "Customer intake", true),

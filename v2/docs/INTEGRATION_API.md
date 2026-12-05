@@ -1,0 +1,26 @@
+# TaskService integration API
+
+Use `/api/openapi/v1.json` for the HTTP contract. The browser APIs use TaskService sessions and CSRF protection. Machine integrations use their own tenant-bound webhook identifiers and shared signing keys. Browser sessions, request IDs and platform roles do not authorize a machine connection. Use only synthetic records and approved destinations in integration testing.
+
+## Signed inbox
+
+| Interface | Contract |
+| --- | --- |
+| `POST /api/v1/inbound/{connectionId}` | Configured machine connection. Send JSON, `webhook-id`, `webhook-timestamp` and `webhook-signature`. The event must match the configured tenant and an allowed event type. |
+| `GET /api/v1/tenants/{slug}/integrations/inbox` | Company administrator view of the latest 50 accepted events. The response includes event ID, event type, revision and receipt time. It omits the raw payload and signing credentials. |
+
+Sign the exact request bytes with HMAC-SHA256. Concatenate the UUID event ID, an ASCII period, the Unix timestamp in seconds, another ASCII period, and the original JSON bytes. Base64-encode the MAC and prefix it with `v1,`. The secret is configured as `whsec_` followed by a Base64-encoded key. The server requires the timestamp to be within five minutes and rejects a body larger than 128 KiB. See the [runnable .NET signing example](../samples/InboundWebhook/README.md).
+
+The v1 envelope includes `id`, `type`, `schemaVersion`, `occurredAt`, `tenant`, `resourceId`, `revision` and object-valued `data`. Delivery returns `202` for a new receipt and `200` for an exact retry. Conflicting bytes under the same ID or an obsolete resource revision return `409`. Use a fresh timestamp and the same event ID and body when retrying. The inbox records the event for reconciliation. It delegates changes to the service workflow to a separate authorized operation.
+
+## Signed completion event
+
+TaskService can queue a `request.completed` event in the same transaction that finishes the service request. The event includes its tenant, internal request identifier, revision and completion state. Names, contact details, messages and documents remain in TaskService. Transport authorization uses a separate destination and signing secret per connection. The destination must be explicitly verified by the operator and enabled for the company through the `integrations.outbound` feature. The provider receives the same event ID and body across retries. The request timestamp and signature are refreshed on each attempt.
+
+An operator can configure an isolated environment with `Integration:Outbound:Enabled` and a connection under `Integration:Outbound:Destinations:{connectionId}`. Each test connection requires `TenantSlug`, `Verified`, `Endpoint`, `Secret` and a list `AllowedEventTypes` containing `request.completed`. Configure a recipient with permission to process the synthetic tenant’s events. The worker accepts only the confirmed HTTPS endpoint, checks public addresses at connection time and disables redirects. Changing or removing a destination ends queued delivery to that binding. Keep credentials in the environment secret store. The public demo holds outbound delivery.
+
+Successful delivery, a retired destination, and terminal failure record an audit entry. The worker applies bounded retry backoff with `Retry-After` for temporary errors. Treat a network interruption after submission as an unknown outcome and deduplicate on the event ID. The isolated automated recipient verifies signatures and retries without an external delivery. Mapping, operational replay and a hosted recipient need separate acceptance.
+
+## SCC
+
+SCC remains dependent on official documentation, approved test access and agreed data ownership. The platform-neutral contract above can be exercised independently.

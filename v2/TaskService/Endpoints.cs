@@ -94,6 +94,7 @@ public static partial class Endpoints
         return Results.Ok(new { tenant.Slug, tenant.Name, tenant.Accent, tenant.LogoVersion, IntakeAvailable = policy.CanSubmit(null),
             documentQueues = documentQueues.Available,
             IntegrationsAvailable = actor.Membership?.Role == "admin" && policy.AvailableFor(actor, ElectricalFeatures.IntegrationInbox, true),
+            OutboundIntegrationsAvailable = actor.Membership?.Role == "admin" && policy.Available(ElectricalFeatures.IntegrationOutbound, false),
             InspectionSchedulesAvailable = actor.IsCompany && policy.AvailableFor(actor, ElectricalFeatures.Inspections, false),
             QualificationsAvailable = actor.Membership?.Role == "admin" && policy.AvailableFor(actor, ElectricalFeatures.Inspections, false),
             InstrumentsAvailable = actor.IsCompany && policy.AvailableFor(actor, ElectricalFeatures.Inspections, false),
@@ -504,6 +505,13 @@ public static partial class Endpoints
         }
 
         request.Revision++;
+        if (body.Action == "complete" && OutboundIntegrations.Enabled(config))
+        {
+            await LockFeaturePolicy(db, slug, ct);
+            if (await FindTenant(db, slug, ct) is { } current &&
+                (await ElectricalFeatures.LoadPolicy(db, current, ct)).Available(ElectricalFeatures.IntegrationOutbound, false))
+                OutboundIntegrations.QueueCompletion(db, current, request, protection, config);
+        }
         if (body.Action == "set_priority")
             db.Audit.Add(new(tenant.Id, Guid.NewGuid(), actor.Key, $"request.priority.{request.Priority}", id, DateTimeOffset.UtcNow));
         else

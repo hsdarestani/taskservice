@@ -481,6 +481,7 @@ details summary {cursor:pointer;}
 .domain-proof dt {font-weight:650}
 .domain-proof dd {margin:0 0 .65rem}
 .domain-claims li,.domain-claims .actions {display:flex;flex-wrap:wrap;gap:.6rem}
+.outbound-delivery-metrics dd {margin:0;font-weight:700;overflow-wrap:anywhere}
 .working-restriction {display:flex; align-items:center; gap:.5rem}
 .working-restriction input[type=checkbox] {width:auto; min-width:1rem}
 .dispatch-calendar .availability-list {display:grid; padding:0; list-style:none; gap:.25rem}

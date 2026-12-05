@@ -94,6 +94,12 @@ headroom and a 2,048 MiB slice approximately 605 MiB. These estimates hold the
 observed load constant and require an authorized peak-load, scanner-reload and
 restore rehearsal before selection.
 
+The [preflight for the customer export release](https://github.com/hsdarestani/publisher/actions/runs/47536523941)
+measured 117 MiB of slice headroom and 694 MiB available on the host. It still
+needed about 139 MiB of headroom to exceed 256 MiB. The scanner used about
+966 MiB and the slice had 73 MiB of inactive file memory. The cumulative OOM-kill
+count remained six.
+
 Collect the slice's `memory.current`, `memory.max`, `memory.stat`, `memory.events`
 and `memory.pressure` through normal activity, scanner reload and a representative
 restore rehearsal. Review anonymous and file-backed memory separately to see
@@ -108,6 +114,17 @@ checks. [Linux cgroup memory controls](https://docs.kernel.org/admin-guide/cgrou
 | Move TaskService to a dedicated host | Current service memory caps plus the 256 MiB migration budget total 2,432 MiB. Size the host above that sum with room for the OS, deployment overhead and measured growth, then repeat representative workload and independent off-host recovery. |
 
 Keep the hard release gates and co-hosted services operational during any rehearsal.
+
+## Synthetic operational read load
+
+The `SyntheticOperationsRetainTenantBoundariesDuringConcurrentReads` test seeds
+1,024 requests in two disposable companies. Eighteen concurrent sessions
+exercise a filtered company queue, technician assignments, linked customer
+detail and denied cross-tenant access for 72 role cycles. The first local run
+reported 1.17 seconds elapsed, a 41.4 ms median and a 1,061.5 ms p95 per role
+cycle, including initial request warmup. These figures come from an in-process
+API and disposable PostgreSQL. Hosted edge, image scanning, writes and recovery
+need their own measurements before selecting commercial capacity.
 
 ## Backups and rollback
 

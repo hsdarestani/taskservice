@@ -1,11 +1,13 @@
 using System.Globalization;
 using System.Net;
 using System.Text.RegularExpressions;
+using Microsoft.EntityFrameworkCore;
 using TaskService.Database;
 
 namespace TaskService;
 
-internal sealed partial class TenantHostBoundary(Uri canonical, IReadOnlyDictionary<string, string> aliases)
+internal sealed partial class TenantHostBoundary(Uri canonical, IReadOnlyDictionary<string, string> aliases,
+    bool requireClaim, string? platformSuffix)
 {
     internal static readonly object CanonicalTenantUrl = new();
 
@@ -21,6 +23,9 @@ internal sealed partial class TenantHostBoundary(Uri canonical, IReadOnlyDiction
             throw new InvalidOperationException("Tenant host bindings require a canonical HTTPS origin.");
 
         var aliases = new Dictionary<string, string>(StringComparer.Ordinal);
+        var platformSuffix = NormalizeHostname(configuration["TenantDomains:PlatformSuffix"]);
+        if (configuration["TenantDomains:PlatformSuffix"] is not null && platformSuffix is null)
+            throw new InvalidOperationException("The platform DNS suffix must be a DNS hostname.");
         foreach (var binding in configuration.GetSection("TenantDomains:VerifiedAliases").GetChildren())
         {
             var hostname = NormalizeHostname(binding["Host"]);
@@ -28,10 +33,12 @@ internal sealed partial class TenantHostBoundary(Uri canonical, IReadOnlyDiction
                 binding["TenantSlug"] is not { Length: > 0 and <= 63 } slug || !TenantSlug().IsMatch(slug) ||
                 hostname.EndsWith('.' + canonical.IdnHost, StringComparison.Ordinal) &&
                   (hostname != $"{slug}.{canonical.IdnHost}" || slug is "admin" or "api" or "platform" or "www") ||
+                platformSuffix is not null && (hostname == platformSuffix || hostname.EndsWith('.' + platformSuffix, StringComparison.Ordinal) &&
+                  (hostname != $"{slug}.{platformSuffix}" || slug is "admin" or "api" or "platform" or "www")) ||
                 !aliases.TryAdd(hostname, slug))
                 throw new InvalidOperationException("Each verified alias requires a unique DNS hostname and one company slug.");
         }
-        return new(canonical, aliases);
+        return new(canonical, aliases, configuration.GetValue<bool>("TenantDomains:RegistryEnabled"), platformSuffix);
     }
 
     internal static string? NormalizeHostname(string? value)
@@ -79,7 +86,7 @@ internal sealed partial class TenantHostBoundary(Uri canonical, IReadOnlyDiction
             path.StartsWithSegments("/services") || path.StartsWithSegments("/icons");
         var customerLogin = path == "/api/v1/login";
         if (!(tenantEntry || tenantAccount || publicTenantApi || publicAsset || customerLogin || path == "/api/v1/session") ||
-            await Endpoints.FindTenant(http.RequestServices.GetRequiredService<ServiceDb>(), slug, http.RequestAborted) is null)
+            !await AliasAvailable(http, normalized, slug))
         {
             http.Response.StatusCode = StatusCodes.Status404NotFound;
             return;
@@ -98,6 +105,19 @@ internal sealed partial class TenantHostBoundary(Uri canonical, IReadOnlyDiction
         request.Headers.Remove(IdentitySessions.ScopeHeader);
         http.Items[CanonicalTenantUrl] = new Uri(canonical, home).AbsoluteUri;
         await next(http);
+    }
+
+    private async Task<bool> AliasAvailable(HttpContext http, string hostname, string slug)
+    {
+        var db = http.RequestServices.GetRequiredService<ServiceDb>();
+        var ct = http.RequestAborted;
+        var tenant = await Endpoints.FindTenant(db, slug, ct);
+        if (tenant is null) return false;
+        if (!requireClaim || platformSuffix is not null && hostname == $"{slug}.{platformSuffix}") return true;
+        await using var tx = await db.ForTenant(tenant.Id, ct);
+        var oldest = DateTimeOffset.UtcNow.AddDays(-7);
+        return await db.Set<TenantDomainClaim>().AnyAsync(claim => claim.TenantId == tenant.Id && claim.Hostname == hostname &&
+            claim.RetiredAt == null && claim.VerifiedAt >= oldest, ct);
     }
 
     private static bool LocalHealthProbe(HttpContext http, string hostname) =>

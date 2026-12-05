@@ -475,6 +475,12 @@ details summary {cursor:pointer;}
 .working-availability legend {font-weight:650}
 .mail-recovery-list li,.mail-recovery-list .actions {display:flex;flex-wrap:wrap;gap:.6rem}
 .mail-recovery-list li > div {min-width:0;overflow-wrap:anywhere}
+.company-domains .domain-proof,.domain-claims li > div {min-width:0;overflow-wrap:anywhere}
+.company-domains .domain-proof {margin-block:1rem;padding:1rem;border:1px solid var(--ts-border);border-radius:10px;background:var(--ui-blue-bg,#edf4ff);color:var(--ui-blue-text,#18477a)}
+.domain-proof dl {margin-block-end:0}
+.domain-proof dt {font-weight:650}
+.domain-proof dd {margin:0 0 .65rem}
+.domain-claims li,.domain-claims .actions {display:flex;flex-wrap:wrap;gap:.6rem}
 .working-restriction {display:flex; align-items:center; gap:.5rem}
 .working-restriction input[type=checkbox] {width:auto; min-width:1rem}
 .dispatch-calendar .availability-list {display:grid; padding:0; list-style:none; gap:.25rem}

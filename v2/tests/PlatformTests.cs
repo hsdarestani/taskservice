@@ -2382,6 +2382,84 @@ public sealed class PlatformTests(Lab lab) : IClassFixture<Lab>
     }
 
     [Fact]
+    public async Task DomainClaimRequiresExactFreshTxtAndRetiresOnlyOneTenantRoute()
+    {
+        const string alias = "lab.customer.example.test";
+        using var settings = new TestEnvironment(new()
+        {
+            ["TenantDomains__RegistryEnabled"] = "true", ["TenantDomains__EnforceHostBindings"] = "true",
+            ["TenantDomains__VerifiedAliases__0__Host"] = alias, ["TenantDomains__VerifiedAliases__0__TenantSlug"] = "lab",
+            ["TenantDomains__PlatformSuffix"] = "companies.example.test",
+            ["TenantDomains__OwnershipResolver"] = "https://resolver.example.test/dns-query"
+        });
+        using var dns = new FixtureDomainResolver();
+        await using var host = lab.IsolatedHost().WithWebHostBuilder(web => web.ConfigureServices(services =>
+            services.AddSingleton(new DomainOwnershipResolver(dns))));
+        using var owner = host.CreateClient(new() { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
+        owner.DefaultRequestHeaders.Add("X-Test-Subject", "platform-admin");
+        owner.DefaultRequestHeaders.Add("X-Test-Mfa", "1");
+        using var anonymous = host.CreateClient(new() { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
+        const string domain = "/api/v1/platform/companies/lab/domains";
+        async Task<HttpStatusCode> AliasResponse()
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, lab.Base() + "/catalog");
+            request.Headers.Host = alias;
+            using var result = await anonymous.SendAsync(request);
+            return result.StatusCode;
+        }
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await anonymous.GetAsync(domain)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, await AliasResponse());
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await lab.Post(owner, domain,
+            new { action = "reserve", hostname = "admin.companies.example.test" }, revision: 0)).StatusCode);
+        using var reserved = await lab.Post(owner, domain, new { action = "reserve", hostname = alias.ToUpperInvariant() }, revision: 0);
+        Assert.Equal(HttpStatusCode.Created, reserved.StatusCode);
+        var claim = await reserved.Content.ReadFromJsonAsync<JsonElement>();
+        var proof = claim.GetProperty("txtValue").GetString()!;
+        dns.Name = claim.GetProperty("txtName").GetString()!;
+        Assert.Equal("_taskservice-verification." + alias, dns.Name);
+        Assert.DoesNotContain(proof, await owner.GetStringAsync(domain));
+        const string other = "/api/v1/platform/companies/other/domains";
+        Assert.Equal(HttpStatusCode.Conflict, (await lab.Post(owner, other, new { action = "reserve", hostname = alias }, revision: 0)).StatusCode);
+        Assert.DoesNotContain(alias, await owner.GetStringAsync(other));
+
+        var verify = new { action = "verify", hostname = alias };
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await lab.Post(owner, domain, verify, revision: 1)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, await AliasResponse());
+        dns.Text = proof;
+        dns.WrongOwner = true;
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await lab.Post(owner, domain, verify, revision: 1)).StatusCode);
+        dns.WrongOwner = false;
+        Assert.Equal(HttpStatusCode.OK, (await lab.Post(owner, domain, verify, revision: 1)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, await AliasResponse());
+        Assert.Equal(HttpStatusCode.PreconditionFailed, (await lab.Post(owner, domain, verify, revision: 1)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await lab.Post(owner, domain, new { action = "retire", hostname = alias }, revision: 2)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, await AliasResponse());
+        Assert.Equal(HttpStatusCode.OK, (await anonymous.GetAsync(lab.Base() + "/catalog")).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await lab.Post(owner, other, new { action = "reserve", hostname = alias }, revision: 0)).StatusCode);
+    }
+
+    private sealed class FixtureDomainResolver : HttpMessageHandler, IHttpClientFactory
+    {
+        public string Name { get; set; } = "";
+        public string? Text { get; set; }
+        public bool WrongOwner { get; set; }
+
+        public HttpClient CreateClient(string name) => new(this, disposeHandler: false);
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Assert.Equal("resolver.example.test", request.RequestUri?.Host);
+            Assert.Equal("/dns-query", request.RequestUri?.AbsolutePath);
+            Assert.Contains(Uri.EscapeDataString(Name), request.RequestUri?.Query);
+            Assert.Contains("type=TXT", request.RequestUri?.Query);
+            var answer = Text is null ? [] : new[] { new { name = (WrongOwner ? "wrong." : "") + Name + ".", type = 16, data = $"\"{Text}\"" } };
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            { Content = JsonContent.Create(new { Status = 0, Answer = answer }, options: new JsonSerializerOptions()) });
+        }
+    }
+
+    [Fact]
     public async Task VerifiedPublicAliasEnforcesHostTenantOriginAndCanonicalLogin()
     {
         using var settings = new TestEnvironment(new()
@@ -2846,7 +2924,7 @@ public sealed class Lab : IAsyncLifetime
         using var nativeEnvironment = nativeInspection ? new TestEnvironment(new()
         {
             ["Identity__Mode"] = "native", ["Demo__Enabled"] = "true", ["Identity__DemoPasswordOnly"] = "true",
-            ["Mail__DeliveryMode"] = "disabled"
+            ["Mail__DeliveryMode"] = "disabled", ["TenantDomains__RegistryEnabled"] = "true"
         }) : null;
         await using var browserHost = factory.WithWebHostBuilder(builder =>
         {

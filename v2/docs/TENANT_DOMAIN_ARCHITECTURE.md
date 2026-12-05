@@ -23,7 +23,15 @@ In an authorized test environment, administrators can enable `TenantDomains:Enfo
 
 A bound alias serves the active company's public landing page, catalog, brand and public assets. Customer account entry redirects to the canonical origin. Authentication endpoints, callbacks, private APIs, workspace routes and tenant paths for other companies are denied at the alias. Request cookies and authorization headers are cleared before serving public alias requests. Remove an entry from the application configuration and verify the binding is gone before asking the authorized edge operator to remove its route and certificate. The company's canonical portal and data remain accessible under normal permissions.
 
-The host boundary consumes the verified allowlist. The ownership registry, DNS challenge, certificate issuance and renewal, and automated edge reconciliation still require their own implementation and acceptance.
+### Ownership registry and safe retirement
+
+Enable `TenantDomains:RegistryEnabled` in the authorized isolation environment and configure `TenantDomains:OwnershipResolver` with the exact HTTPS endpoint of an approved DNS resolver using the DNS JSON response format. In Platform Admin, reserve the hostname and copy the returned TXT record. The registry stores the proof's digest, expires unverified challenges after 24 hours, and checks for the exact TXT owner and value on the configured resolver. Rechecking an already verified hostname refreshes its evidence. With the registry enabled, a custom alias needs a matching active company claim verified in the last seven days as well as an approved application binding.
+
+List an approved platform suffix as `TenantDomains:PlatformSuffix`. For that suffix, only the `<company-slug>.<platform-suffix>` pattern is eligible and administrative labels are reserved. Verify wildcard DNS and TLS at the approved edge before applying bindings within the suffix. Custom hostnames must be outside the platform and canonical DNS suffixes.
+
+Retiring a claim stops the application's public route for that exact custom hostname and preserves the reservation. Verify the canonical portal still works before requesting the approved edge operator to remove the route and stop renewal. A retired name stays reserved to prevent reuse against a stale edge route. Certificate issuance, renewal, confirmation of edge removal and release of retired names are separate operational acceptance steps.
+
+[DNS JSON resolver format](https://developers.cloudflare.com/1.1.1.1/encryption/dns-over-https/make-api-requests/dns-json/)
 
 ## Acceptance
 

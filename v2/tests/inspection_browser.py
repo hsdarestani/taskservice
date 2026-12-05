@@ -2,6 +2,7 @@
 import os
 import hashlib
 import hmac
+import json
 import re
 import time
 from base64 import b64decode
@@ -218,6 +219,17 @@ with sync_playwright() as p:
     wizard.get_by_role("link", name="Zu meinem Konto").click()
     review_portal(cp, "customer", "My requests")
     expect(cp.get_by_role("link", name=subject, exact=False)).to_be_visible()
+    cp.set_viewport_size({"width": 390, "height": 900})
+    export_panel = cp.locator("section").filter(has=cp.get_by_role("heading", name="Deine Anfragedaten"))
+    export_link = export_panel.get_by_role("link", name="Anfragedaten herunterladen")
+    expect(export_link).to_be_visible()
+    assert cp.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    export_panel.screenshot(path=output / "customer-request-export-390.png")
+    with cp.expect_download() as downloaded:
+        export_link.click()
+    assert downloaded.value.suggested_filename == "taskservice-lab-requests.json"
+    copied = json.loads(downloaded.value.path().read_text())
+    assert copied["tenant"] == "lab" and any(row["id"] == request_id for row in copied["requests"])
 
     register, rp = sign_in("admin", 1440, company_path)
     review_portal(rp, "company", "Service overview")

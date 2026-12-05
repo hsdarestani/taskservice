@@ -34,6 +34,8 @@ VALUES ('b04512dd-4e65-4875-acbf-a73306a39adc','restore-fixture','Werkstatt Rest
 INSERT INTO ts.requests (tenant_id, id, title, description, contact_email, state, revision, created_at)
 VALUES ('b04512dd-4e65-4875-acbf-a73306a39adc','9b8c3680-ec06-4dd8-8654-dac389a291b1',
         'Recovery fixture','Synthetic only','qa@example.invalid','verified',1,now());
+INSERT INTO ts.privacy_cases (tenant_id,id,request_id,customer_key,kind,state,revision,created_at,updated_at,decision_reference)
+VALUES ('b04512dd-4e65-4875-acbf-a73306a39adc','a8071880-38cb-4bf8-ac61-1af162a0bc16','9b8c3680-ec06-4dd8-8654-dac389a291b1',repeat('a',64),'erasure','hold',3,now(),now(),'QA-HOLD');
 SQL
 
 docker exec "$container" pg_dump -U postgres --format=custom "$source_db" > "$dump"
@@ -44,14 +46,17 @@ DO $$ BEGIN
   IF (SELECT count(*) FROM ts.requests) <> 0 THEN
     RAISE EXCEPTION 'Restored RLS did not fail closed';
   END IF;
+  IF (SELECT count(*) FROM ts.privacy_cases) <> 0 THEN RAISE EXCEPTION 'Restored privacy case RLS did not fail closed'; END IF;
   PERFORM set_config('taskservice.tenant','b04512dd-4e65-4875-acbf-a73306a39adc',true);
   IF (SELECT count(*) FROM ts.requests WHERE title='Recovery fixture') <> 1 THEN
     RAISE EXCEPTION 'Expected restored request is missing';
   END IF;
+  IF (SELECT count(*) FROM ts.privacy_cases WHERE state='hold' AND decision_reference='QA-HOLD') <> 1 THEN RAISE EXCEPTION 'Restored privacy hold is missing'; END IF;
   PERFORM set_config('taskservice.tenant','c84b1594-96e4-4d29-aff3-a804316608e0',true);
   IF (SELECT count(*) FROM ts.requests) <> 0 THEN
     RAISE EXCEPTION 'Restored tenant isolation failed';
   END IF;
+  IF (SELECT count(*) FROM ts.privacy_cases) <> 0 THEN RAISE EXCEPTION 'Restored privacy case tenant isolation failed'; END IF;
 END $$;
 SQL
 printf '%s\n' 'Logical dump restored into a separate disposable database. Runtime RLS and synthetic request verified.'

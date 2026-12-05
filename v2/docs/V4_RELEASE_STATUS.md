@@ -9,9 +9,12 @@ Evidence checkpoint: 5 December 2026. This is a working release checkpoint, not 
 | Last verified hosted synthetic release | `c7c5c68b5e13c06a70362a3d830523fa7d798730`, [Publisher 47537945347](https://github.com/hsdarestani/publisher/actions/runs/47537945347) |
 | Failed later cutover | Source `ca1c8896376d268cd3018a3e067aa17a0a7fd0f0`, [47538585554](https://github.com/hsdarestani/publisher/actions/runs/47538585554): fixture provisioning at 190 MiB below the 192 MiB floor; previous application images restored and verified |
 | Reconciled integration mapping | [PR #46](https://github.com/hsdarestani/taskservice/pull/46), exact source `fc5721fa0f99f2ade9a1e44db48037cf829aa4ab`, [CI 47551070793](https://github.com/hsdarestani/taskservice/actions/runs/47551070793), merged `a51fe8b956b92d473f7e27e65dd873773876cf83` |
+| Mapping workspace and role guides | [PR #47](https://github.com/hsdarestani/taskservice/pull/47), exact source `808ad586ee0bdbcab31a95d5f8a0e35e944bed48`, [CI 47552114150](https://github.com/hsdarestani/taskservice/actions/runs/47552114150), merged `be9603223cc0e45d4b074b6651a5f0f5c075f22c`. Hosted deployment of this revision awaits capacity. |
 | Infrastructure evidence | [Publisher PR #180](https://github.com/hsdarestani/publisher/pull/180), [PR #181](https://github.com/hsdarestani/publisher/pull/181) and [valid snapshot 47552148015](https://github.com/hsdarestani/publisher/actions/runs/47552148015) |
 
 The public [customer demo](https://taskservice.smarbiz.sbs/unternehmen/demo) was inspected in a browser: it rendered the four role entries, service catalog, language and appearance controls, and a customer account gate when choosing a service. This does not constitute a fresh authenticated acceptance campaign or physical-device validation. External delivery remains held.
+
+See the [visual QA report](V4_VISUAL_QA.md), [security and privacy operating boundaries](SECURITY_PRIVACY.md), [release and recovery runbook](RELEASE_RECOVERY_RUNBOOK.md), and the Customer, Company administrator, Technician and Platform administrator guides for the evidence and operating handoff.
 
 ## Acceptance counts
 

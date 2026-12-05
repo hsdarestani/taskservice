@@ -34,6 +34,7 @@ import { NativeLogin } from './NativeLogin';
 import { NotificationPreferences } from './NotificationPreferences';
 import { MailRecovery } from './MailRecovery';
 import { OutboundRecovery } from './OutboundRecovery';
+import { IntegrationMappings } from './IntegrationMappings';
 import { WorkPhotos } from './WorkPhotos';
 import { clearPushNotifications } from './PushPreferences';
 import { AcceptInvitation, InitialAdminSetup, Team } from './Team';
@@ -681,6 +682,7 @@ function Dashboard({ company, session, portal }: { company: Company; session: Se
       <Team api={api} session={session}/><MailRecovery api={api} token={session.csrfToken}/>
     </>}
     {isCompany && company.integrationsAvailable && section === 'integrations' && <IntegrationInbox/>}
+    {isCompany && company.integrationsAvailable && company.role === 'admin' && section === 'integrations' && <IntegrationMappings api={api} token={session.csrfToken} requestPath={base + '/betrieb/anfragen'}/>}
     {isCompany && company.outboundIntegrationsAvailable && section === 'integrations' && <OutboundIntegrationStatus token={session.csrfToken}/>}
     {section === 'conversations' && company.companyRoomAvailable && <div id="conversations"><Chat session={session} channel="company" title="Unternehmenschat"/></div>}
   </>;

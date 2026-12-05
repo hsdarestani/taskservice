@@ -28,6 +28,12 @@ The desktop captures use the shared navy sidebar and page hierarchy. The Company
 
 ## Functional and visual verification scope
 
+After the mapping workspace increment, [PR #47](https://github.com/hsdarestani/taskservice/pull/47) passed [CI 47552114150](https://github.com/hsdarestani/taskservice/actions/runs/47552114150), including the tenant-scoped connection list test, the native company session and the held-state browser screen. The exact [after screenshot collection](https://github.com/hsdarestani/taskservice/actions/runs/47552114150/artifacts/15946990312) is linked to source `808ad586ee0bdbcab31a95d5f8a0e35e944bed48`. The new 390 px mapping panel does not expose a binding or retirement action in the no-configured-connection demo state:
+
+![Actual 390 px company mapping panel after PR #47](qa/v4-rc/company-mappings-held-390.png)
+
+The before state in PR #46 had the signed inbox and outbound delivery controls but no mapping panel. The after capture verifies the new empty state and readable text. Complete native browser acceptance of editable configured connections and real partner reconciliation remains separate.
+
 The same CI run produced actual evidence of the full authenticated service journey, branding controls, booking, linked customer correction/export, inspection review and PDF pages, controlled delivery recovery with external delivery held, and the original role/tenant boundaries. Earlier [PR #42 browser test](https://github.com/hsdarestani/taskservice/actions/runs/47536714659) is the baseline for the improved mobile chooser, onboarding and status badge layouts. That work and the later mapping UI must retain the existing overflow, keyboard, locale and appearance assertions; screenshots alone are not a substitute for functional tests.
 
 Outstanding: comprehensive screen-reader and accessibility testing across all dialogs and pages, physical iOS/Android and field testing, same-state screenshots for every changed screen in subsequent revisions, and customer/operational approval. This report does not certify full WCAG compliance or commercial acceptance. The public customer landing was separately inspected on 5 December; its branded service catalog and account gate rendered, with email held.

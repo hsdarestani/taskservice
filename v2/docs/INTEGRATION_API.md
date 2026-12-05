@@ -33,10 +33,13 @@ An approved synthetic connection can correlate its signed envelope `resourceId` 
 
 | Interface | Contract |
 | --- | --- |
+| `GET /api/v1/tenants/{slug}/integrations/connections` | Company administrator view of configured inbound connection IDs and effective mapping write availability. Does not expose signing material or another company's configuration. |
 | `GET /api/v1/tenants/{slug}/integrations/connections/{connectionId}/mappings` | Company administrator view of the connection's mappings. Returns the local request ID, external UUID, status, mapping revision and latest accepted receipt matching the external UUID and connection. The optional `cursor` paginates results. Raw payloads and credentials are excluded. |
 | `POST /api/v1/tenants/{slug}/integrations/connections/{connectionId}/mappings/{externalId}/commands` | With a company administrator session and CSRF token, use `If-Match: "r0"` and an idempotency key with `{"action":"bind","requestId":"<request UUID>"}`. To retire a binding, submit `{"action":"retire"}` with the current mapping revision. |
 
 A connection can have one active mapping for each local request. A retired external UUID remains reserved to preserve receipt history. Signed inbox acceptance continues independently of whether a mapping exists. Compare the latest accepted receipt revision with the partner system and resolve status discrepancies through the authorized service workflow. Partner-specific field ownership and automated application of incoming events require separate approval.
+
+In the Company portal, open **Integrations** and **External request mappings**. Select the connection, search for the internal request, and bind its external UUID. The list shows the latest signed receipt metadata and provides a link to the request. Retirement is audited and requires explicit confirmation. When writes are held, the editing form and retirement actions are unavailable. A missing connection is shown as an empty state; the company administrator cannot create machine credentials in this view.
 
 ## SCC
 

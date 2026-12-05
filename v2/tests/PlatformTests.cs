@@ -38,11 +38,72 @@ using Npgsql;
 using TaskService.Database;
 using TaskService.Samples;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace TaskService.Tests;
 
-public sealed class PlatformTests(Lab lab) : IClassFixture<Lab>
+public sealed class PlatformTests(Lab lab, ITestOutputHelper output) : IClassFixture<Lab>
 {
+    [Fact]
+    public async Task SyntheticOperationsRetainTenantBoundariesDuringConcurrentReads()
+    {
+        using var environment = Lab.PreserveConnectionEnvironment();
+        await using var isolated = new Lab();
+        await isolated.InitializeAsync();
+        await using var db = isolated.OpenFixtureDatabase();
+        var own = await isolated.Insert("assigned", isolated.TechA);
+        var foreign = await isolated.Insert("verified", tenant: isolated.TenantB);
+        var created = DateTimeOffset.UtcNow;
+        db.Requests.AddRange(new[] { isolated.TenantA, isolated.TenantB }.SelectMany(tenant =>
+            Enumerable.Range(1, 512).Select(index => new ServiceRequest
+            {
+                TenantId = tenant, Id = Guid.NewGuid(), Title = $"Synthetic switchboard {index}",
+                Description = "Operational read-load fixture", ContactEmail = "load@example.invalid",
+                Priority = "urgent", State = "verified", CreatedAt = created.AddMinutes(-index)
+            })));
+        await db.SaveChangesAsync();
+
+        using var company = isolated.Client("admin-a", mfa: true);
+        using var technician = isolated.Client("tech-a");
+        using var customer = isolated.Client("customer-a", customerRealm: true);
+        const int sessions = 18;
+        const int cycles = 4;
+        var timings = new System.Collections.Concurrent.ConcurrentBag<double>();
+        var elapsed = Stopwatch.StartNew();
+        await Parallel.ForEachAsync(Enumerable.Range(0, sessions), new ParallelOptions { MaxDegreeOfParallelism = sessions }, async (index, ct) =>
+        {
+            for (var cycle = 0; cycle < cycles; cycle++)
+            {
+                var started = Stopwatch.GetTimestamp();
+                switch (index % 3)
+                {
+                    case 0:
+                        var queue = await company.GetFromJsonAsync<JsonElement>(isolated.Base() + "/requests?view=staff&queue=priority&q=switchboard", ct);
+                        Assert.Equal(50, queue.GetProperty("items").GetArrayLength());
+                        Assert.True(queue.GetProperty("nextCursor").TryGetGuid(out _));
+                        break;
+                    case 1:
+                        var jobs = await technician.GetFromJsonAsync<JsonElement>(isolated.Base() + "/requests?view=staff", ct);
+                        Assert.Contains(jobs.GetProperty("items").EnumerateArray(), job => job.GetProperty("id").GetGuid() == own);
+                        Assert.DoesNotContain(jobs.GetProperty("items").EnumerateArray(), job => job.GetProperty("id").GetGuid() == foreign);
+                        break;
+                    default:
+                        using (var accessible = await customer.GetAsync(isolated.Request(own), ct))
+                            Assert.Equal(HttpStatusCode.OK, accessible.StatusCode);
+                        using (var denied = await customer.GetAsync(isolated.Request(foreign), ct))
+                            Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
+                        break;
+                }
+                timings.Add(Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+            }
+        });
+        Assert.Equal(sessions * cycles, timings.Count);
+        var ordered = timings.Order().ToArray();
+        var p95 = ordered[(int)Math.Ceiling(ordered.Length * 0.95) - 1];
+        output.WriteLine($"Synthetic read load: {ordered.Length} role cycles, {sessions} concurrent sessions, 1024 seeded requests. " +
+            $"Elapsed {elapsed.Elapsed.TotalSeconds:F2}s; median {ordered[ordered.Length / 2]:F1}ms; p95 {p95:F1}ms.");
+    }
+
     [Fact]
     public async Task DatabaseIsolationFailsClosedAndRolesCannotOverrideTenant()
     {

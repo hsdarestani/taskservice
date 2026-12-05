@@ -814,7 +814,9 @@ public sealed class PlatformTests(Lab lab, ITestOutputHelper output) : IClassFix
         await using var host = lab.IsolatedHost().WithWebHostBuilder(web => web.ConfigureAppConfiguration((_, config) =>
             config.AddInMemoryCollection(new Dictionary<string, string?>
             {
+                ["Demo:Enabled"] = "false",
                 [prefix + "Enabled"] = "true", [prefix + "TenantSlug"] = "lab",
+                [prefix + "AllowRequestMapping"] = "true",
                 [prefix + "Keys:primary"] = "whsec_" + Convert.ToBase64String(firstKey),
                 [prefix + "Keys:rotating"] = "whsec_" + Convert.ToBase64String(rotatedKey),
                 [prefix + "AllowedEventTypes:0"] = "fixture.status.changed",
@@ -871,6 +873,39 @@ public sealed class PlatformTests(Lab lab, ITestOutputHelper output) : IClassFix
         Assert.Equal(HttpStatusCode.Conflict, (await Send(oldId, Body(oldId, 1), rotatedKey, seconds)).StatusCode);
         var newerId = Guid.NewGuid();
         Assert.Equal(HttpStatusCode.Accepted, (await Send(newerId, Body(newerId, 3), rotatedKey, seconds)).StatusCode);
+
+        using var mappedAdmin = host.CreateClient(new() { BaseAddress = new Uri("https://localhost") });
+        mappedAdmin.DefaultRequestHeaders.Add("X-Test-Subject", "admin-a");
+        mappedAdmin.DefaultRequestHeaders.Add("X-Test-Mfa", "1");
+        var mappings = lab.Base() + $"/integrations/connections/{connection:D}/mappings";
+        var command = mappings + $"/{resourceId:D}/commands";
+        Assert.Equal(HttpStatusCode.Forbidden, (await machine.GetAsync(mappings)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await mappedAdmin.GetAsync(Lab.TenantUrl("other") + $"/integrations/connections/{connection:D}/mappings")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await lab.Post(mappedAdmin, command, new IntegrationMappingCommand("bind", lab.FixtureB), revision: 0)).StatusCode);
+        var bindingKey = Guid.NewGuid().ToString("D");
+        for (var attempt = 0; attempt < 2; attempt++)
+            Assert.Equal(HttpStatusCode.Created, (await lab.Post(mappedAdmin, command, new IntegrationMappingCommand("bind", lab.FixtureA), bindingKey, 0)).StatusCode);
+        var page = await mappedAdmin.GetFromJsonAsync<IntegrationMappingPage>(mappings);
+        Assert.True(page!.Enabled);
+        var mapping = Assert.Single(page.Items);
+        Assert.Equal(lab.FixtureA, mapping.RequestId);
+        Assert.Equal(newerId, mapping.LatestReceipt!.EventId);
+        Assert.Equal(3, mapping.LatestReceipt.Revision);
+        Assert.DoesNotContain("deliberatelyPrivate", await mappedAdmin.GetStringAsync(mappings));
+        Assert.Equal(HttpStatusCode.Conflict, (await lab.Post(mappedAdmin, mappings + $"/{Guid.NewGuid():D}/commands",
+            new IntegrationMappingCommand("bind", lab.FixtureA), revision: 0)).StatusCode);
+        var legacyMapping = lab.Base() + $"/integrations/connections/{legacyConnection:D}/mappings";
+        Assert.Equal(HttpStatusCode.NotFound, (await lab.Post(mappedAdmin, legacyMapping + $"/{resourceId:D}/commands",
+            new IntegrationMappingCommand("bind", lab.FixtureA), revision: 0)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await lab.Post(mappedAdmin, command, new IntegrationMappingCommand("retire", null), revision: 1)).StatusCode);
+        Assert.False(Assert.Single((await mappedAdmin.GetFromJsonAsync<IntegrationMappingPage>(mappings))!.Items).Active);
+        Assert.Equal(HttpStatusCode.Conflict, (await lab.Post(mappedAdmin, command, new IntegrationMappingCommand("bind", lab.FixtureA), revision: 2)).StatusCode);
+        await using (var fixture = lab.OpenFixtureDatabase())
+        {
+            Assert.Equal(2, await fixture.Audit.CountAsync(entry => entry.TenantId == lab.TenantA && entry.ObjectId == resourceId &&
+                (entry.Action == "integration.mapping.bind" || entry.Action == "integration.mapping.retire")));
+            Assert.Equal("verified", (await fixture.Requests.FindAsync(lab.TenantA, lab.FixtureA))!.State);
+        }
 
         var inbox = lab.Base() + "/integrations/inbox";
         var response = await staff.GetAsync(inbox);
@@ -2824,6 +2859,12 @@ public sealed class PlatformTests(Lab lab, ITestOutputHelper output) : IClassFix
         Assert.True(inboxResponses.GetProperty("200").GetProperty("content").TryGetProperty("application/json", out _));
         Assert.True(inboxResponses.TryGetProperty("403", out _));
         Assert.True(inboxResponses.TryGetProperty("404", out _));
+        const string mappings = "/api/v1/tenants/{slug}/integrations/connections/{connectionId}/mappings";
+        var mappingRead = api.GetProperty("paths").GetProperty(mappings).GetProperty("get").GetProperty("responses");
+        Assert.True(mappingRead.GetProperty("200").GetProperty("content").TryGetProperty("application/json", out _));
+        var mappingWrite = api.GetProperty("paths").GetProperty(mappings + "/{externalId}/commands").GetProperty("post").GetProperty("responses");
+        Assert.True(mappingWrite.GetProperty("201").GetProperty("content").TryGetProperty("application/json", out _));
+        Assert.True(mappingWrite.TryGetProperty("409", out _));
         Assert.Equal(HttpStatusCode.Forbidden, (await guest.GetAsync("/api/v1/platform/overview")).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await platform.GetAsync("/api/v1/platform/overview")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await platform.GetAsync(lab.Request(lab.FixtureA))).StatusCode);

@@ -23,9 +23,21 @@ public sealed partial class ServiceDb
 {
     public DbSet<IntegrationEvent> IntegrationInbox => Set<IntegrationEvent>();
 
-    private static void ConfigureIntegration(ModelBuilder model) =>
+    public DbSet<IntegrationMapping> IntegrationMappings => Set<IntegrationMapping>();
+
+    private static void ConfigureIntegration(ModelBuilder model)
+    {
         model.Entity<IntegrationEvent>().ToTable("integration_inbox").HasKey(x => new { x.TenantId, x.ConnectionId, x.EventId });
+        model.Entity<IntegrationMapping>().ToTable("integration_mappings").HasKey(x => new { x.TenantId, x.ConnectionId, x.ExternalId });
+    }
 }
 
 public sealed record IntegrationEvent(Guid TenantId, Guid ConnectionId, Guid EventId, string EventType, int SchemaVersion,
     Guid ResourceId, int Revision, DateTimeOffset OccurredAt, DateTimeOffset ReceivedAt, byte[] Checksum, byte[] Payload);
+
+public sealed record IntegrationMapping(Guid TenantId, Guid ConnectionId, Guid ExternalId, Guid RequestId, DateTimeOffset UpdatedAt)
+{
+    public int Revision { get; set; } = 1;
+    public bool Active { get; set; } = true;
+    public DateTimeOffset UpdatedAt { get; set; } = UpdatedAt;
+}

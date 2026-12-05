@@ -1285,6 +1285,195 @@ public sealed class PlatformTests(Lab lab) : IClassFixture<Lab>
     }
 
     [Fact]
+    public async Task CompanyRoomAppliesFeaturePolicyToHistoryWritesAndActiveStreams()
+    {
+        using var owner = lab.Client("platform-admin", mfa: true);
+        using var admin = lab.Client("admin-a", mfa: true);
+        using var customer = lab.Client("customer-a");
+        using var tech = lab.Client("tech-a");
+        const string company = "/api/v1/platform/companies/lab";
+        var room = lab.Base() + "/rooms/company";
+        var ticket = await lab.Insert("assigned", lab.TechA);
+        var internalRoom = lab.Base() + "/rooms/internal?requestId=" + ticket;
+        var revision = (await owner.GetFromJsonAsync<JsonElement>(company + "/features")).GetProperty("revision").GetInt32();
+        Task<HttpResponseMessage> Set(object command) => lab.Post(owner, company + "/commands", command, revision: revision++);
+        object Feature(string state) => new { action = "feature", feature = new { key = ElectricalFeatures.CompanyRoom, state } };
+        object Role(string state) => new { action = "scoped_feature",
+            scopedFeature = new { scope = "role", role = "technician", key = ElectricalFeatures.CompanyRoom, state } };
+
+        Assert.True((await tech.GetFromJsonAsync<JsonElement>(lab.Base())).GetProperty("companyRoomAvailable").GetBoolean());
+        Assert.Equal(HttpStatusCode.NotFound, (await customer.GetAsync(room)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await tech.GetAsync(Lab.TenantUrl("other") + "/rooms/company")).StatusCode);
+        var key = Guid.NewGuid().ToString();
+        var message = new { body = "Synthetische Einsatzbesprechung" };
+        Assert.Equal(HttpStatusCode.Created, (await lab.Post(tech, room, message, key)).StatusCode);
+        Assert.Equal(HttpStatusCode.Created, (await lab.Post(tech, room, message, key)).StatusCode);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        await using var hub = lab.ChatConnection("tech-a");
+        await hub.StartAsync(timeout.Token);
+        await using var watch = hub.StreamAsync<long>("Watch", "lab", "company", null, 0L, timeout.Token)
+            .GetAsyncEnumerator(timeout.Token);
+        Assert.True(await watch.MoveNextAsync());
+
+        Assert.Equal(HttpStatusCode.OK, (await Set(Role("disabled"))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await tech.GetAsync(room)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await lab.Post(tech, room, message, key)).StatusCode);
+        Assert.False((await tech.GetFromJsonAsync<JsonElement>(lab.Base())).GetProperty("companyRoomAvailable").GetBoolean());
+        await Assert.ThrowsAsync<HubException>(async () => { await watch.MoveNextAsync(); });
+        Assert.Equal(HttpStatusCode.OK, (await tech.GetAsync(internalRoom)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await admin.GetAsync(room)).StatusCode);
+
+        Assert.Equal(HttpStatusCode.OK, (await Set(Feature("disabled"))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await lab.Post(admin, room, message)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await admin.GetAsync(room)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Set(Role("default"))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await tech.GetAsync(room)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Set(Feature("default"))).StatusCode);
+        var history = await tech.GetFromJsonAsync<JsonElement>(room);
+        Assert.Equal(message.body, Assert.Single(history.GetProperty("items").EnumerateArray()).GetProperty("body").GetString());
+    }
+
+    [Fact]
+    public async Task MailWorkerRetriesWithOneMessageIdentityAndRetiresAnExpiredFinalLease()
+    {
+        using var environment = Lab.PreserveConnectionEnvironment();
+        await using var isolated = new Lab();
+        await isolated.InitializeAsync();
+        var protection = new EphemeralDataProtectionProvider();
+        await using var testDb = isolated.OpenFixtureDatabase();
+        var transient = Guid.NewGuid();
+        var permanent = Guid.NewGuid();
+        var expiredFinal = Guid.NewGuid();
+        var held = Guid.NewGuid();
+        var activeLease = Guid.NewGuid();
+        var now = DateTimeOffset.UtcNow;
+        var payload = Workflow.ProtectMail(protection, "recipient@taskservice-demo.invalid", "Synthetic mail", "Synthetic message");
+        testDb.Outbox.AddRange(
+            new Outbox(isolated.TenantA, transient, "mail", payload, now.AddMinutes(-3)),
+            new Outbox(isolated.TenantA, permanent, "mail", payload, now.AddMinutes(-1)) { Attempts = 7 },
+            new Outbox(isolated.TenantA, expiredFinal, "mail", payload, now.AddMinutes(-2))
+                { Attempts = 8, LeaseId = Guid.NewGuid(), LeasedUntil = now.AddSeconds(-1) },
+            new Outbox(isolated.TenantA, activeLease, "mail", payload, now.AddMinutes(-2))
+                { Attempts = 8, LeaseId = Guid.NewGuid(), LeasedUntil = now.AddMinutes(2) },
+            new Outbox(isolated.TenantA, held, "mail_held", payload, now.AddMinutes(-4)));
+        await testDb.SaveChangesAsync();
+
+        await using var services = isolated.CreateWorkerServices();
+        var configuration = new ConfigurationBuilder().Build();
+        var transport = new FixtureMailTransport(configuration, transient);
+        var worker = new MailWorker(services.GetRequiredService<IServiceScopeFactory>(), protection, transport,
+            configuration, NullLogger<MailWorker>.Instance);
+        await worker.Dispatch(CancellationToken.None);
+        Assert.Equal(transient, Assert.Single(transport.Attempts));
+        var pending = await Read(transient);
+        Assert.Null(pending.CompletedAt);
+        Assert.Null(pending.LeaseId);
+        Assert.InRange(pending.AvailableAt, now.AddSeconds(19), DateTimeOffset.UtcNow.AddSeconds(29));
+        Assert.NotNull((await Read(expiredFinal)).DeadAt);
+        Assert.Null((await Read(activeLease)).DeadAt);
+
+        await testDb.Outbox.Where(x => x.TenantId == isolated.TenantA && x.Id == transient)
+            .ExecuteUpdateAsync(set => set.SetProperty(x => x.AvailableAt, now.AddMinutes(-3)));
+        await worker.Dispatch(CancellationToken.None);
+        Assert.Equal(2, (await Read(transient)).Attempts);
+        Assert.NotNull((await Read(transient)).CompletedAt);
+        await worker.Dispatch(CancellationToken.None);
+        await worker.Dispatch(CancellationToken.None);
+        Assert.Equal(new[] { transient, transient, permanent }, transport.Attempts);
+        Assert.Equal(8, (await Read(permanent)).Attempts);
+        Assert.NotNull((await Read(permanent)).DeadAt);
+        Assert.Equal(0, (await Read(held)).Attempts);
+
+        Task<Outbox> Read(Guid id) => testDb.Outbox.AsNoTracking().SingleAsync(x => x.TenantId == isolated.TenantA && x.Id == id);
+    }
+
+    private sealed class FixtureMailTransport(IConfiguration configuration, Guid transient) : MailTransport(configuration)
+    {
+        public List<Guid> Attempts { get; } = [];
+
+        public override Task Send(Guid eventId, MailPayload payload, CancellationToken ct)
+        {
+            Assert.Equal("recipient@taskservice-demo.invalid", payload.To);
+            Attempts.Add(eventId);
+            return eventId == transient && Attempts.Count(id => id == transient) == 2
+                ? Task.CompletedTask
+                : Task.FromException(new System.Net.Mail.SmtpException("Synthetic transport failure"));
+        }
+    }
+
+    [Fact]
+    public async Task MailRecoveryScopesFailureMetadataAndKeepsDemoReplayHeld()
+    {
+        using var environment = Lab.PreserveConnectionEnvironment();
+        await using var isolated = new Lab();
+        await isolated.InitializeAsync();
+        using var admin = isolated.Client("admin-a", mfa: true);
+        using var dispatcher = isolated.Client("report-reviewer", mfa: true);
+        using var customer = isolated.Client("customer-a");
+        await using var testDb = isolated.OpenFixtureDatabase();
+        var failed = DateTimeOffset.UtcNow.AddMinutes(-10);
+        var first = Guid.NewGuid();
+        var other = Guid.NewGuid();
+        testDb.Outbox.AddRange(new Outbox(isolated.TenantA, first, "mail_document", "private_payload", failed) { Attempts = 8, DeadAt = failed },
+            new Outbox(isolated.TenantB, other, "mail_document", "other_private_payload", failed) { Attempts = 8, DeadAt = failed },
+            new Outbox(isolated.TenantA, Guid.NewGuid(), "mail_held", "held_private_payload", failed) { DeadAt = failed });
+        await testDb.SaveChangesAsync();
+        var path = isolated.Base() + "/mail-recovery";
+        var response = await admin.GetAsync(path);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True(response.Headers.CacheControl?.NoStore);
+        var json = await response.Content.ReadAsStringAsync();
+        Assert.DoesNotContain("private_payload", json);
+        var list = JsonSerializer.Deserialize<JsonElement>(json);
+        Assert.False(list.GetProperty("replayEnabled").GetBoolean());
+        var entry = Assert.Single(list.GetProperty("items").EnumerateArray());
+        Assert.Equal(first, entry.GetProperty("id").GetGuid());
+        Assert.False(entry.GetProperty("mayRetry").GetBoolean());
+        var deadAt = entry.GetProperty("deadAt").GetDateTimeOffset();
+        Assert.Equal(HttpStatusCode.Forbidden, (await dispatcher.GetAsync(path)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await customer.GetAsync(path)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await admin.GetAsync(Lab.TenantUrl("other") + "/mail-recovery")).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await isolated.Post(admin, $"{path}/{first}/commands", new { action = "retry", deadAt })).StatusCode);
+        var command = new { action = "acknowledge", deadAt };
+        Assert.Equal(HttpStatusCode.NotFound, (await isolated.Post(admin, $"{path}/{other}/commands", command)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await isolated.Post(admin, $"{path}/{first}/commands",
+            new { action = "acknowledge", deadAt = deadAt.AddMinutes(-1) })).StatusCode);
+        var key = Guid.NewGuid().ToString();
+        Assert.Equal(HttpStatusCode.OK, (await isolated.Post(admin, $"{path}/{first}/commands", command, key)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await isolated.Post(admin, $"{path}/{first}/commands", command, key)).StatusCode);
+        var reviewed = await admin.GetFromJsonAsync<JsonElement>(path);
+        Assert.Empty(reviewed.GetProperty("items").EnumerateArray());
+        Assert.Single(await testDb.Audit.Where(a => a.TenantId == isolated.TenantA && a.ObjectId == first &&
+            a.Action == "mail.recovery.acknowledge").ToListAsync());
+        Assert.Null((await testDb.Outbox.AsNoTracking().SingleAsync(j => j.TenantId == isolated.TenantB && j.Id == other)).CompletedAt);
+
+        var replay = Guid.NewGuid();
+        testDb.Outbox.Add(new(isolated.TenantA, replay, "mail_document", "synthetic_replay", failed) { Attempts = 8, DeadAt = failed });
+        await testDb.SaveChangesAsync();
+        using var settings = new TestEnvironment(new()
+        {
+            ["Demo__Enabled"] = "false", ["Mail__DeliveryMode"] = "enabled",
+            ["Mail__Host"] = "localhost", ["Mail__AllowManualReplay"] = "true"
+        });
+        await using var permittedHost = isolated.IsolatedHost();
+        using var permitted = permittedHost.CreateClient(new() { BaseAddress = new Uri("https://localhost") });
+        permitted.DefaultRequestHeaders.Add("X-Test-Subject", "admin-a");
+        permitted.DefaultRequestHeaders.Add("X-Test-Mfa", "1");
+        list = await permitted.GetFromJsonAsync<JsonElement>(path);
+        entry = Assert.Single(list.GetProperty("items").EnumerateArray());
+        Assert.True(entry.GetProperty("mayRetry").GetBoolean());
+        var replayCommand = new { action = "retry", deadAt = entry.GetProperty("deadAt").GetDateTimeOffset() };
+        Assert.Equal(HttpStatusCode.OK, (await isolated.Post(permitted, $"{path}/{replay}/commands", replayCommand)).StatusCode);
+        var queued = await testDb.Outbox.AsNoTracking().SingleAsync(x => x.TenantId == isolated.TenantA && x.Id == replay);
+        Assert.Equal(0, queued.Attempts);
+        Assert.Null(queued.DeadAt);
+        await testDb.Database.ExecuteSqlInterpolatedAsync($"UPDATE ts.outbox SET dead_at={replayCommand.deadAt}, attempts=8 WHERE tenant_id={isolated.TenantA} AND id={replay}");
+        entry = Assert.Single((await permitted.GetFromJsonAsync<JsonElement>(path)).GetProperty("items").EnumerateArray());
+        Assert.False(entry.GetProperty("mayRetry").GetBoolean());
+        Assert.Equal(HttpStatusCode.NotFound, (await isolated.Post(permitted, $"{path}/{replay}/commands", replayCommand)).StatusCode);
+    }
+
+    [Fact]
     public async Task ChatHistorySupportsStableOlderPagesAndForwardCatchUp()
     {
         var id = await lab.Insert("assigned", lab.TechA);
@@ -1339,7 +1528,7 @@ public sealed class PlatformTests(Lab lab) : IClassFixture<Lab>
             Assert.Equal(HttpStatusCode.Forbidden, (await lab.Post(unauthorized, path + "/commands", enable, revision: 1)).StatusCode);
         }
         var features = await owner.GetFromJsonAsync<JsonElement>(path + "/features");
-        Assert.Equal(26, features.GetProperty("items").GetArrayLength());
+        Assert.Equal(27, features.GetProperty("items").GetArrayLength());
         var form = new NewRequest("Wallbox installieren", "Angebot für die Montage einer Wallbox.", "qa@example.invalid",
             "wallbox", "Test Kunde", "+49 1234567", null);
         Assert.Equal(HttpStatusCode.Conflict, (await lab.Post(guest, tenant + "/requests", form)).StatusCode);
@@ -1762,10 +1951,15 @@ public sealed class PlatformTests(Lab lab) : IClassFixture<Lab>
             {
                 var heldBeforeBrowser = await lab.DemoHeldMail(lab.TenantA);
                 await lab.RunBrowser(browserScript, invoice: false, nativeInspection: true);
-                Assert.Equal(heldBeforeBrowser + 4, await lab.DemoHeldMail(lab.TenantA));
+                Assert.Equal(heldBeforeBrowser + 9, await lab.DemoHeldMail(lab.TenantA));
             }
         }
-        finally { Assert.Equal(HttpStatusCode.OK, (await Set("default", featureRevision + 1)).StatusCode); }
+        finally
+        {
+            var currentRevision = (await owner.GetFromJsonAsync<JsonElement>(company + "/features"))
+                .GetProperty("revision").GetInt32();
+            Assert.Equal(HttpStatusCode.OK, (await Set("default", currentRevision)).StatusCode);
+        }
         Assert.Equal(HttpStatusCode.NotFound, (await tech.GetAsync(path)).StatusCode);
     }
 
@@ -2188,6 +2382,63 @@ public sealed class PlatformTests(Lab lab) : IClassFixture<Lab>
     }
 
     [Fact]
+    public async Task VerifiedPublicAliasEnforcesHostTenantOriginAndCanonicalLogin()
+    {
+        using var settings = new TestEnvironment(new()
+        {
+            ["TenantDomains__EnforceHostBindings"] = "true",
+            ["TenantDomains__VerifiedAliases__0__Host"] = "electrician.example.test",
+            ["TenantDomains__VerifiedAliases__0__TenantSlug"] = "lab"
+        });
+        await using var host = lab.IsolatedHost();
+        using var browser = host.CreateClient(new() { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
+        async Task<HttpResponseMessage> Read(string hostname, string path, HttpMethod? method = null)
+        {
+            using var request = new HttpRequestMessage(method ?? HttpMethod.Get, path);
+            request.Headers.Host = hostname;
+            return await browser.SendAsync(request);
+        }
+
+        const string alias = "electrician.example.test";
+        var landing = await Read(alias, "/");
+        Assert.Equal(HttpStatusCode.Redirect, landing.StatusCode);
+        Assert.Equal("/unternehmen/lab", landing.Headers.Location?.OriginalString);
+        var catalog = await Read(alias, lab.Base() + "/catalog");
+        Assert.Equal(HttpStatusCode.OK, catalog.StatusCode);
+        Assert.True(catalog.Headers.CacheControl?.NoStore);
+        var company = await (await Read(alias, lab.Base())).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("lab", company.GetProperty("slug").GetString());
+        var login = await Read(alias, "/api/v1/login?returnTo=%2F%2Fother.invalid&mode=workforce");
+        Assert.Equal(HttpStatusCode.Redirect, login.StatusCode);
+        Assert.Equal("https://localhost/unternehmen/lab/konto", login.Headers.Location?.AbsoluteUri);
+        foreach (var path in new[] {"/plattform", "/signin-oidc", "/api/v1/auth/login",
+            "/unternehmen/other", "/unternehmen/lab/betrieb", Lab.TenantUrl("other") + "/catalog", lab.Request(lab.FixtureA)})
+            Assert.Equal(HttpStatusCode.NotFound, (await Read(alias, path)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Read(alias, "/hubs/conversations/negotiate")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await Read(alias, lab.Base() + "/requests", HttpMethod.Post)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await Read(alias + ":444", lab.Base())).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await Read("unclaimed.example.test", lab.Base())).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Read("localhost", Lab.TenantUrl("other") + "/catalog")).StatusCode);
+        if (Environment.GetEnvironmentVariable("TASKSERVICE_ALIAS_BROWSER") is { Length: > 0 } browserScript)
+        {
+            using var browserSettings = new TestEnvironment(new() { ["PublicBaseUrl"] = "https://canonical.example.test" });
+            await lab.RunBrowser(browserScript, invoice: false);
+        }
+    }
+
+    [Theory]
+    [InlineData("Firma.Example.Test", "firma.example.test")]
+    [InlineData("büro.example.test", "xn--bro-hoa.example.test")]
+    [InlineData("*.example.test", null)]
+    [InlineData("example.test/other", null)]
+    [InlineData("example.test:443", null)]
+    [InlineData("example.test.", null)]
+    [InlineData("192.0.2.1", null)]
+    [InlineData("example..test", null)]
+    public void TenantAliasCanonicalizesDnsNamesAndRejectsOtherHostForms(string value, string? expected) =>
+        Assert.Equal(expected, TenantHostBoundary.NormalizeHostname(value));
+
+    [Fact]
     public async Task OpenApi31IsServedAndPlatformAccessRequiresAssurance()
     {
         using var guest = lab.Client();
@@ -2562,6 +2813,12 @@ public sealed class Lab : IAsyncLifetime
             SELECT tenant_id, id, CASE name WHEN 'inspection-reviewer' THEN 'report.approve' ELSE 'report.publish' END
             FROM ts.members WHERE tenant_id={TenantA} AND name IN ('inspection-reviewer','inspection-publisher');
             """);
+        var failed = DateTimeOffset.UtcNow.AddMinutes(-5);
+        var fixtureMail = Workflow.ProtectMail(factory.Services.GetRequiredService<IDataProtectionProvider>(),
+            customerEmail, "Synthetic failure", "Synthetic browser failure");
+        db.Outbox.Add(new(TenantA, Guid.NewGuid(), "mail_document", fixtureMail, failed)
+            { Attempts = 8, DeadAt = failed });
+        await db.SaveChangesAsync();
         await SeedChatHistory(id);
         return (id, await Insert("assigned", technician.Id));
     }
@@ -2606,8 +2863,15 @@ public sealed class Lab : IAsyncLifetime
         var origin = browserHost.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!
             .Addresses.Single(x => x.StartsWith("https://127.0.0.1:", StringComparison.Ordinal));
         var password = nativeInspection ? Convert.ToHexString(RandomNumberGenerator.GetBytes(24)) : null;
+        var platformTotp = nativeInspection ? Convert.ToHexString(RandomNumberGenerator.GetBytes(20)) : null;
         var (id, reinspection) = password is null ? (await Insert(invoice ? "in_progress" : "assigned", TechA), Guid.Empty)
             : await CreateNativeInspectionFixture(browserHost.Services, password);
+        if (nativeInspection)
+            await OperateNativeAccount(browserHost.Services, new
+            {
+                action = "provision", email = "inspection-platform@taskservice-demo.invalid", role = "platform",
+                password, totpSecretHex = platformTotp
+            });
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
         var scanner = LocalClamAv() ?? new FixtureInvoiceScanner(clean: true);
         var dispatch = Task.Run(async () =>
@@ -2631,6 +2895,7 @@ public sealed class Lab : IAsyncLifetime
         if (password is not null)
         {
             args.Environment["TASKSERVICE_BROWSER_PASSWORD"] = password;
+            args.Environment["TASKSERVICE_BROWSER_PLATFORM_TOTP"] = platformTotp;
             args.Environment["TASKSERVICE_BROWSER_REINSPECTION_REQUEST"] = reinspection.ToString();
         }
         using var browser = Process.Start(args) ?? throw new InvalidOperationException("Could not start Playwright.");
@@ -2656,6 +2921,19 @@ public sealed class Lab : IAsyncLifetime
         await using var db = new ServiceDb(new DbContextOptionsBuilder<ServiceDb>().UseNpgsql(worker).Options);
         return await ReportWorker.ProcessNext(db, TenantA, NullLogger.Instance, CancellationToken.None);
     }
+
+    internal ServiceDb OpenFixtureDatabase() => new(new DbContextOptionsBuilder<ServiceDb>().UseNpgsql(admin).Options);
+
+    internal static TestEnvironment PreserveConnectionEnvironment() => new(new()
+    {
+        ["ConnectionStrings__Runtime"] = Environment.GetEnvironmentVariable("ConnectionStrings__Runtime"),
+        ["ConnectionStrings__Platform"] = Environment.GetEnvironmentVariable("ConnectionStrings__Platform"),
+        ["PublicBaseUrl"] = Environment.GetEnvironmentVariable("PublicBaseUrl"),
+        ["Mail__Host"] = Environment.GetEnvironmentVariable("Mail__Host")
+    });
+
+    internal ServiceProvider CreateWorkerServices() => new ServiceCollection()
+        .AddDbContext<ServiceDb>(options => options.UseNpgsql(worker)).BuildServiceProvider();
 
     public async Task Revoke(Guid id)
     {
@@ -2794,7 +3072,7 @@ internal sealed class TestEnvironment : IDisposable
 {
     private readonly Dictionary<string, string?> previous;
 
-    public TestEnvironment(Dictionary<string, string> variables)
+    public TestEnvironment(Dictionary<string, string?> variables)
     {
         previous = variables.Keys.ToDictionary(key => key, Environment.GetEnvironmentVariable);
         foreach (var (key, value) in variables)

@@ -64,7 +64,7 @@ export function NativeLogin({ session }: { session: Session }) {
         <span className="auth-benefit-eyebrow">{t("DEIN SERVICEPORTAL")}</span>
         <h2>{workforce ? t("Dein Team. Ein zentraler Arbeitsbereich.") : t("Deine Anfragen. Alles im Blick.")}</h2>
         <p>{workforce ? t("Serviceeinsätze, Dokumentation und Zusammenarbeit übersichtlich organisiert.") :
-          'Behalte den Überblick über Termine, Nachrichten und den Bearbeitungsstand deiner Anliegen.'}</p>
+          t('Behalte den Überblick über Termine, Nachrichten und den Bearbeitungsstand deiner Anliegen.')}</p>
         <ul>
           <li><CheckCircle2 size={18} aria-hidden/> {t("Klare Aufgaben und Status")}</li>
           <li><ClipboardCheck size={18} aria-hidden/> {t("Alle Vorgänge an einem Ort")}</li>

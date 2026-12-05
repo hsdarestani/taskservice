@@ -14,6 +14,8 @@ Use the Platform Admin workspace at `/plattform` with an authorized platform acc
 
 Use **Feature management** (*Funktionsverwaltung*) for global and plan policy. Use the company’s configuration for its feature values and scope restrictions. Search for a feature by its visible title or registered key. Review the target scope before a bulk change. Parent restrictions and global or plan exclusions apply to dependent features. A feature setting cannot grant permission to an individual record.
 
+Use **Company chat** (*Unternehmenschat*) to control the shared workforce room. Apply a company, location, role or individual restriction as needed. When access is restored, eligible staff can read the preserved room history. Customer conversations and internal notes keep their request-level access controls.
+
 Use the company’s workforce administration to review memberships and role-specific report and invoice rights. Independent review and publication require the applicable company permissions. Use the platform audit to verify changes to onboarding, lifecycle, plans and company controls.
 
 ## Set up operational working availability

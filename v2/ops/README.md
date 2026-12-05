@@ -74,6 +74,16 @@ OOM kills, with no event rate established by the snapshot. These measurements
 cover the synthetic dataset. Representative restore, reload and peak-load
 headroom still need a rehearsal.
 
+The [next standard preflight](https://github.com/hsdarestani/publisher/actions/runs/47422112433)
+recorded 57 MiB of slice headroom, 727 MiB available on the host and 57.9 GiB
+free on the database volume. The slice was short by 199 MiB against the fixed
+gate. The scanner used 968 MiB, of which 947 MiB was anonymous. The slice had
+165 MiB of inactive file memory and 165 MiB of shared memory. The entire inactive
+file measurement was smaller than the shortfall. Cumulative OOM kills stayed at
+six across the two preflights. The samples show operating conditions at two
+release checks. Representative load, scanner reload and restore still need
+separate measurements.
+
 Collect the slice's `memory.current`, `memory.max`, `memory.stat`, `memory.events`
 and `memory.pressure` through normal activity, scanner reload and a representative
 restore rehearsal. Review anonymous and file-backed memory separately to see
@@ -84,7 +94,7 @@ checks. [Linux cgroup memory controls](https://docs.kernel.org/admin-guide/cgrou
 | Option requiring infrastructure authorization | Measurement and acceptance |
 | --- | --- |
 | Reserve a maintenance window with the existing allocation | Measure at idle, under representative workloads and across ClamAV reload. Proceed only if host and slice both stay above the existing 256 MiB floor through the complete release and recovery rehearsal. |
-| Test a larger TaskService slice on the current host | A 1,792 MiB cap would have left approximately 377 MiB of slice headroom at the measured usage. Validate the margin under co-hosted peak traffic, scanner reload and representative restore before any persistent setting change. |
+| Test a larger TaskService slice on the current host | A 1,792 MiB cap would have left about 313 MiB of headroom at the 57 MiB sample. A 2,048 MiB cap would have left about 569 MiB. Verify host-wide reserve and co-hosted service health through peak traffic, scanner reload and representative restore before selecting an allocation. |
 | Move TaskService to a dedicated host | Current service memory caps plus the 256 MiB migration budget total 2,432 MiB. Size the host above that sum with room for the OS, deployment overhead and measured growth, then repeat representative workload and independent off-host recovery. |
 
 Keep the hard release gates and co-hosted services operational during any rehearsal.

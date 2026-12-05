@@ -53,7 +53,10 @@ if (args is ["worker"])
 {
     builder.Services.AddDbContext<ServiceDb>(options => options.UseNpgsql(Connection("Worker")));
     if (!NativeIdentity.MailHeld(builder.Configuration))
+    {
+        builder.Services.AddSingleton<MailTransport>();
         builder.Services.AddHostedService<MailWorker>();
+    }
     if (PushSettings.Available(builder.Configuration))
     {
         builder.Services.AddHttpClient("web-push", client => client.Timeout = TimeSpan.FromSeconds(15))
@@ -175,6 +178,8 @@ app.Use(async (http, next) =>
     }
     await next();
 });
+if (TenantHostBoundary.FromConfiguration(app.Configuration) is { } tenantHosts)
+    app.Use(tenantHosts.Invoke);
 app.UseStaticFiles();
 app.UseRouting();
 app.UseAuthentication();
@@ -189,16 +194,20 @@ app.MapGet("/health/ready", async (ServiceDb db, IOptionsMonitor<OpenIdConnectOp
         ? Results.Ok(new { status = "ready" })
         : Results.StatusCode(503));
 app.MapGet("/api/v1/session", (HttpContext http, IAntiforgery antiforgery) =>
-    Results.Ok(new
+{
+    var canonicalTenantUrl = http.Items[TenantHostBoundary.CanonicalTenantUrl] as string;
+    return Results.Ok(new
     {
         signedIn = Actor.Subject(http.User) is not null,
-        csrfToken = antiforgery.GetAndStoreTokens(http).RequestToken,
+        csrfToken = canonicalTenantUrl is null ? antiforgery.GetAndStoreTokens(http).RequestToken : "",
         email = nativeIdentity ? http.User.FindFirst("email")?.Value : null,
         native = nativeIdentity,
         demo = NativeIdentity.Demo(app.Configuration),
         demoTenant = NativeIdentity.Demo(app.Configuration) ? app.Configuration["Routing:DefaultTenantSlug"] : null,
-        mailEnabled = !NativeIdentity.MailHeld(app.Configuration)
-    }));
+        mailEnabled = !NativeIdentity.MailHeld(app.Configuration),
+        canonicalTenantUrl
+    });
+});
 app.MapGet("/api/v1/login", (string? returnTo, string? mode) =>
 {
     if (nativeIdentity)

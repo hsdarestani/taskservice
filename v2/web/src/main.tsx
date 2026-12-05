@@ -31,6 +31,7 @@ import { CompanyFeatures } from './CompanyFeatures';
 import { CompanyLogoEditor } from './CompanyLogoEditor';
 import { NativeLogin } from './NativeLogin';
 import { NotificationPreferences } from './NotificationPreferences';
+import { MailRecovery } from './MailRecovery';
 import { WorkPhotos } from './WorkPhotos';
 import { clearPushNotifications } from './PushPreferences';
 import { AcceptInvitation, InitialAdminSetup, Team } from './Team';
@@ -132,8 +133,8 @@ function App() {
   if (portal !== 'customer' && workspaceAccess !== 'allowed') return <>{demoBanner}
     <WorkspaceGate portal={portal} access={workspaceAccess} companyName={company.data?.name} accountEmail={session.data.email}/>
   </>;
-  if (atCustomerHome && company.data) return <>{demoBanner}
-    <a className="skip" href="#inhalt">{t("Zum Inhalt")}</a>
+  if (atCustomerHome && company.data) return <>
+    <a className="skip" href="#inhalt">{t("Zum Inhalt")}</a>{demoBanner}
     <CustomerHome base={base} api={api} company={company.data} session={session.data}
       categories={catalog.data} catalogError={catalog.error}/>
   </>;
@@ -150,11 +151,11 @@ function App() {
       : company.data ? <Account intakeAvailable={company.data.intakeAvailable} session={session.data} loginLink={loginLink} logout={logout}/>
       : <Panel><h1>{t("Ihr Kontakt zum Servicebetrieb")}</h1><p>{t("Öffnen Sie das Portal Ihres Servicebetriebs über dessen persönlichen Link.")}</p></Panel>;
 
-  return <>{demoBanner}
-    <a className="skip" href="#inhalt">{t("Zum Inhalt")}</a>
+  return <>
+    <a className="skip" href="#inhalt">{t("Zum Inhalt")}</a>{demoBanner}
     {portal === 'customer' ? <div className="consumer-account">
       {company.data ? <CustomerHeader base={base} company={company.data}/> : <header className="bar"><Wordmark href="/"/><ThemeControl/><LanguageControl/></header>}
-      <main id="inhalt" className="account-main">{body}</main>
+      <main id="inhalt" className="account-main" tabIndex={-1}>{body}</main>
       {company.data && <CustomerNav base={base} allowRequest={company.data.intakeAvailable} account/>}
     </div> : <Workspace portal={portal} company={company.data} signedIn={session.data.signedIn} logout={logout}>{body}</Workspace>}
   </>;
@@ -209,6 +210,7 @@ function Workspace({ portal, company, signedIn, logout, children }: {
   const root = portal === 'platform' ? '/plattform' : base + (portal === 'technician' ? '/technik' : '/betrieb');
   const permitted = navigationForRole(portal, company?.role);
   const menu = workspaceMenus[portal].filter(item => permitted.includes(item.id) && (item.id !== 'register' || company?.registerAvailable) && (item.id !== 'inspection-schedules' || company?.inspectionSchedulesAvailable) && (item.id !== 'instruments' || company?.instrumentsAvailable) && (item.id !== 'qualifications' || company?.qualificationsAvailable) && (item.id !== 'integrations' || company?.integrationsAvailable) &&
+    (item.id !== 'conversations' || company?.companyRoomAvailable) &&
     (!['dispatch', 'schedule'].includes(item.id) || company?.dispatchAvailable));
   const defaultSection = menu[0].id;
   const [hash, setHash] = useState(location.hash.slice(1) || defaultSection);
@@ -240,11 +242,11 @@ function Workspace({ portal, company, signedIn, logout, children }: {
       <header className="workspace-top">
         <div className="workspace-breadcrumb"><span>TaskService</span><ChevronRight size={14} aria-hidden/>
           <strong>{company?.name || t(workspaceLabels[portal])}</strong></div>
-        <div className="workspace-top-actions"><ThemeControl/>{portal !== 'platform' && company?.searchAvailable && <WorkspaceSearch api={api} root={root}/>}<LanguageControl/><span className="workspace-role-tag">{t(portal === 'platform' ? 'Plattformadmin' : company?.role === 'dispatcher' ? 'Prüfung' : portal === 'technician' ? 'Technik' : 'Administration')}</span>
+        <div className="workspace-top-actions"><ThemeControl/>{portal !== 'platform' && company?.searchAvailable && <WorkspaceSearch api={api} root={root}/>}<LanguageControl/><span className="workspace-role-tag">{t(portal === 'platform' ? 'Plattformadmin' : company?.role === 'dispatcher' ? 'Disposition' : portal === 'technician' ? 'Technik' : 'Administration')}</span>
           {signedIn && <button className="workspace-signout" onClick={logout}><LogOut size={16} aria-hidden/><span>{t('Abmelden')}</span></button>}
         </div>
       </header>
-      <main id="inhalt" className="workspace-main"><WorkspaceSectionContext.Provider value={activeSection}>{children}</WorkspaceSectionContext.Provider></main>
+      <main id="inhalt" className="workspace-main" tabIndex={-1}><WorkspaceSectionContext.Provider value={activeSection}>{children}</WorkspaceSectionContext.Provider></main>
     </div>
   </div>;
 }
@@ -607,9 +609,11 @@ function Dashboard({ company, session, portal }: { company: Company; session: Se
     {isCompany && company.qualificationsAvailable && section === 'qualifications' && <QualificationRegister api={api} token={session.csrfToken}/>}
     {isCompany && company.instrumentsAvailable && section === 'instruments' && <InstrumentRegister api={api} token={session.csrfToken}/>}
     {isCompany && company.registerAvailable && section === 'register' && <AssetRegister api={api} base={base} token={session.csrfToken}/>}
-    {isCompany && company.role === 'admin' && section === 'team' && <Team api={api} session={session}/>}
+    {isCompany && company.role === 'admin' && section === 'team' && <>
+      <Team api={api} session={session}/><MailRecovery api={api} token={session.csrfToken}/>
+    </>}
     {isCompany && company.integrationsAvailable && section === 'integrations' && <IntegrationInbox/>}
-    {section === 'conversations' && <div id="conversations"><Chat session={session} channel="company" title="Unternehmenschat"/></div>}
+    {section === 'conversations' && company.companyRoomAvailable && <div id="conversations"><Chat session={session} channel="company" title="Unternehmenschat"/></div>}
   </>;
 }
 

@@ -85,14 +85,25 @@ export function CustomerHome({ base, api, company, session, categories, catalogE
 }) {
   const {t} = useOwnerLocale();
   const [query, setQuery] = useState('');
-  const [request, setRequest] = useState<string | null>(
-    new URLSearchParams(location.search).get('anfrage') === 'neu' ? '' : null);
+  const [request, setRequest] = useState<string | null>(() => {
+    const url = new URLSearchParams(location.search);
+    return !session.canonicalTenantUrl && url.get('anfrage') === 'neu' ? url.get('service') ?? '' : null;
+  });
   const term = query.trim().toLocaleLowerCase('de');
   const visible = (categories ?? []).filter(service =>
     `${service.label} ${ownerText("en",service.label)} ${service.title} ${service.searchTerms}`.toLocaleLowerCase('de').includes(term));
   const accepting = company.intakeAvailable && !!categories?.length;
-  const start = () => setRequest('');
-  const open = (id: string) => setRequest(id);
+  function open(id: string) {
+    if (session.canonicalTenantUrl) {
+      const target = new URL(session.canonicalTenantUrl);
+      target.searchParams.set('anfrage', 'neu');
+      if (id) target.searchParams.set('service', id);
+      location.assign(target);
+    } else {
+      setRequest(id);
+    }
+  }
+  const start = () => open('');
   function close() {
     if (new URLSearchParams(location.search).get('anfrage') === 'neu')
       history.replaceState(null, '', location.pathname + location.hash);
@@ -149,7 +160,8 @@ export function CustomerHome({ base, api, company, session, categories, catalogE
     <footer className="customer-footer"><Wordmark href={base}/><a href={base + '/konto'}>{t("Mein Konto")}</a>
       {company.privacyNoticeUrl && <a href={company.privacyNoticeUrl}>{t("Datenschutz")}</a>}</footer>
     <CustomerNav base={base} allowRequest={accepting} onRequest={start}/>
-    {accepting && request !== null && <RequestWizard categories={categories ?? []} initial={request} api={api} base={base}
+    {accepting && request !== null && <RequestWizard categories={categories ?? []}
+      initial={categories?.some(service => service.id === request) ? request : ''} api={api} base={base}
       session={session} privacyNoticeUrl={company.privacyNoticeUrl} onClose={close}/>}
   </div>;
 }

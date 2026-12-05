@@ -48,6 +48,7 @@ public static partial class Endpoints
         MapReports(group);
         MapInvoices(group);
         MapNotificationPreferences(group);
+        MapMailRecovery(group);
         MapPushSubscriptions(group);
         MapPlatform(app);
         MapTeam(group);
@@ -98,6 +99,7 @@ public static partial class Endpoints
             InstrumentsAvailable = actor.IsCompany && policy.AvailableFor(actor, ElectricalFeatures.Inspections, false),
             RegisterAvailable = actor.IsCompany && policy.AvailableFor(actor, ElectricalFeatures.Register, false),
             SearchAvailable = (actor.IsCompany || actor.IsTechnician) && policy.AvailableFor(actor, ElectricalFeatures.Search, true),
+            CompanyRoomAvailable = CompanyRoomAvailable(actor, policy),
             DispatchAvailable = (actor.IsCompany || actor.IsTechnician) && policy.AvailableFor(actor, ElectricalFeatures.Dispatch, true), Role = actor.Membership?.Role, PrivacyNoticeUrl = ReleaseGate.PrivacyNotice(config) });
     }
 
@@ -566,6 +568,13 @@ public static partial class Endpoints
         if (!Valid(body.Body, 2000))
             return ApiProblem.Error(422, "invalid_message", "Bitte geben Sie eine Nachricht ein.");
         await using var tx = await db.ForTenant(tenant.Id, ct);
+        if (channel == "company")
+        {
+            await LockFeaturePolicy(db, slug, ct);
+            if (await FindTenant(db, slug, ct) is not { } current)
+                return ApiProblem.NotFound();
+            tenant = current;
+        }
         var actor = await Actor.Read(db, tenant, http, ct);
         if (!await CanReadRoom(db, tenant, actor, channel, requestId, ct))
             return ApiProblem.NotFound();
@@ -594,13 +603,17 @@ public static partial class Endpoints
         CancellationToken ct)
     {
         if (channel == "company")
-            return requestId is null && actor.Membership is not null;
+            return requestId is null && actor.Membership is not null &&
+                CompanyRoomAvailable(actor, await ElectricalFeatures.LoadPolicy(db, tenant, ct));
         if (channel is not ("customer" or "internal") || requestId is null ||
             channel == "internal" && actor.Membership is null)
             return false;
         return await FindRequest(db, tenant, requestId.Value, ct) is { } request && actor.CanRead(request) &&
             (channel != "internal" || actor.IsCompany || actor.IsTechnician && request.TechnicianId == actor.Membership!.Id);
     }
+
+    private static bool CompanyRoomAvailable(Actor actor, FeaturePolicy policy) =>
+        (actor.IsCompany || actor.IsTechnician) && policy.AvailableFor(actor, ElectricalFeatures.CompanyRoom, true);
 
     private static Task<ServiceRequest?> FindRequest(ServiceDb db, Tenant tenant, Guid id, CancellationToken ct) =>
         db.Requests.SingleOrDefaultAsync(x => x.TenantId == tenant.Id && x.Id == id, ct);

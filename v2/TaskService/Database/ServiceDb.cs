@@ -114,8 +114,8 @@ public sealed class ServiceRequest
     public required string ContactEmail { get; init; }
     public string IntakeAnswersJson { get; init; } = "[]";
     public string? ServiceCategory { get; init; }
-    public string? ContactName { get; init; }
-    public string? ContactPhone { get; init; }
+    public string? ContactName { get; set; }
+    public string? ContactPhone { get; set; }
     public string? CustomerKey { get; set; }
     public Guid? TechnicianId { get; set; }
     public string State { get; set; } = "received";

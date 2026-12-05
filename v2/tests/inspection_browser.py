@@ -276,6 +276,19 @@ with sync_playwright() as p:
     assert downloaded.value.suggested_filename == "taskservice-lab-requests.json"
     copied = json.loads(downloaded.value.path().read_text())
     assert copied["tenant"] == "lab" and any(row["id"] == request_id for row in copied["requests"])
+    cp.get_by_role("link", name=subject, exact=False).click()
+    cp.get_by_text("Kontaktdaten korrigieren", exact=True).click()
+    correction = cp.locator(".request-contact-editor")
+    correction.get_by_label("Telefonnummer").fill("+49 123456701")
+    correction.evaluate("el => el.scrollIntoView({block: 'center'})")
+    correction.screenshot(path=output / "customer-contact-correction-390.png")
+    with cp.expect_response(lambda response: response.url.endswith("/contact-correction") and
+            response.request.method == "POST") as amended:
+        correction.get_by_role("button", name="Kontaktdaten speichern").click()
+    assert amended.value.ok, amended.value.text()
+    expect(cp.get_by_role("status").filter(has_text="Kontaktdaten gespeichert.")).to_be_visible()
+    expect(cp.get_by_role("link", name="+49 123456701", exact=True)).to_be_visible()
+    cp.goto(origin + "/unternehmen/lab/konto")
 
     register, rp = sign_in("admin", 1440, company_path)
     review_portal(rp, "company", "Service overview")

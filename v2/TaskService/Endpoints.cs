@@ -49,6 +49,8 @@ public static partial class Endpoints
         MapInvoices(group);
         MapNotificationPreferences(group);
         group.MapGet("/privacy/request-export", ExportCustomerRequests).RequireRateLimiting("customer-export");
+        group.MapPost("/requests/{id:guid}/contact-correction", CorrectRequestContact)
+            .WithMetadata(new RequestSizeLimitAttribute(1024));
         MapMailRecovery(group);
         MapPushSubscriptions(group);
         MapPlatform(app);
@@ -217,6 +219,7 @@ public static partial class Endpoints
         var appointment = await db.Appointments.AsNoTracking()
             .SingleOrDefaultAsync(x => x.TenantId == tenant.Id && x.RequestId == id && !x.Cancelled, ct);
         http.Response.Headers.ETag = Tag(request.Revision);
+        var ownContact = OwnsRequestContact(http, request);
         return Results.Ok(new
         {
             request.Id, request.Title, request.Description, request.CreatedAt, request.Revision,
@@ -230,8 +233,9 @@ public static partial class Endpoints
                 request.CustomerKey == actor.Key && (await ElectricalFeatures.LoadPolicy(db, tenant, ct)).AvailableFor(actor, ElectricalFeatures.Inspections, false),
             request.ServiceCategory, ServiceLabel = ElectricalFeatures.CategoryLabel(request.ServiceCategory),
             IntakeAnswers = JsonSerializer.Deserialize<RecordedAnswer[]>(request.IntakeAnswersJson, Json),
-            ContactName = actor.IsCompany ? request.ContactName : null,
-            ContactPhone = actor.IsCompany ? request.ContactPhone : null,
+            ContactName = actor.IsCompany || ownContact ? request.ContactName : null,
+            ContactPhone = actor.IsCompany || ownContact ? request.ContactPhone : null,
+            CanCorrectContact = ownContact && ContactCorrectionOpen(request),
             Photos = await db.RequestPhotos.Where(x => x.TenantId == tenant.Id && x.RequestId == id && !x.WorkforceOnly)
                 .OrderBy(x => x.Ordinal).Select(x => new { x.Id, x.Ordinal, x.ScanStatus }).ToListAsync(ct),
             History = history.Select(x => new

@@ -2528,6 +2528,40 @@ public sealed class PlatformTests(Lab lab, ITestOutputHelper output) : IClassFix
     }
 
     [Fact]
+    public async Task LinkedCustomerCanCorrectEarlyRequestContactWithoutChangingIdentityOrAssignment()
+    {
+        using var owner = lab.Client("customer-a", customerRealm: true);
+        using var unrelated = lab.Client("customer-b", customerRealm: true);
+        using var staff = lab.Client("admin-a", mfa: true);
+        using var guest = lab.Client();
+        var own = await lab.Insert("verified");
+        var assigned = await lab.Insert("assigned", lab.TechA);
+        var endpoint = lab.Request(own) + "/contact-correction";
+        var change = new RequestContactCorrection("Synthetic updated name", "+49 123456700");
+        Assert.Equal(HttpStatusCode.Forbidden, (await lab.Post(staff, endpoint, change, revision: 1)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await lab.Post(guest, endpoint, change, revision: 1)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await lab.Post(unrelated, endpoint, change, revision: 1)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await lab.Post(owner, Lab.TenantUrl("other") + $"/requests/{own}/contact-correction", change, revision: 1)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await lab.Post(owner, lab.Request(assigned) + "/contact-correction", change, revision: 1)).StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await lab.Post(owner, endpoint, change with { Phone = "no-phone" }, revision: 1)).StatusCode);
+        var key = Guid.NewGuid().ToString("D");
+        for (var i = 0; i < 2; i++)
+            Assert.Equal(HttpStatusCode.OK, (await lab.Post(owner, endpoint, change, key, revision: 1)).StatusCode);
+        Assert.Equal(HttpStatusCode.PreconditionFailed, (await lab.Post(owner, endpoint, change, revision: 1)).StatusCode);
+        var current = await owner.GetFromJsonAsync<JsonElement>(lab.Request(own));
+        Assert.Equal(2, current.GetProperty("revision").GetInt32());
+        Assert.Equal(change.Name, current.GetProperty("contactName").GetString());
+        Assert.Equal(change.Phone, current.GetProperty("contactPhone").GetString());
+        await using var db = lab.OpenFixtureDatabase();
+        var request = await db.Requests.SingleAsync(row => row.TenantId == lab.TenantA && row.Id == own);
+        Assert.Equal("qa@example.invalid", request.ContactEmail);
+        Assert.Equal("verified", request.State);
+        Assert.Null(request.TechnicianId);
+        Assert.Equal(1, await db.Audit.CountAsync(item => item.TenantId == lab.TenantA && item.ObjectId == own &&
+            item.Action == "privacy.request_contact.corrected"));
+    }
+
+    [Fact]
     public async Task CustomerRequestDataExportIsPrivateAuditedAndTenantScoped()
     {
         using var owner = lab.Client("customer-a", customerRealm: true);

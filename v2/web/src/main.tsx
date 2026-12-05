@@ -478,6 +478,36 @@ const berlinTime = (value: string) => new Intl.DateTimeFormat('de-DE', {
   timeStyle: 'short', timeZone: 'Europe/Berlin',
 }).format(new Date(value));
 
+function RequestContactEditor({row, token, saved}: {row: Detail; token: string; saved: () => void}) {
+  const {t} = useOwnerLocale();
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const key = useRef(crypto.randomUUID());
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const fields = new FormData(event.currentTarget);
+    const name = String(fields.get('name') ?? '').trim();
+    const phone = String(fields.get('phone') ?? '').trim();
+    if (!name && !phone) { setError(t('Bitte prüfen Sie Name und Telefonnummer.')); return; }
+    setError(''); setBusy(true);
+    try {
+      await send(`${api}/requests/${row.id}/contact-correction`, {name: name || null, phone: phone || null}, token, key.current, row.revision);
+      saved();
+    } catch (cause) { setError((cause as Error).message); }
+    finally { setBusy(false); }
+  }
+
+  return <details className="request-contact-editor"><summary>{t('Kontaktdaten korrigieren')}</summary>
+    <form onSubmit={save} onInput={() => {key.current = crypto.randomUUID();}}>
+      <label>{t('Vor- und Nachname')}<input name="name" autoComplete="name" maxLength={120} defaultValue={row.contactName}/></label>
+      <label>{t('Telefonnummer')}<input name="phone" type="tel" autoComplete="tel" maxLength={50} defaultValue={row.contactPhone}/></label>
+      <Notice text={error}/>
+      <button className="primary" disabled={busy}>{t(busy ? 'Wird gespeichert …' : 'Kontaktdaten speichern')}</button>
+    </form>
+  </details>;
+}
+
 function Account({ session, loginLink, logout, intakeAvailable }: { intakeAvailable: boolean; session: Session; loginLink: string; logout: () => Promise<void> }) {
   const {t} = useOwnerLocale();
   const [cursor, setCursor] = useState('');
@@ -772,6 +802,7 @@ function RequestDetail({ session, id, portal, canCheckAvailability }: {
   const {t} = useOwnerLocale();
   const [revision, setRevision] = useState(0);
   const [prioritySaved, setPrioritySaved] = useState(false);
+  const [contactSaved, setContactSaved] = useState(false);
   const queue = portal === 'company' ? requestedDocumentQueue() : undefined;
   const [tab, setTab] = useState<RequestDetailTab>(() => queue ? documentQueueLinks[queue].tab : 'overview');
   const detail = useLoad<Detail>(session.signedIn ? api + '/requests/' + id : undefined, revision);
@@ -878,6 +909,9 @@ function RequestDetail({ session, id, portal, canCheckAvailability }: {
               <strong>{row.contactName}</strong>
               {row.contactPhone && <a href={'tel:' + row.contactPhone}>{row.contactPhone}</a>}</>
               : <p className="muted">{t("Keine Kontaktdaten in dieser Ansicht.")}</p>}
+            {contactSaved && <p role="status">{t('Kontaktdaten gespeichert.')}</p>}
+            {portal === 'customer' && row.canCorrectContact && <RequestContactEditor row={row} token={session.csrfToken}
+              saved={() => {setContactSaved(true); setRevision(value => value + 1);}}/>}
           </section>
           <section className="ticket-surface ticket-recent-history">
             <div className="ticket-surface-heading ticket-surface-heading-inline"><h2>{t("Letzte Aktivitäten")}</h2>

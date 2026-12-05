@@ -28,6 +28,7 @@ export type Detail = RequestRow & {
   description: string;
   canReadInternal: boolean;
   canChangePriority?: boolean;
+  canCorrectContact?: boolean;
   inspectionAvailable?: boolean;
   inspectionPublicationAvailable?: boolean;
   contactName?: string;

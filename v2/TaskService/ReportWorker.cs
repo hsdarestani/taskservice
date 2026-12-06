@@ -9,7 +9,7 @@ using TaskService.Database;
 
 namespace TaskService;
 
-public sealed class ReportWorker(IServiceScopeFactory scopes, ILogger<ReportWorker> logger) : BackgroundService
+public sealed class ReportWorker(IServiceScopeFactory scopes, ILogger<ReportWorker> logger, WorkerJobMetrics metrics) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
@@ -24,7 +24,7 @@ public sealed class ReportWorker(IServiceScopeFactory scopes, ILogger<ReportWork
                     .Select(x => x.Id).ToArrayAsync(ct);
                 foreach (var tenant in tenants)
                 {
-                    await ProcessNext(db, tenant, logger, ct);
+                    await ProcessNext(db, tenant, logger, ct, metrics);
                     db.ChangeTracker.Clear();
                 }
             }
@@ -35,7 +35,8 @@ public sealed class ReportWorker(IServiceScopeFactory scopes, ILogger<ReportWork
         } while (await timer.WaitForNextTickAsync(ct));
     }
 
-    public static async Task<bool> ProcessNext(ServiceDb db, Guid tenant, ILogger logger, CancellationToken ct)
+    public static async Task<bool> ProcessNext(ServiceDb db, Guid tenant, ILogger logger, CancellationToken ct,
+        WorkerJobMetrics? metrics = null)
     {
         await using var tx = await db.ForTenant(tenant, ct);
         var pending = await db.Outbox.FromSqlInterpolated($"""
@@ -46,6 +47,7 @@ public sealed class ReportWorker(IServiceScopeFactory scopes, ILogger<ReportWork
         if (pending.SingleOrDefault() is not { } job)
             return false;
 
+        var initiallyDue = job.AvailableAt;
         job.Attempts++;
         var now = DateTimeOffset.UtcNow;
         try
@@ -78,6 +80,7 @@ public sealed class ReportWorker(IServiceScopeFactory scopes, ILogger<ReportWork
 
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
+        metrics?.Record(job, initiallyDue, now);
         return true;
     }
 }

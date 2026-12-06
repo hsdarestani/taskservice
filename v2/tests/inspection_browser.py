@@ -234,8 +234,16 @@ with sync_playwright() as p:
     assert room_enabled.value.ok, room_enabled.value.text()
     company_record.get_by_role("searchbox", name="Funktion suchen").fill("Ausgehende Serviceereignisse")
     outbound_setting = company_record.get_by_role("combobox", name="Ausgehende Serviceereignisse konfigurieren")
-    outbound_setting.select_option("enabled")
-    expect(outbound_setting).to_have_value("enabled")
+    with platform_page.expect_response(lambda response: response.url.endswith("/companies/lab/commands") and
+            response.request.method == "POST") as outbound_enabled:
+        outbound_setting.select_option("enabled")
+    assert outbound_enabled.value.ok, outbound_enabled.value.text()
+    company_record.get_by_role("searchbox", name="Funktion suchen").fill("Übergabeverzeichnis")
+    handover_setting = company_record.get_by_role("combobox", name="Übergabeverzeichnis konfigurieren")
+    with platform_page.expect_response(lambda response: response.url.endswith("/companies/lab/commands") and
+            response.request.method == "POST") as handover_enabled:
+        handover_setting.select_option("enabled")
+    assert handover_enabled.value.ok, handover_enabled.value.text()
     platform_page.get_by_role("link", name="Änderungsprotokoll", exact=True).click()
     logo_audit = platform_page.get_by_role("listitem").filter(has=platform_page.get_by_text("lab", exact=True))
     expect(logo_audit.get_by_text("Firmenlogo veröffentlicht", exact=True).first).to_be_visible()
@@ -318,6 +326,11 @@ with sync_playwright() as p:
     expect(failed_webhook.get_by_text("Keine offenen Zustellfehler.")).to_be_visible()
     rp.set_viewport_size({"width": 1440, "height": 900})
     rp.get_by_role("link", name="Team und Rechte", exact=True).click()
+    with rp.expect_download() as downloaded:
+        rp.get_by_role("link", name="Übergabeverzeichnis herunterladen", exact=True).click()
+    assert downloaded.value.suggested_filename == "taskservice-lab-handover-inventory.json"
+    inventory = json.loads(downloaded.value.path().read_text())
+    assert inventory["company"]["slug"] == "lab" and any(record["id"] == request_id for record in inventory["requests"])
     failures = rp.get_by_role("region", name="Fehlgeschlagene E-Mail-Zustellungen")
     expect(failures.get_by_text("Die manuelle E-Mail-Zustellung ist in dieser Umgebung gesperrt.")).to_be_visible()
     expect(failures.get_by_role("button", name="Erneut versuchen")).to_have_count(0)

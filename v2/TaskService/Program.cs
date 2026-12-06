@@ -111,6 +111,9 @@ builder.Services.AddRateLimiter(options =>
     options.AddPolicy("domain-proof", http => RateLimitPartition.GetFixedWindowLimiter(
         Actor.Subject(http.User) ?? http.Connection.RemoteIpAddress?.ToString() ?? "local", _ => new FixedWindowRateLimiterOptions
         { PermitLimit = 12, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+    options.AddPolicy("company-handover", http => RateLimitPartition.GetConcurrencyLimiter(
+        Actor.Subject(http.User) ?? http.Connection.RemoteIpAddress?.ToString() ?? "local", _ => new ConcurrencyLimiterOptions
+        { PermitLimit = 1, QueueLimit = 0 }));
     options.AddPolicy("customer-export", http => RateLimitPartition.GetFixedWindowLimiter(
         Actor.Subject(http.User) ?? http.Connection.RemoteIpAddress?.ToString() ?? "local", _ => new FixedWindowRateLimiterOptions
         { PermitLimit = 10, Window = TimeSpan.FromHours(1), QueueLimit = 0 }));

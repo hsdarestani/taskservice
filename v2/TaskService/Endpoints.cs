@@ -49,6 +49,8 @@ public static partial class Endpoints
         MapInvoices(group);
         MapNotificationPreferences(group);
         group.MapGet("/privacy/request-export", ExportCustomerRequests).RequireRateLimiting("customer-export");
+        group.MapGet("/handover/inventory", ExportCompanyHandover).RequireRateLimiting("company-handover")
+            .Produces<CompanyHandoverInventory>().ProducesProblem(403).ProducesProblem(404).Produces(429);
         MapPrivacyCases(group);
         group.MapPost("/requests/{id:guid}/contact-correction", CorrectRequestContact)
             .WithMetadata(new RequestSizeLimitAttribute(1024));
@@ -97,6 +99,8 @@ public static partial class Endpoints
         var documentQueues = await ReadDocumentQueues(db, tenant, actor, policy, ct);
         return Results.Ok(new { tenant.Slug, tenant.Name, tenant.Accent, tenant.LogoVersion, IntakeAvailable = policy.CanSubmit(null),
             documentQueues = documentQueues.Available,
+            HandoverAvailable = actor.Membership?.Role == "admin" && actor.BranchId is null &&
+                policy.AvailableFor(actor, ElectricalFeatures.CompanyHandover, false),
             IntegrationsAvailable = actor.Membership?.Role == "admin" && policy.AvailableFor(actor, ElectricalFeatures.IntegrationInbox, true),
             OutboundIntegrationsAvailable = actor.Membership?.Role == "admin" && policy.Available(ElectricalFeatures.IntegrationOutbound, false),
             InspectionSchedulesAvailable = actor.IsCompany && policy.AvailableFor(actor, ElectricalFeatures.Inspections, false),

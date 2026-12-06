@@ -694,6 +694,8 @@ const english: Record<string,string> = {
   "Zuletzt zugestellt": "Last delivery",
   "Noch keine Zustellung": "No delivery yet",
   "Vorschau des Kundenportals": "Customer portal preview",
+  "Übergabeverzeichnis": "Handover inventory",
+  "Übergabeverzeichnis herunterladen": "Download handover inventory",
   "Kundenportal für {name} erstellt. Richte als Nächstes den Administrationszugang ein.": "Customer portal created for {name}. Set up administrator access next.",
   "Deine Anfragedaten": "Your request data",
   "Lade die Anfragedaten herunter, die mit deinem Kundenkonto bei diesem Betrieb verknüpft sind.": "Download the request data linked to your customer account with this company.",

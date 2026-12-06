@@ -21,6 +21,7 @@ public static class ElectricalFeatures
     public const string ReportProcessing = "reports.processing";
     public const string InvoiceProcessing = "invoices.processing";
     public const string CompanyRoom = "conversations.company";
+    public const string CompanyHandover = "company.handover";
     public static IReadOnlyList<ElectricalService> Services { get; } = [
         new("installation", "Elektroinstallation", "Electrical installation", "Steckdose Leitung Neubau", true),
         new("fault", "Störungsbehebung", "Fault diagnosis", "Fehlersuche Stromausfall Sicherung", true),
@@ -53,10 +54,11 @@ public static class ElectricalFeatures
         new(Intake, "Kundenanfragen", "Customer intake", true),
         new(Dispatch, "Einsatzkalender", "Dispatch calendar", true),
         new(CompanyRoom, "Unternehmenschat", "Company chat", true),
+        new(CompanyHandover, "Übergabeverzeichnis", "Handover inventory", false),
         .. Services.Select(s => new FeatureDefinition(s.Key, s.Label, s.English, s.DefaultEnabled, Intake))
     ];
 
-    public static bool IsWorkforceScoped(string key) => key is Inspections or Dispatch or Register or Search or IntegrationInbox or ReportProcessing or InvoiceProcessing or CompanyRoom;
+    public static bool IsWorkforceScoped(string key) => key is Inspections or Dispatch or Register or Search or IntegrationInbox or ReportProcessing or InvoiceProcessing or CompanyRoom or CompanyHandover;
     public static bool IsWorkforceRole(string role) => role is "admin" or "dispatcher" or "technician";
     public static string RoleDenial(string role, string key) => $"role:{role}:{key}";
     public static string MemberDenial(Guid member, string key) => $"member:{member:D}:{key}";

@@ -1683,7 +1683,8 @@ public sealed class PlatformTests(Lab lab, ITestOutputHelper output) : IClassFix
             Assert.Equal(HttpStatusCode.Forbidden, (await lab.Post(unauthorized, path + "/commands", enable, revision: 1)).StatusCode);
         }
         var features = await owner.GetFromJsonAsync<JsonElement>(path + "/features");
-        Assert.Equal(28, features.GetProperty("items").GetArrayLength());
+        Assert.Equal(ElectricalFeatures.Registry.Select(feature => feature.Key).Order(StringComparer.Ordinal),
+            features.GetProperty("items").EnumerateArray().Select(feature => feature.GetProperty("key").GetString()).Order(StringComparer.Ordinal));
         var form = new NewRequest("Wallbox installieren", "Angebot für die Montage einer Wallbox.", "qa@example.invalid",
             "wallbox", "Test Kunde", "+49 1234567", null);
         Assert.Equal(HttpStatusCode.Conflict, (await lab.Post(guest, tenant + "/requests", form)).StatusCode);
@@ -2739,10 +2740,11 @@ public sealed class PlatformTests(Lab lab, ITestOutputHelper output) : IClassFix
         Assert.Contains(inventory.GetProperty("catalog").EnumerateArray(), service => service.GetProperty("id").GetString() == "inspection");
         Assert.Contains(inventory.GetProperty("requests").EnumerateArray(), item => item.GetProperty("id").GetGuid() == isolated.FixtureA);
         await using var db = isolated.OpenFixtureDatabase();
-        var administrator = await db.Members.SingleAsync(row => row.TenantId == isolated.TenantA && row.Role == "admin");
+        var administrator = await db.Members.SingleAsync(row => row.TenantId == isolated.TenantA && row.Name == "admin-a");
         var office = new Branch(isolated.TenantA, Guid.NewGuid(), "Synthetic office", true);
         var assignment = new BranchAssignment(isolated.TenantA, administrator.Id, office.Id);
         db.Add(office);
+        await db.SaveChangesAsync();
         db.Add(assignment);
         await db.SaveChangesAsync();
         Assert.Equal(HttpStatusCode.Forbidden, (await admin.GetAsync(endpoint)).StatusCode);

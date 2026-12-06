@@ -52,6 +52,7 @@ if (args is ["native-account"])
 if (args is ["worker"])
 {
     builder.Services.AddDbContext<ServiceDb>(options => options.UseNpgsql(Connection("Worker")));
+    builder.Services.AddSingleton<WorkerJobMetrics>();
     if (!NativeIdentity.MailHeld(builder.Configuration))
     {
         builder.Services.AddSingleton<MailTransport>();

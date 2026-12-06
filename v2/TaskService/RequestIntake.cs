@@ -97,7 +97,8 @@ public static class RequestPhotoScan
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-    public static async Task<bool> ProcessNext(ServiceDb db, Guid tenant, InvoiceScanner scanner, ILogger logger, CancellationToken ct)
+    public static async Task<bool> ProcessNext(ServiceDb db, Guid tenant, InvoiceScanner scanner, ILogger logger, CancellationToken ct,
+        WorkerJobMetrics? metrics = null)
     {
         await using var tx = await db.ForTenant(tenant, ct);
         var jobs = await db.Outbox.FromSqlInterpolated($"""
@@ -108,6 +109,8 @@ public static class RequestPhotoScan
         if (jobs.SingleOrDefault() is not { } job)
             return false;
 
+        var initiallyDue = job.AvailableAt;
+        var started = DateTimeOffset.UtcNow;
         job.Attempts++;
         RequestPhoto? photo = null;
         try
@@ -144,6 +147,7 @@ public static class RequestPhotoScan
         }
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
+        metrics?.Record(job, initiallyDue, started, photo?.ScanStatus == "quarantined");
         return true;
     }
 }

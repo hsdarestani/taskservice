@@ -158,6 +158,42 @@ public sealed class PlatformTests(Lab lab, ITestOutputHelper output) : IClassFix
     }
 
     [Fact]
+    public void WorkerMetricsRecordFirstAttemptDelayAndOnlyOperationalTags()
+    {
+        using var services = new ServiceCollection().AddMetrics().BuildServiceProvider();
+        using var listener = new MeterListener();
+        var delays = new List<double>();
+        var outcomes = new List<string>();
+        listener.InstrumentPublished = (instrument, current) =>
+        {
+            if (instrument.Meter.Name == ReleaseGate.MeterName && instrument.Name.StartsWith("taskservice.worker.", StringComparison.Ordinal))
+                current.EnableMeasurementEvents(instrument);
+        };
+        listener.SetMeasurementEventCallback<double>((_, value, tags, _) =>
+        {
+            Assert.Equal(new[] { new KeyValuePair<string, object?>("queue", "invoice_scan") }, tags.ToArray());
+            delays.Add(value);
+        });
+        listener.SetMeasurementEventCallback<long>((_, value, tags, _) =>
+        {
+            Assert.Equal(1, value);
+            Assert.Equal(new[] { "queue", "outcome" }, tags.ToArray().Select(tag => tag.Key));
+            Assert.Equal("invoice_scan", tags[0].Value);
+            outcomes.Add(Assert.IsType<string>(tags[1].Value));
+        });
+        listener.Start();
+        var metrics = new WorkerJobMetrics(services.GetRequiredService<IMeterFactory>());
+        var due = DateTimeOffset.UtcNow;
+        var job = new Outbox(Guid.NewGuid(), Guid.NewGuid(), "invoice_scan", "fixture bytes omitted", due) { Attempts = 1 };
+        metrics.Record(job, due, due.AddSeconds(3));
+        metrics.Record(job with { Attempts = 2, CompletedAt = due.AddSeconds(8) }, due, due.AddSeconds(7), quarantined: true);
+        metrics.Record(job with { Attempts = 2, DeadAt = due.AddSeconds(8) }, due, due.AddSeconds(7));
+        metrics.Record(job with { Attempts = 2, CompletedAt = due.AddSeconds(8) }, due, due.AddSeconds(7));
+        Assert.Equal(new[] { 3d }, delays);
+        Assert.Equal(new[] { "retry", "quarantined", "dead_letter", "completed" }, outcomes);
+    }
+
+    [Fact]
     public async Task DatabaseIsolationFailsClosedAndRolesCannotOverrideTenant()
     {
         await using var db = new NpgsqlConnection(lab.Runtime);

@@ -91,7 +91,8 @@ public sealed class ClamAvScanner(IConfiguration config) : InvoiceScanner
     }
 }
 
-public sealed class InvoiceScanWorker(IServiceScopeFactory scopes, InvoiceScanner scanner, ILogger<InvoiceScanWorker> logger)
+public sealed class InvoiceScanWorker(IServiceScopeFactory scopes, InvoiceScanner scanner, ILogger<InvoiceScanWorker> logger,
+    WorkerJobMetrics metrics)
     : BackgroundService
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
@@ -108,9 +109,9 @@ public sealed class InvoiceScanWorker(IServiceScopeFactory scopes, InvoiceScanne
                     .Select(x => x.Id).ToArrayAsync(ct);
                 foreach (var tenant in tenants)
                 {
-                    await ProcessNext(db, tenant, scanner, logger, ct);
+                    await ProcessNext(db, tenant, scanner, logger, ct, metrics);
                     db.ChangeTracker.Clear();
-                    await RequestPhotoScan.ProcessNext(db, tenant, scanner, logger, ct);
+                    await RequestPhotoScan.ProcessNext(db, tenant, scanner, logger, ct, metrics);
                     db.ChangeTracker.Clear();
                 }
             }
@@ -121,7 +122,8 @@ public sealed class InvoiceScanWorker(IServiceScopeFactory scopes, InvoiceScanne
         } while (await timer.WaitForNextTickAsync(ct));
     }
 
-    public static async Task<bool> ProcessNext(ServiceDb db, Guid tenant, InvoiceScanner scanner, ILogger logger, CancellationToken ct)
+    public static async Task<bool> ProcessNext(ServiceDb db, Guid tenant, InvoiceScanner scanner, ILogger logger, CancellationToken ct,
+        WorkerJobMetrics? metrics = null)
     {
         await using var tx = await db.ForTenant(tenant, ct);
         var pending = await db.Outbox.FromSqlInterpolated($"""
@@ -132,6 +134,8 @@ public sealed class InvoiceScanWorker(IServiceScopeFactory scopes, InvoiceScanne
         if (pending.SingleOrDefault() is not { } job)
             return false;
 
+        var initiallyDue = job.AvailableAt;
+        var started = DateTimeOffset.UtcNow;
         job.Attempts++;
         InvoiceVersion? version = null;
         try
@@ -172,6 +176,7 @@ public sealed class InvoiceScanWorker(IServiceScopeFactory scopes, InvoiceScanne
         }
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
+        metrics?.Record(job, initiallyDue, started, version?.ScanStatus == "quarantined");
         return true;
     }
 }

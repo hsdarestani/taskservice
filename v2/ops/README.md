@@ -138,6 +138,10 @@ Run `backup.sh` with the configured secure backup location and public age recipi
 
 Before cutover, back up D1 and reconcile its ticket, attachment and message ownership with the destination tenant. Capture the active Cloudflare Worker routing and redirect configuration. Keep Worker, D1 and the previous configuration available. To revert the public cutover, restore the original route and verify the Worker, then stop only the TaskService API and worker after preserving its database and the records received since cutover. Reconcile those records before retrying. Production traffic is a separate operation from starting the Compose project.
 
+## Worker metrics
+
+The worker publishes `taskservice.worker.first_attempt_delay` and `taskservice.worker.attempts` on `TaskService.Operations`. The first metric measures seconds from the first scheduled time to the start of processing for report rendering, invoice scanning and photo scanning. These queues schedule their initial attempts when the owning record is saved. The second metric counts completed, quarantined, retried and dead-lettered attempts after the database commits. The metrics include the queue and, for the counter, the outcome. They carry no tenant or record identifiers. A collector attached to the worker needs to subscribe to `TaskService.Operations`. Validate its alert delivery, window and escalation owner before using the metrics as production SLO evidence.
+
 ### D1 snapshot rehearsal
 
 Use the official D1 SQL export and store it in the approved private backup

@@ -240,6 +240,15 @@ with sync_playwright() as playwright:
                 if route in ("betrieb","technik"):
                     expect(desk_page.get_by_label("Search requests")).to_be_visible()
                     expect(desk_page.get_by_label("Sort by")).to_be_visible()
+                    for compact_width in (360, 390):
+                        desk_page.set_viewport_size({"width": compact_width, "height": height})
+                        search_box = desk_page.get_by_label("Search requests").bounding_box()
+                        search_button = desk_page.locator(".workspace-filters").get_by_role("button", name="Search", exact=True).bounding_box()
+                        assert search_box and search_button
+                        assert search_box["x"] + search_box["width"] <= search_button["x"]
+                        assert abs((search_box["y"] + search_box["height"]) - (search_button["y"] + search_button["height"])) <= 3
+                        assert search_button["height"] >= 44
+                        assert desk_page.evaluate("document.documentElement.scrollWidth") <= compact_width
                 desk_page.get_by_role("combobox", name="Language").select_option("de")
                 expect(desk_page.get_by_role("heading", name=heading, exact=True)).to_be_visible()
             expect(desk_page.get_by_role("link", name="Testvorgang", exact=False).first).to_be_visible()

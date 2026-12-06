@@ -428,9 +428,11 @@ body { font-family: Inter, "Segoe UI", Arial, system-ui, sans-serif; color: var(
   .workspace .workspace-metrics strong { font-size: 25px; }
   .workspace .workspace-metrics span { font-size: 12px; }
   .workspace .panel .columns { grid-template-columns: minmax(0,1fr); gap: 0; }
-  .workspace .workspace-filters { grid-template-columns: 1fr 1fr; gap: 12px; }
-  .workspace .workspace-filters label:first-child { grid-column: 1 / -1; }
-  .workspace .workspace-filters button { grid-column: 1/-1; width: 100%; justify-self: stretch; }
+  .workspace .workspace-filters,
+  .workspace .workspace-filters.with-priority { grid-template-columns: minmax(0,1.35fr) minmax(96px,1fr); gap: 12px; }
+  .workspace .workspace-filters label:first-child,
+  .workspace .workspace-filters.with-priority label:first-child { grid-column: 1; }
+  .workspace .workspace-filters button { grid-column: 2; width: 100%; min-height: 44px; justify-self: stretch; }
   .workspace .workspace-filters label:last-child { grid-column: auto; }
   .workspace .report-activity { grid-template-columns: 1fr; }
   .workspace .request-table { min-width: 440px; }

@@ -1683,7 +1683,8 @@ public sealed class PlatformTests(Lab lab, ITestOutputHelper output) : IClassFix
             Assert.Equal(HttpStatusCode.Forbidden, (await lab.Post(unauthorized, path + "/commands", enable, revision: 1)).StatusCode);
         }
         var features = await owner.GetFromJsonAsync<JsonElement>(path + "/features");
-        Assert.Equal(28, features.GetProperty("items").GetArrayLength());
+        Assert.Equal(ElectricalFeatures.Registry.Select(feature => feature.Key).Order(StringComparer.Ordinal),
+            features.GetProperty("items").EnumerateArray().Select(feature => feature.GetProperty("key").GetString()).Order(StringComparer.Ordinal));
         var form = new NewRequest("Wallbox installieren", "Angebot für die Montage einer Wallbox.", "qa@example.invalid",
             "wallbox", "Test Kunde", "+49 1234567", null);
         Assert.Equal(HttpStatusCode.Conflict, (await lab.Post(guest, tenant + "/requests", form)).StatusCode);
@@ -2703,6 +2704,55 @@ public sealed class PlatformTests(Lab lab, ITestOutputHelper output) : IClassFix
         await using var tx = await runtime.BeginTransactionAsync();
         await Lab.Scope(runtime,lab.TenantB);
         Assert.Equal(0L,await Lab.Read<long>(runtime,"SELECT count(*) FROM ts.privacy_cases"));
+    }
+
+    [Fact]
+    public async Task CompanyHandoverInventoryRequiresEffectivePolicyAndCompanyAdministrator()
+    {
+        using var environment = Lab.PreserveConnectionEnvironment();
+        await using var isolated = new Lab();
+        await isolated.InitializeAsync();
+        using var platform = isolated.Client("platform-admin", mfa: true);
+        using var admin = isolated.Client("admin-a", mfa: true);
+        using var technician = isolated.Client("tech-a");
+        using var customer = isolated.Client("customer-a", customerRealm: true);
+        const string company = "/api/v1/platform/companies/lab";
+        var endpoint = isolated.Base() + "/handover/inventory";
+        Assert.Equal(HttpStatusCode.NotFound, (await admin.GetAsync(endpoint)).StatusCode);
+        var first = await platform.GetFromJsonAsync<JsonElement>(company + "/features");
+        Task<HttpResponseMessage> Set(string state, int revision) => isolated.Post(platform, company + "/commands",
+            new { action = "feature", feature = new { key = ElectricalFeatures.CompanyHandover, state } }, revision: revision);
+        var revision = first.GetProperty("revision").GetInt32();
+        Assert.Equal(HttpStatusCode.OK, (await Set("enabled", revision)).StatusCode);
+        foreach (var actor in new[] { technician, customer, platform })
+            Assert.Equal(HttpStatusCode.Forbidden, (await actor.GetAsync(endpoint)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await admin.GetAsync(Lab.TenantUrl("other") + "/handover/inventory")).StatusCode);
+        using var response = await admin.GetAsync(endpoint);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True(response.Headers.CacheControl?.NoStore);
+        Assert.Equal("attachment", response.Content.Headers.ContentDisposition?.DispositionType);
+        var raw = await response.Content.ReadAsStringAsync();
+        Assert.DoesNotContain("qa@example.invalid", raw);
+        Assert.DoesNotContain("Synthetisch", raw);
+        Assert.DoesNotContain(isolated.FixtureB.ToString("D"), raw);
+        var inventory = JsonSerializer.Deserialize<JsonElement>(raw);
+        Assert.Equal("lab", inventory.GetProperty("company").GetProperty("slug").GetString());
+        Assert.Contains(inventory.GetProperty("catalog").EnumerateArray(), service => service.GetProperty("id").GetString() == "inspection");
+        Assert.Contains(inventory.GetProperty("requests").EnumerateArray(), item => item.GetProperty("id").GetGuid() == isolated.FixtureA);
+        await using var db = isolated.OpenFixtureDatabase();
+        var administrator = await db.Members.SingleAsync(row => row.TenantId == isolated.TenantA && row.Name == "admin-a");
+        var office = new Branch(isolated.TenantA, Guid.NewGuid(), "Synthetic office", true);
+        var assignment = new BranchAssignment(isolated.TenantA, administrator.Id, office.Id);
+        db.Add(office);
+        await db.SaveChangesAsync();
+        db.Add(assignment);
+        await db.SaveChangesAsync();
+        Assert.Equal(HttpStatusCode.Forbidden, (await admin.GetAsync(endpoint)).StatusCode);
+        db.Remove(assignment);
+        await db.SaveChangesAsync();
+        Assert.Equal(1, await db.Audit.CountAsync(item => item.TenantId == isolated.TenantA && item.Action == "company.handover.started"));
+        Assert.Equal(HttpStatusCode.OK, (await Set("disabled", revision + 1)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await admin.GetAsync(endpoint)).StatusCode);
     }
 
     [Fact]

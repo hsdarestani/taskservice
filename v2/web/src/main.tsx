@@ -692,6 +692,9 @@ function Dashboard({ company, session, portal }: { company: Company; session: Se
     {isCompany && company.registerAvailable && section === 'register' && <AssetRegister api={api} base={base} token={session.csrfToken}/>}
     {isCompany && company.role === 'admin' && section === 'team' && <>
       <Team api={api} session={session}/><MailRecovery api={api} token={session.csrfToken}/>
+      {company.handoverAvailable && <Panel><h2>{t('Übergabeverzeichnis')}</h2>
+        <a className="text-link" href={sessionUrl(api + '/handover/inventory')} download>{t('Übergabeverzeichnis herunterladen')}</a>
+      </Panel>}
       <CompanyPrivacyCases endpoint={api+'/privacy/cases'} token={session.csrfToken} requestPath={base+'/betrieb/anfragen'}/>
     </>}
     {isCompany && company.integrationsAvailable && section === 'integrations' && <IntegrationInbox/>}

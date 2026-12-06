@@ -1,3 +1,4 @@
+using System.Data;
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -18,9 +19,10 @@ public sealed partial class ServiceDb(DbContextOptions<ServiceDb> options) : DbC
     public DbSet<Outbox> Outbox => Set<Outbox>();
     public DbSet<PrivacyCase> PrivacyCases => Set<PrivacyCase>();
 
-    public async Task<IDbContextTransaction> ForTenant(Guid tenantId, CancellationToken ct)
+    public async Task<IDbContextTransaction> ForTenant(Guid tenantId, CancellationToken ct,
+        IsolationLevel isolation = IsolationLevel.ReadCommitted)
     {
-        var transaction = await Database.BeginTransactionAsync(ct);
+        var transaction = await Database.BeginTransactionAsync(isolation, ct);
         try
         {
             await Database.ExecuteSqlInterpolatedAsync(

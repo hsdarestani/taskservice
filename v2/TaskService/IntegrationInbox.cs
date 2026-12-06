@@ -136,7 +136,7 @@ public static partial class Endpoints
         await using var tx = await db.ForTenant(tenant.Id, ct);
         var actor = await Actor.Read(db, tenant, http, ct);
         if (actor.Membership?.Role != "admin") return ApiProblem.Denied();
-        if (!(await ElectricalFeatures.LoadPolicy(db, tenant, ct)).Available(ElectricalFeatures.IntegrationOutbound, false))
+        if (!(await ElectricalFeatures.LoadPolicy(db, tenant, ct)).AvailableFor(actor, ElectricalFeatures.IntegrationOutbound, false))
             return ApiProblem.NotFound();
         var state = await db.Database.SqlQuery<OutboundDeliveryCounts>($"""
             SELECT pending AS "Pending", failed AS "Failed", last_delivered AS "LastDelivered"

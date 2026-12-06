@@ -25,7 +25,7 @@ public static partial class Endpoints
         await using var tx = await db.ForTenant(tenant.Id, ct);
         var actor = await Actor.Read(db, tenant, http, ct);
         if (actor.Membership?.Role != "admin") return ApiProblem.Denied();
-        if (!(await ElectricalFeatures.LoadPolicy(db, tenant, ct)).Available(ElectricalFeatures.IntegrationOutbound, false))
+        if (!(await ElectricalFeatures.LoadPolicy(db, tenant, ct)).AvailableFor(actor, ElectricalFeatures.IntegrationOutbound, false))
             return ApiProblem.NotFound();
         http.Response.Headers.CacheControl = "private, no-store";
         var failures = await db.Database.SqlQuery<OutboundDeadLetter>($"""
@@ -46,7 +46,7 @@ public static partial class Endpoints
         await using var tx = await db.ForTenant(tenant.Id, ct);
         var actor = await Actor.Read(db, tenant, http, ct);
         if (actor.Membership?.Role != "admin") return ApiProblem.Denied();
-        if (!(await ElectricalFeatures.LoadPolicy(db, tenant, ct)).Available(ElectricalFeatures.IntegrationOutbound, false))
+        if (!(await ElectricalFeatures.LoadPolicy(db, tenant, ct)).AvailableFor(actor, ElectricalFeatures.IntegrationOutbound, false))
             return ApiProblem.NotFound();
         http.Response.Headers.CacheControl = "private, no-store";
         if (body.Action is not ("acknowledge" or "retry") || body.DeadAt is not { } expectedDeadAt)

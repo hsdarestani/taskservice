@@ -58,7 +58,8 @@ public static class ElectricalFeatures
         .. Services.Select(s => new FeatureDefinition(s.Key, s.Label, s.English, s.DefaultEnabled, Intake))
     ];
 
-    public static bool IsWorkforceScoped(string key) => key is Inspections or Dispatch or Register or Search or IntegrationInbox or ReportProcessing or InvoiceProcessing or CompanyRoom or CompanyHandover;
+    public static bool IsWorkforceScoped(string key) => key is Inspections or Dispatch or Register or Search or
+        IntegrationInbox or IntegrationOutbound or ReportProcessing or InvoiceProcessing or CompanyRoom or CompanyHandover;
     public static bool IsWorkforceRole(string role) => role is "admin" or "dispatcher" or "technician";
     public static string RoleDenial(string role, string key) => $"role:{role}:{key}";
     public static string MemberDenial(Guid member, string key) => $"member:{member:D}:{key}";

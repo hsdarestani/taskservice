@@ -3003,6 +3003,17 @@ public sealed class PlatformTests(Lab lab, ITestOutputHelper output) : IClassFix
         var pending = await admin.GetFromJsonAsync<OutboundDeliveryState>(status);
         Assert.False(pending!.Held);
         Assert.Equal(1, pending.Pending);
+        var currentRevision = (await owner.GetFromJsonAsync<JsonElement>(policyPath + "/features")).GetProperty("revision").GetInt32();
+        Task<HttpResponseMessage> SetOutboundScope(string state, int revision) => isolated.Post(owner, policyPath + "/commands", new
+        {
+            action = "scoped_feature", scopedFeature = new { scope = "role", role = "admin", key = ElectricalFeatures.IntegrationOutbound, state }
+        }, revision: revision);
+        Assert.Equal(HttpStatusCode.OK, (await SetOutboundScope("disabled", currentRevision)).StatusCode);
+        Assert.False((await admin.GetFromJsonAsync<JsonElement>(isolated.Base())).GetProperty("outboundIntegrationsAvailable").GetBoolean());
+        Assert.Equal(HttpStatusCode.NotFound, (await admin.GetAsync(status)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await admin.GetAsync(status + "/failures")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await isolated.Post(admin, status + $"/failures/{queued.Id}/commands",
+            new OutboundFailureCommand("retry", DateTimeOffset.UtcNow))).StatusCode);
         var hostServices = isolated.HostServices;
         using var provider = new SyntheticIntegrationRecipient(endpoint, secret, queued.Id, request);
         var config = hostServices.GetRequiredService<IConfiguration>();
@@ -3014,6 +3025,8 @@ public sealed class PlatformTests(Lab lab, ITestOutputHelper output) : IClassFix
         await dispatcher.Dispatch(CancellationToken.None);
         await dispatcher.Dispatch(CancellationToken.None);
         Assert.Equal(1, provider.Attempts);
+        Assert.Equal(HttpStatusCode.OK, (await SetOutboundScope("default", currentRevision + 1)).StatusCode);
+        Assert.True((await admin.GetFromJsonAsync<JsonElement>(isolated.Base())).GetProperty("outboundIntegrationsAvailable").GetBoolean());
         var after = await Item();
         Assert.InRange(after.AvailableAt, DateTimeOffset.UtcNow.AddSeconds(118), DateTimeOffset.UtcNow.AddSeconds(121));
         Assert.Null(after.CompletedAt);

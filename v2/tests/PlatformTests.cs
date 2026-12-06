@@ -68,9 +68,49 @@ public sealed class PlatformTests(Lab lab, ITestOutputHelper output) : IClassFix
         using var customer = isolated.Client("customer-a", customerRealm: true);
         const int sessions = 18;
         const int cycles = 4;
+        const int chatConnections = 8;
+        var room = isolated.Base() + "/rooms/internal?requestId=" + own;
+        using var initial = await isolated.Post(company, room, new { body = "Synthetic load baseline" });
+        Assert.Equal(HttpStatusCode.Created, initial.StatusCode);
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var hubs = Enumerable.Range(0, chatConnections).Select(_ => isolated.ChatConnection("tech-a")).ToArray();
+        var streams = new List<IAsyncEnumerator<long>>();
         var timings = new System.Collections.Concurrent.ConcurrentBag<double>();
-        var elapsed = Stopwatch.StartNew();
-        await Parallel.ForEachAsync(Enumerable.Range(0, sessions), new ParallelOptions { MaxDegreeOfParallelism = sessions }, async (index, ct) =>
+        var elapsed = new Stopwatch();
+        try
+        {
+            await Task.WhenAll(hubs.Select(hub => hub.StartAsync(deadline.Token)));
+            streams.AddRange(hubs.Select(hub => hub.StreamAsync<long>("Watch", "lab", "internal", own, 0L, deadline.Token)
+                .GetAsyncEnumerator(deadline.Token)));
+            Assert.All(await Task.WhenAll(streams.Select(stream => stream.MoveNextAsync().AsTask())), value => Assert.True(value));
+            var baseline = Assert.Single(streams.Select(stream => stream.Current).Distinct());
+            var notifications = Task.WhenAll(streams.Select(stream => stream.MoveNextAsync().AsTask()));
+            elapsed.Start();
+            var reads = Parallel.ForEachAsync(Enumerable.Range(0, sessions), new ParallelOptions
+            {
+                MaxDegreeOfParallelism = sessions, CancellationToken = deadline.Token
+            }, ReadAsRole);
+            using var next = await isolated.Post(company, room, new { body = "Synthetic load broadcast" });
+            Assert.Equal(HttpStatusCode.Created, next.StatusCode);
+            await reads;
+            elapsed.Stop();
+            Assert.All(await notifications, value => Assert.True(value));
+            Assert.True(Assert.Single(streams.Select(stream => stream.Current).Distinct()) > baseline);
+        }
+        finally
+        {
+            await deadline.CancelAsync();
+            foreach (var stream in streams) await stream.DisposeAsync();
+            foreach (var hub in hubs) await hub.DisposeAsync();
+        }
+        Assert.Equal(sessions * cycles, timings.Count);
+        var ordered = timings.Order().ToArray();
+        var p95 = ordered[(int)Math.Ceiling(ordered.Length * 0.95) - 1];
+        output.WriteLine($"Synthetic read load: {ordered.Length} role cycles, {sessions} concurrent sessions, " +
+            $"{chatConnections} active chat streams, 1024 seeded requests. " +
+            $"Elapsed {elapsed.Elapsed.TotalSeconds:F2}s; median {ordered[ordered.Length / 2]:F1}ms; p95 {p95:F1}ms.");
+
+        async ValueTask ReadAsRole(int index, CancellationToken ct)
         {
             for (var cycle = 0; cycle < cycles; cycle++)
             {
@@ -96,12 +136,7 @@ public sealed class PlatformTests(Lab lab, ITestOutputHelper output) : IClassFix
                 }
                 timings.Add(Stopwatch.GetElapsedTime(started).TotalMilliseconds);
             }
-        });
-        Assert.Equal(sessions * cycles, timings.Count);
-        var ordered = timings.Order().ToArray();
-        var p95 = ordered[(int)Math.Ceiling(ordered.Length * 0.95) - 1];
-        output.WriteLine($"Synthetic read load: {ordered.Length} role cycles, {sessions} concurrent sessions, 1024 seeded requests. " +
-            $"Elapsed {elapsed.Elapsed.TotalSeconds:F2}s; median {ordered[ordered.Length / 2]:F1}ms; p95 {p95:F1}ms.");
+        }
     }
 
     [Fact]

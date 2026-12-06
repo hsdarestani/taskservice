@@ -900,33 +900,34 @@ public sealed class PlatformTests(Lab lab, ITestOutputHelper output) : IClassFix
         var firstKey = RandomNumberGenerator.GetBytes(32);
         var rotatedKey = RandomNumberGenerator.GetBytes(32);
         var prefix = $"Integration:Connections:{connection:D}:";
+        var connectionSettings = new Dictionary<string, string?>
+        {
+            ["Demo:Enabled"] = "false",
+            [prefix + "Enabled"] = "true", [prefix + "TenantSlug"] = "lab",
+            [prefix + "AllowRequestMapping"] = "true",
+            [prefix + "Keys:primary"] = "whsec_" + Convert.ToBase64String(firstKey),
+            [prefix + "Keys:rotating"] = "whsec_" + Convert.ToBase64String(rotatedKey),
+            [prefix + "AllowedEventTypes:0"] = "fixture.status.changed",
+            [$"Integration:Connections:{legacyConnection:D}:Enabled"] = "true",
+            [$"Integration:Connections:{legacyConnection:D}:TenantSlug"] = "lab",
+            [$"Integration:Connections:{legacyConnection:D}:Keys:primary"] = "whsec_" + Convert.ToBase64String(firstKey),
+            [$"Integration:Connections:{invalidScope:D}:Enabled"] = "true",
+            [$"Integration:Connections:{invalidScope:D}:TenantSlug"] = "lab",
+            [$"Integration:Connections:{invalidScope:D}:Keys:primary"] = "whsec_" + Convert.ToBase64String(firstKey),
+            [$"Integration:Connections:{invalidScope:D}:AllowedEventTypes"] = "fixture.status.changed"
+        };
         await using var host = lab.IsolatedHost().WithWebHostBuilder(web => web.ConfigureAppConfiguration((_, config) =>
-            config.AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                ["Demo:Enabled"] = "false",
-                [prefix + "Enabled"] = "true", [prefix + "TenantSlug"] = "lab",
-                [prefix + "AllowRequestMapping"] = "true",
-                [prefix + "Keys:primary"] = "whsec_" + Convert.ToBase64String(firstKey),
-                [prefix + "Keys:rotating"] = "whsec_" + Convert.ToBase64String(rotatedKey),
-                [prefix + "AllowedEventTypes:0"] = "fixture.status.changed",
-                [$"Integration:Connections:{legacyConnection:D}:Enabled"] = "true",
-                [$"Integration:Connections:{legacyConnection:D}:TenantSlug"] = "lab",
-                [$"Integration:Connections:{legacyConnection:D}:Keys:primary"] = "whsec_" + Convert.ToBase64String(firstKey),
-                [$"Integration:Connections:{invalidScope:D}:Enabled"] = "true",
-                [$"Integration:Connections:{invalidScope:D}:TenantSlug"] = "lab",
-                [$"Integration:Connections:{invalidScope:D}:Keys:primary"] = "whsec_" + Convert.ToBase64String(firstKey),
-                [$"Integration:Connections:{invalidScope:D}:AllowedEventTypes"] = "fixture.status.changed"
-            })));
+            config.AddInMemoryCollection(connectionSettings)));
         using var machine = host.CreateClient(new() { BaseAddress = new Uri("https://localhost") });
         using var staff = lab.Client("admin-a", mfa: true);
         using var customer = lab.Client("customer-a");
         var resourceId = Guid.NewGuid();
         var id = Guid.NewGuid();
         var timestamp = DateTimeOffset.UtcNow;
-        byte[] Body(Guid eventId, int revision, string tenant = "lab", string type = "fixture.status.changed") => JsonSerializer.SerializeToUtf8Bytes(new
+        byte[] Body(Guid eventId, int revision, string tenant = "lab", string type = "fixture.status.changed", Guid? external = null) => JsonSerializer.SerializeToUtf8Bytes(new
         {
             id = eventId, type, schemaVersion = 1, occurredAt = timestamp,
-            tenant, resourceId, revision, data = new { deliberatelyPrivate = "synthetic payload" }
+            tenant, resourceId = external ?? resourceId, revision, data = new { deliberatelyPrivate = "synthetic payload" }
         });
         async Task<HttpResponseMessage> Send(Guid eventId, byte[] body, byte[] signingKey, long seconds, Guid? target = null)
         {
@@ -1028,6 +1029,29 @@ public sealed class PlatformTests(Lab lab, ITestOutputHelper output) : IClassFix
         await using var transaction = await db.BeginTransactionAsync();
         await Lab.Scope(db, lab.TenantA);
         Assert.Equal(2L, await Lab.Read<long>(db, $"select count(*) from ts.integration_inbox where connection_id='{connection}'"));
+        await transaction.RollbackAsync();
+        if (Environment.GetEnvironmentVariable("TASKSERVICE_INTEGRATION_BROWSER") is { Length: > 0 } browserScript)
+        {
+            var browserRequest = Guid.NewGuid();
+            await using var fixture = lab.OpenFixtureDatabase();
+            fixture.Requests.Add(new ServiceRequest
+            {
+                TenantId = lab.TenantA, Id = browserRequest, State = "verified", CreatedAt = DateTimeOffset.UtcNow,
+                Title = "Synthetic integration mapping acceptance", Description = "Disposable browser fixture",
+                ContactEmail = "mapping@example.invalid"
+            });
+            await fixture.SaveChangesAsync();
+            var browserResource = Guid.NewGuid();
+            var browserEvent = Guid.NewGuid();
+            Assert.Equal(HttpStatusCode.Accepted,
+                (await Send(browserEvent, Body(browserEvent, 4, external: browserResource), rotatedKey, seconds)).StatusCode);
+            await lab.RunBrowser(browserScript, invoice: false, appSettings: connectionSettings, browserInputs: new()
+            {
+                ["TASKSERVICE_MAPPING_CONNECTION"] = connection.ToString("D"),
+                ["TASKSERVICE_MAPPING_EXTERNAL"] = browserResource.ToString("D"),
+                ["TASKSERVICE_MAPPING_REQUEST"] = browserRequest.ToString("D")
+            });
+        }
     }
 
     [Fact]
@@ -3437,7 +3461,8 @@ public sealed class Lab : IAsyncLifetime
             """);
     }
 
-    public async Task RunBrowser(string script, bool invoice, bool nativeInspection = false)
+    public async Task RunBrowser(string script, bool invoice, bool nativeInspection = false,
+        Dictionary<string, string?>? appSettings = null, Dictionary<string, string>? browserInputs = null)
     {
         var webRoot = Environment.GetEnvironmentVariable("TASKSERVICE_BROWSER_WEBROOT")
             ?? throw new InvalidOperationException("Provide the absolute path to the built web application.");
@@ -3456,6 +3481,8 @@ public sealed class Lab : IAsyncLifetime
         {
             builder.UseWebRoot(webRoot);
             builder.ConfigureKestrel(server => server.Listen(IPAddress.Loopback, 0, listen => listen.UseHttps(certificate)));
+            if (appSettings is not null)
+                builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(appSettings));
             builder.ConfigureServices(services =>
                 services.AddSingleton<InvoiceScanner>(LocalClamAv() ?? new FixtureInvoiceScanner(clean: true)));
             if (nativeInspection)
@@ -3496,6 +3523,8 @@ public sealed class Lab : IAsyncLifetime
         args.ArgumentList.Add(script);
         args.Environment["TASKSERVICE_BROWSER_BASE"] = origin;
         args.Environment["TASKSERVICE_BROWSER_REQUEST"] = id.ToString();
+        if (browserInputs is not null)
+            foreach (var (name, value) in browserInputs) args.Environment[name] = value;
         if (password is not null)
         {
             args.Environment["TASKSERVICE_BROWSER_PASSWORD"] = password;

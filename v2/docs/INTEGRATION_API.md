@@ -41,6 +41,8 @@ A connection can have one active mapping for each local request. A retired exter
 
 In the Company portal, open **Integrations** and **External request mappings**. Select the connection, search for the internal request, and bind its external UUID. The list shows the latest signed receipt metadata and provides a link to the request. Retirement is audited and requires explicit confirmation. When writes are held, the editing form and retirement actions are unavailable. A missing connection is shown as an empty state; the company administrator cannot create machine credentials in this view.
 
+Run the signed inbox acceptance in the V2 validation workflow to exercise the editable mapping against disposable PostgreSQL and a loopback browser. It uses generated signing keys, a synthetic request and a signed receipt. The browser binds the external identifier, opens the local request link and retires the mapping while retaining its receipt metadata. The public demo keeps mapping changes held.
+
 ## SCC
 
 SCC remains dependent on official documentation, approved test access and agreed data ownership. The platform-neutral contract above can be exercised independently.

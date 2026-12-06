@@ -111,7 +111,7 @@ export function CustomerHome({ base, api, company, session, categories, catalogE
   }
   return <div className="consumer">
     <CustomerHeader base={base} company={company} onRequest={accepting ? start : undefined} query={query} onQuery={setQuery}/>
-    <main id="inhalt" className="consumer-main">
+    <main id="inhalt" className="consumer-main" tabIndex={-1}>
       <section className="discovery" aria-labelledby="services-title">
         <div className="discovery-hero">
           <div className="discovery-hero-copy">

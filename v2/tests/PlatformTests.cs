@@ -105,6 +105,59 @@ public sealed class PlatformTests(Lab lab, ITestOutputHelper output) : IClassFix
     }
 
     [Fact]
+    public async Task SyntheticOperationsKeepConcurrentPrioritizationIdempotentAndScoped()
+    {
+        using var environment = Lab.PreserveConnectionEnvironment();
+        await using var isolated = new Lab();
+        await isolated.InitializeAsync();
+        const int sessions = 8;
+        var requests = new Guid[sessions];
+        for (var index = 0; index < requests.Length; index++)
+            requests[index] = await isolated.Insert("assigned", isolated.TechA);
+        var foreign = await isolated.Insert("verified", tenant: isolated.TenantB);
+        var timings = new System.Collections.Concurrent.ConcurrentBag<double>();
+        var elapsed = Stopwatch.StartNew();
+        var priority = new { action = "set_priority", priority = "urgent" };
+
+        await Parallel.ForEachAsync(requests, new ParallelOptions { MaxDegreeOfParallelism = sessions }, async (request, _) =>
+        {
+            using var company = isolated.Client("admin-a", mfa: true);
+            using var session = await company.GetAsync("/api/v1/session");
+            session.EnsureSuccessStatusCode();
+            var commands = isolated.Request(request) + "/commands";
+            var key = Guid.NewGuid().ToString();
+            await Task.WhenAll(Submit(company, commands, key, HttpStatusCode.OK), Submit(company, commands, key, HttpStatusCode.OK));
+            await Submit(company, commands, Guid.NewGuid().ToString(), HttpStatusCode.PreconditionFailed);
+            await Submit(company, isolated.Request(foreign) + "/commands", Guid.NewGuid().ToString(), HttpStatusCode.NotFound);
+        });
+        elapsed.Stop();
+
+        await using var db = isolated.OpenFixtureDatabase();
+        var revised = await db.Requests.Where(row => row.TenantId == isolated.TenantA && requests.Contains(row.Id))
+            .ToArrayAsync();
+        Assert.Equal(sessions, revised.Length);
+        Assert.All(revised, row => { Assert.Equal("urgent", row.Priority); Assert.Equal(2, row.Revision); });
+        Assert.Equal(1, (await db.Requests.FindAsync(isolated.TenantB, foreign))!.Revision);
+        var audited = await db.Audit.Where(row => row.TenantId == isolated.TenantA &&
+            requests.Contains(row.ObjectId) && row.Action == "request.priority.urgent")
+            .Select(row => row.ObjectId).ToArrayAsync();
+        Assert.Equal(requests.Order(), audited.Order());
+
+        var ordered = timings.Order().ToArray();
+        Assert.Equal(4 * sessions, ordered.Length);
+        output.WriteLine($"Synthetic write load: {ordered.Length} commands from {sessions} concurrent sessions, " +
+            $"{elapsed.Elapsed.TotalSeconds:F2}s elapsed, p95 {ordered[(int)Math.Ceiling(ordered.Length * .95) - 1]:F1}ms.");
+
+        async Task Submit(HttpClient company, string endpoint, string key, HttpStatusCode expected)
+        {
+            var started = Stopwatch.GetTimestamp();
+            using var response = await isolated.Post(company, endpoint, priority, key, revision: 1);
+            Assert.Equal(expected, response.StatusCode);
+            timings.Add(Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+        }
+    }
+
+    [Fact]
     public async Task DatabaseIsolationFailsClosedAndRolesCannotOverrideTenant()
     {
         await using var db = new NpgsqlConnection(lab.Runtime);

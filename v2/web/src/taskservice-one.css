@@ -266,7 +266,7 @@ body { font-family: Inter, "Segoe UI", Arial, system-ui, sans-serif; color: var(
 .workspace .panel textarea:hover { border-color: var(--ts-mode-edge-8ca9ce,#8ca9ce); }
 .workspace .panel input:focus-visible,
 .workspace .panel select:focus-visible,
-.workspace .panel textarea:focus-visible { outline: 0; border-color: var(--blue); box-shadow: 0 0 0 3px #2563eb22; }
+.workspace .panel textarea:focus-visible { outline: 3px solid var(--ts-ring); outline-offset: 2px; border-color: var(--blue); }
 .workspace .panel input[type=color] { max-width: 90px; min-height: 46px; padding: 5px; cursor: pointer; }
 .workspace .panel input[type=checkbox] { min-height: 18px; height: 18px; width: 18px; box-shadow: none; }
 .workspace .panel .columns { grid-template-columns: minmax(0, 1fr) minmax(120px,.36fr); align-items: end; gap: 16px; }

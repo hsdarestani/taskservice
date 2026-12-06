@@ -18,6 +18,16 @@ output = Path(os.environ.get("TASKSERVICE_BROWSER_OUTPUT", "."))
 output.mkdir(parents=True, exist_ok=True)
 portal_viewports = ((390, 844), (768, 1024), (1024, 768), (1440, 900))
 
+
+def skip_to_content(page):
+    location = page.url
+    skip = page.get_by_role("link", name="Zum Inhalt", exact=True)
+    skip.focus()
+    skip.press("Enter")
+    expect(page.get_by_role("main")).to_be_focused()
+    assert page.url == location, "Skip link changed the current workspace section"
+
+
 with sync_playwright() as playwright:
     browser = playwright.chromium.launch(
         executable_path=os.environ.get("TASKSERVICE_CHROMIUM"),
@@ -43,6 +53,8 @@ with sync_playwright() as playwright:
     platform_page.screenshot(path=output / "v3-dark-platform-desktop.png")
     appearance.select_option("light")
     platform_page.get_by_role("link", name="Funktionsverwaltung").click()
+    skip_to_content(platform_page)
+    expect(platform_page.get_by_role("heading", name="Funktionsverwaltung", exact=True)).to_be_visible()
     platform_page.get_by_label("Geltungsbereich").select_option("enterprise")
     platform_page.get_by_role("searchbox", name="Funktionen durchsuchen").fill("Smart Home")
     platform_page.get_by_role("checkbox", name="Smart Home").check()
@@ -129,6 +141,7 @@ with sync_playwright() as playwright:
     logo = public.get_by_role("img", name="Servicewerkstatt Browserprüfung")
     expect(logo).to_be_visible()
     expect(logo).to_have_js_property("naturalWidth", 3)
+    skip_to_content(public)
     assert public.evaluate("document.documentElement.scrollWidth <= innerWidth")
     public.screenshot(path=output / "company-logo-customer-390.png")
     public.get_by_role("button", name="Wallbox-Installation", exact=True).click()
@@ -233,6 +246,8 @@ with sync_playwright() as playwright:
             desk_page.goto(origin + "/unternehmen/lab/" + route, wait_until="domcontentloaded")
             expect(desk_page.get_by_role("heading", name=heading, exact=True)).to_be_visible()
             if width == 390:
+                skip_to_content(desk_page)
+            if width == 390:
                 desk_page.get_by_role("combobox", name="Sprache").select_option("en")
                 expect(desk_page.locator("html")).to_have_attribute("lang", "en")
                 translated = {"betrieb":"Service overview","technik":"My jobs","konto":"My requests"}[route]
@@ -281,6 +296,10 @@ with sync_playwright() as playwright:
                     desk_page.screenshot(path=output / "betrieb-overview-desktop.png")
                     desk_page.get_by_role("link", name="Team und Rechte", exact=True).click()
                     team = desk_page.locator("#team")
+                    skip_to_content(desk_page)
+                    expect(team).to_be_visible()
+                    team.get_by_label("Name", exact=True).focus()
+                    expect(team.get_by_label("Name", exact=True)).to_have_css("outline-width", "3px")
                     team.get_by_label("Name", exact=True).fill("Test Teammitglied")
                     team.get_by_label("Geschäftliche E-Mail-Adresse").fill("browser-staff@example.invalid")
                     with desk_page.expect_response(lambda r: r.url.endswith("/team/invitations") and r.request.method == "POST") as invite:

@@ -125,20 +125,20 @@ function App() {
   const demoBanner = session.data.demo && <><aside className="demo-bar" aria-label={t("Demoversion")}>
     <strong>DEMO</strong><span>{t('Nur Testdaten verwenden.')}{session.data.mailEnabled === false && ' '+t('E-Mail-Versand ist deaktiviert.')}</span>
   </aside><DemoNavigation tenant={slug || session.data.demoTenant} compact={session.data.signedIn}/></>;
-  if (path[0] === 'anmelden' && session.data.native) return <>{demoBanner}
+  if (path[0] === 'anmelden' && session.data.native) return <><SkipToContent label={t('Zum Inhalt')}/>{demoBanner}
     <header className="bar"><Wordmark href="/"/><ThemeControl/><LanguageControl/></header>
-    <main id="inhalt" className="account-main"><NativeLogin session={session.data}/></main></>;
-  if (path[0] === 'demo-datenschutz' && session.data.demo) return <>{demoBanner}
+    <main id="inhalt" className="account-main" tabIndex={-1}><NativeLogin session={session.data}/></main></>;
+  if (path[0] === 'demo-datenschutz' && session.data.demo) return <><SkipToContent label={t('Zum Inhalt')}/>{demoBanner}
     <header className="bar"><Wordmark href="/"/><ThemeControl/><LanguageControl/></header>
-    <main id="inhalt" className="account-main"><Panel><h1>{t("Datenschutzhinweis zur Demo")}</h1>
+    <main id="inhalt" className="account-main" tabIndex={-1}><Panel><h1>{t("Datenschutzhinweis zur Demo")}</h1>
       <p>{t("Verwende ausschließlich Testdaten. Gib keine echten Kundendaten, vertraulichen Informationen oder privaten Dokumente ein.")}</p>
       <p>{t("Die Demo speichert die Anmeldedaten deines Testkontos, geschützte Sitzungsschlüssel sowie die von dir erstellten Testanfragen.")}</p>
     </Panel></main></>;
-  if (portal !== 'customer' && workspaceAccess !== 'allowed') return <>{demoBanner}
+  if (portal !== 'customer' && workspaceAccess !== 'allowed') return <><SkipToContent label={t('Zum Inhalt')}/>{demoBanner}
     <WorkspaceGate portal={portal} access={workspaceAccess} companyName={company.data?.name} accountEmail={session.data.email}/>
   </>;
   if (atCustomerHome && company.data) return <>
-    <a className="skip" href="#inhalt">{t("Zum Inhalt")}</a>{demoBanner}
+    <SkipToContent label={t('Zum Inhalt')}/>{demoBanner}
     <CustomerHome base={base} api={api} company={company.data} session={session.data}
       categories={catalog.data} catalogError={catalog.error}/>
   </>;
@@ -156,13 +156,24 @@ function App() {
       : <Panel><h1>{t("Ihr Kontakt zum Servicebetrieb")}</h1><p>{t("Öffnen Sie das Portal Ihres Servicebetriebs über dessen persönlichen Link.")}</p></Panel>;
 
   return <>
-    <a className="skip" href="#inhalt">{t("Zum Inhalt")}</a>{demoBanner}
+    <SkipToContent label={t('Zum Inhalt')}/>{demoBanner}
     {portal === 'customer' ? <div className="consumer-account">
       {company.data ? <CustomerHeader base={base} company={company.data}/> : <header className="bar"><Wordmark href="/"/><ThemeControl/><LanguageControl/></header>}
       <main id="inhalt" className="account-main" tabIndex={-1}>{body}</main>
       {company.data && <CustomerNav base={base} allowRequest={company.data.intakeAvailable} account/>}
     </div> : <Workspace portal={portal} company={company.data} signedIn={session.data.signedIn} logout={logout}>{body}</Workspace>}
   </>;
+}
+
+function SkipToContent({label}: {label: string}) {
+  return <a className="skip" href="#inhalt" onClick={event => {
+    const main = document.getElementById('inhalt');
+    if (!main) return;
+    // The URL fragment selects the active workforce workspace section.
+    event.preventDefault();
+    main.focus({preventScroll: true});
+    main.scrollIntoView({block: 'start'});
+  }}>{label}</a>;
 }
 
 // The active workspace section is a real view, not a scroll target in an endless page.
@@ -194,7 +205,7 @@ function WorkspaceGate({ portal, access, companyName, accountEmail }: {
     : t("Die aktuelle Anmeldung hat keine Berechtigung für diesen Arbeitsbereich. Melde dich bei Bedarf mit dem richtigen Arbeitskonto an.");
   return <div className="workspace-gate">
     <header className="workspace-gate-top"><Wordmark href={base || '/'}/><span>{companyName || t(workspaceLabels[portal])}</span><ThemeControl/><LanguageControl/></header>
-    <main id="inhalt" className="workspace-gate-main"><div className="workspace-gate-card">
+    <main id="inhalt" className="workspace-gate-main" tabIndex={-1}><div className="workspace-gate-card">
       <div className="workspace-gate-icon"><LockKeyhole size={25} aria-hidden/></div>
       <p className="eyebrow">{t("Sicherer Arbeitsbereich")}</p><h1>{heading}</h1><p>{message}</p>
       {access === 'denied' && accountEmail && <p className="muted">{t('Aktuelles Arbeitskonto:')} <strong>{accountEmail}</strong></p>}

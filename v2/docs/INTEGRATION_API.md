@@ -25,6 +25,8 @@ Successful delivery, a retired destination, and terminal failure record an audit
 
 Company administrators can review terminal deliveries in **Integrations**. `GET /api/v1/tenants/{slug}/integrations/outbound/failures` returns only the event ID, terminal timestamp, attempt count and replay eligibility. The listing omits signing secrets, payloads and endpoint URLs. Pass the returned `nextCursor` for another page.
 
+Branch, role and membership denials for outbound delivery apply to the operator workspace, status, failure list and recovery commands. The tenant-wide outbound delivery setting and the verified destination govern background processing.
+
 Use the browser session, CSRF token and an idempotency key with `POST /api/v1/tenants/{slug}/integrations/outbound/failures/{eventId}/commands`. Submit `action` as `acknowledge` or `retry` with the listed `deadAt` timestamp. Acknowledgment records the reviewed failure without delivering it. An operator can enable `Integration:Outbound:AllowManualReplay` in the authorized integration environment. An active approved connection can replay a failure within seven days once. The worker rechecks the tenant feature, approved destination, and original binding, and it signs the original body with the same event ID. The public demo holds retries.
 
 ## Request mappings and reconciliation

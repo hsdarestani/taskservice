@@ -6,6 +6,7 @@ Evidence checkpoint on 6 December 2026 for the recovered synthetic release. Comm
 
 | Item | Exact evidence |
 | --- | --- |
+| Verified company handover inventory | API and worker `4bfbbc87cbdfcc361ade51c50d30fb2e3cb72f88`, [Publisher 47689800222](https://github.com/hsdarestani/publisher/actions/runs/47689800222). The synthetic company exercised explicit activation, administrator-only inventory download, request reference and policy withdrawal. |
 | Verified keyboard and restore increment | API and worker `1c9eaa27b2fe92023fa25dd3075a8a5763242dc8`, [Publisher 47688937082](https://github.com/hsdarestani/publisher/actions/runs/47688937082). The demo passed keyboard navigation, the existing hosted suite and restored access checks for both integration mappings and privacy cases. |
 | Recovered hosted synthetic release | API and worker `3b03e68aeb4f4fec5ad1cfcbbb4be35870cd2975`, migration `20261205003400_PrivacyCases`, [Publisher 47688403945](https://github.com/hsdarestani/publisher/actions/runs/47688403945). Synthetic acceptance completed, the fixture was retired and the verified images remained active. |
 | Initial capacity failure | [47538585554](https://github.com/hsdarestani/publisher/actions/runs/47538585554) measured 190 MiB of slice headroom at the 192 MiB fixture gate. Publisher restored the preceding images. The first 2 GiB cutover [47687706199](https://github.com/hsdarestani/publisher/actions/runs/47687706199) cleared the memory gates and rolled back on a full-response archive comparison. [Publisher PR #185](https://github.com/hsdarestani/publisher/pull/185) corrected the hosted fixture before the successful retry. |
@@ -22,9 +23,9 @@ See the [visual QA report](V4_VISUAL_QA.md), [security and privacy operating bou
 | Dimension | Evidence count |
 | --- | --- |
 | Implementation | 18 complete, 17 partial, 1 open (SCC) |
-| Automated tests | 32 passed, 3 partial, 1 pending |
+| Automated tests | 33 passed, 2 partial, 1 pending |
 | Deployment evidence | 30 verified, 3 held, 3 pending |
-| Acceptance | 22 synthetic, 9 externally dependent, 5 pending, 0 commercial |
+| Acceptance | 22 synthetic, 10 externally dependent, 4 pending, 0 commercial |
 
 ## Capacity decision
 
@@ -39,6 +40,6 @@ The successful synthetic cutover verified 40 sampled file checksums and took two
 | A — completed and verified | Synthetic core workflow, four portal entry points, scoped inspections and document publication, durable messaging, hosted brand/catalog, and the documented role and tenant boundaries. See each matrix row for evidence scope. |
 | B — implemented, external acceptance pending | Controlled mail and Push transports; customer-safe protocol publication and native session foundations, whose professional, provider and physical-device approval remain separate. |
 | C — explicit external dependencies | SCC contract/access/ownership (ZIEMER); production hosting and capacity (infrastructure owner); independent backup destination and key custody (operations owner); authorized SMTP/Push recipients, real DNS/TLS and identity provider (environment owners); inspection and data-retention policies (qualified specialist and data controller). |
-| D — internal work remains | Complete effective policy coverage, auditable tenant handover and privacy lifecycle, final integration contract compatibility and runnable sandbox acceptance, broad accessibility and portal polish, monitoring and representative writes/load, and final acceptance campaign. These rows cannot be promoted merely because part of them was tested. |
+| D — internal work remains | Complete effective policy coverage, remaining integration contract checks and the hosted partner sandbox, broad accessibility coverage, operational alert verification and a full acceptance campaign. The row-specific evidence in the matrix records the validated synthetic scope. |
 
 Existing deployment safeguards remain in force. Do not select commercial or real-customer activation until the applicable rows carry their required evidence.

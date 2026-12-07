@@ -102,7 +102,7 @@ public static partial class Endpoints
             HandoverAvailable = actor.Membership?.Role == "admin" && actor.BranchId is null &&
                 policy.AvailableFor(actor, ElectricalFeatures.CompanyHandover, false),
             IntegrationsAvailable = actor.Membership?.Role == "admin" && policy.AvailableFor(actor, ElectricalFeatures.IntegrationInbox, true),
-            OutboundIntegrationsAvailable = actor.Membership?.Role == "admin" && policy.Available(ElectricalFeatures.IntegrationOutbound, false),
+            OutboundIntegrationsAvailable = actor.Membership?.Role == "admin" && policy.AvailableFor(actor, ElectricalFeatures.IntegrationOutbound, false),
             InspectionSchedulesAvailable = actor.IsCompany && policy.AvailableFor(actor, ElectricalFeatures.Inspections, false),
             QualificationsAvailable = actor.Membership?.Role == "admin" && policy.AvailableFor(actor, ElectricalFeatures.Inspections, false),
             InstrumentsAvailable = actor.IsCompany && policy.AvailableFor(actor, ElectricalFeatures.Inspections, false),

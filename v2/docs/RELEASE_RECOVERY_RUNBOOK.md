@@ -23,4 +23,15 @@ A local synthetic restore protects against some logical damage while the host re
 - If data recovery is required, restore to a separate disposable target first. Reconcile any post-checkpoint records and obtain data-owner authorization before changing live storage or routing.
 - Escalate hardware, off-host recovery, external DNS and provider issues to their accountable owners. Retry only after the open gate has measured acceptance evidence.
 
-See [current evidence and known limitations](V4_RELEASE_STATUS.md). Commercial acceptance also requires documented customer, operational, professional and privacy approvals in the existing matrix.
+## Commercial handover
+
+Record the validated source revision, API and worker image digests, database migration, Publisher run, backup evidence and accepted matrix rows in the release record. Include the four role guides, [integration contract](INTEGRATION_API.md), [release notes](RELEASE_NOTES.md) and this runbook. Assign each outstanding acceptance item to the owner who can provide its evidence.
+
+| Owner | Evidence for commercial activation |
+| --- | --- |
+| Operations | Production identity and recovery access, backup destination and independent key custody, tested recovery and observed capacity, alert delivery and escalation. |
+| Product and customer | Signed scope and user acceptance, field and assistive-technology walkthroughs, approved support contacts and customer communications. |
+| Data controller and safety specialist | Approved offboarding, transfer, retention and deletion procedures, with applicable inspection and document sign-off. |
+| Integration partner and infrastructure owners | SCC contract and test access, agreed field ownership, recipient authorization, and delegated domain and certificate verification. |
+
+Use the [current release evidence](V4_RELEASE_STATUS.md) and record each approval in the existing acceptance matrix before activation.

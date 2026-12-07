@@ -1,6 +1,6 @@
 # TaskService customer guide
 
-Open the service portal provided by your electrical service company. The company name appears beside the TaskService logo. Use **DE / EN** to choose your language and the appearance menu to choose **System**, **Light** or **Dark**.
+Open the company-specific service portal provided by your electrical service company, such as `/unternehmen/{company}`. The company's approved logo or name identifies that portal. The canonical TaskService product website is for product information. Use **DE / EN** to choose your language and the appearance menu to choose **System**, **Light** or **Dark**.
 
 ## Request an appointment or service
 

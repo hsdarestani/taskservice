@@ -251,7 +251,7 @@ with sync_playwright() as p:
     platform.close()
 
     cust, cp = sign_in("customer", 390, "/unternehmen/lab", workforce=False)
-    expect(cp.get_by_role("img", name=brand, exact=True)).to_have_js_property("naturalWidth", 3)
+    expect(cp.get_by_role("banner").get_by_role("img", name=brand, exact=True)).to_have_js_property("naturalWidth", 3)
     assert cp.evaluate("document.documentElement.style.getPropertyValue('--tenant-accent')") == "#0b645e"
     intake = cp.get_by_role("button", name="Elektroprüfung", exact=True)
     intake.focus()

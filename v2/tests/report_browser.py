@@ -138,7 +138,7 @@ with sync_playwright() as playwright:
     assert publication.value.ok, publication.value.text()
     public = browser.new_page(ignore_https_errors=True, viewport={"width": 390, "height": 844})
     public.goto(origin + "/unternehmen/" + slug)
-    logo = public.get_by_role("img", name="Servicewerkstatt Browserprüfung")
+    logo = public.get_by_role("banner").get_by_role("img", name="Servicewerkstatt Browserprüfung", exact=True)
     expect(logo).to_be_visible()
     expect(logo).to_have_js_property("naturalWidth", 3)
     skip_to_content(public)

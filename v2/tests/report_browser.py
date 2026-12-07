@@ -16,7 +16,7 @@ if not origin.startswith("https://127.0.0.1:"):
 path = "/unternehmen/lab/anfragen/" + os.environ["TASKSERVICE_BROWSER_REQUEST"]
 output = Path(os.environ.get("TASKSERVICE_BROWSER_OUTPUT", "."))
 output.mkdir(parents=True, exist_ok=True)
-portal_viewports = ((390, 844), (768, 1024), (1024, 768), (1440, 900))
+portal_viewports = ((360, 780), (390, 844), (768, 1024), (1024, 768), (1440, 900), (1920, 1080))
 
 
 def skip_to_content(page):
@@ -537,7 +537,7 @@ with sync_playwright() as playwright:
     manifest_url = page.locator('link[rel="manifest"]').get_attribute("href")
     manifest = context.request.get(origin + manifest_url)
     assert manifest.ok and manifest.json()["start_url"] == "/unternehmen/lab"
-    worker = context.request.get(origin + "/sw.js?version=3")
+    worker = context.request.get(origin + "/sw.js?version=4")
     assert worker.ok and worker.headers["cache-control"] == "no-store"
     assert b"taskservice-account-update" in worker.body()
     deadline = monotonic() + 8

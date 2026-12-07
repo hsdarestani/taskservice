@@ -31,13 +31,14 @@ function ServiceSymbol({ id }: { id: string }) {
   return <Icon className="electrical-symbol" aria-hidden/>;
 }
 
-export function Wordmark({ href, company }: { href: string; company?: Company }) {
+export function Wordmark({ href, company, tenantNameFallback = false }: { href: string; company?: Company; tenantNameFallback?: boolean }) {
   const {t} = useOwnerLocale();
   const [failedVersion, setFailedVersion] = useState<number>();
   const version = company?.logoVersion;
   if (company && version && version !== failedVersion) return <a className="wordmark wordmark-tenant" href={href}>
     <img src={companyLogoUrl(company.slug, version)} alt={company.name} onError={() => setFailedVersion(version)}/>
   </a>;
+  if (company && tenantNameFallback) return <a className="wordmark wordmark-company-name" href={href}>{company.name}</a>;
   return <a className="wordmark" href={href} aria-label={t("TaskService – Startseite")}>taskservice<span>.</span></a>;
 }
 
@@ -49,8 +50,8 @@ export function CustomerHeader({ base, company, onRequest, query, onQuery }: {
     {onRequest && <div className="offer-strip">{t('Elektroservice von {name}',{name:company.name})}</div>}
     <header className="customer-header">
       <div className="customer-header-inner">
-        <Wordmark href={base} company={company}/>
-        <p className="customer-company"><MapPin size={17} aria-hidden/>{company.name}</p>
+        <Wordmark href={base} company={company} tenantNameFallback/>
+        {company.logoVersion && <p className="customer-company"><MapPin size={17} aria-hidden/>{company.name}</p>}
         {onQuery && <label className="service-search">
           <Search size={20} aria-hidden/><span className="sr-only">{t("Service suchen")}</span>
           <input type="search" value={query} onChange={event => onQuery(event.target.value)}
@@ -115,6 +116,7 @@ export function CustomerHome({ base, api, company, session, categories, catalogE
       <section className="discovery" aria-labelledby="services-title">
         <div className="discovery-hero">
           <div className="discovery-hero-copy">
+            <p className="customer-hero-brand"><span/>{company.name}</p>
             <h1 id="services-title">{t("Elektroservice anfragen")}</h1>
             <p>{t('Beschreibe dein Vorhaben und sende Fotos direkt an {name}. Termine und Rückfragen findest du in deinem Kundenkonto.',{name:company.name})}</p>
             <div className="discovery-hero-actions">
@@ -125,8 +127,8 @@ export function CustomerHome({ base, api, company, session, categories, catalogE
               <span><ShieldCheck size={16} aria-hidden/> {t("Direkt zum Servicebetrieb")}</span></div>
           </div>
           <div className="discovery-hero-image"><img src="/services/electric-hero-800.webp" srcSet="/services/electric-hero-800.webp 800w, /services/electric-hero-1600.webp 1600w" sizes="(max-width: 760px) 100vw, (max-width: 1320px) 50vw, 660px" alt="" width="1600" height="1067" fetchPriority="high" decoding="async"/>
-            <div className="discovery-hero-image-note"><CheckCircle2 size={20} aria-hidden/>
-              <span><strong>{t("Alles an einem Ort")}</strong><small>{t("Deine Anfragen jederzeit im Blick")}</small></span></div>
+            <a className="discovery-hero-image-note" href={base + '/konto'}><CheckCircle2 size={20} aria-hidden/>
+              <span><strong>{t("Mein Konto")}</strong><small>{t("Deine Anfragen jederzeit im Blick")}</small></span><ArrowRight size={17} aria-hidden/></a>
           </div>
         </div>
         <div className="service-picker" id="services">
@@ -157,7 +159,7 @@ export function CustomerHome({ base, api, company, session, categories, catalogE
         <div><ClipboardList aria-hidden/><strong>{t("Anfragen im Blick")}</strong><p>{t("Verfolge Termine und Nachrichten im Kundenkonto.")}</p></div>
       </section>
     </main>
-    <footer className="customer-footer"><Wordmark href={base}/><a href={base + '/konto'}>{t("Mein Konto")}</a>
+    <footer className="customer-footer"><Wordmark href={base} company={company} tenantNameFallback/><a href={base + '/konto'}>{t("Mein Konto")}</a>
       {company.privacyNoticeUrl && <a href={company.privacyNoticeUrl}>{t("Datenschutz")}</a>}</footer>
     <CustomerNav base={base} allowRequest={accepting} onRequest={start}/>
     {accepting && request !== null && <RequestWizard categories={categories ?? []}

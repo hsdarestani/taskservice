@@ -20,7 +20,7 @@ function Wordmark({href}: {href: string}) {
 export function MarketingHome() {
   const lang = useLocale();
   const l = (de: string, en: string) => lang === 'de' ? de : en;
-  const {data: session} = useLoad<Session>('/api/v1/session');
+  const {data: session, error: sessionError} = useLoad<Session>('/api/v1/session');
   const [selected, setSelected] = useState(0);
   const active = roles[selected];
   const demo = session?.demo && session.demoTenant && /^[a-z0-9][a-z0-9-]{0,62}$/.test(session.demoTenant)
@@ -83,7 +83,7 @@ export function MarketingHome() {
         </div>
       </div></section>
       <section className="product-demo" id="demo" aria-labelledby="demo-title"><div className="product-frame product-demo-inner"><div><p className="product-kicker">04 / {l('Live erleben', 'Explore live')}</p><h2 id="demo-title">{l('TaskService im Einsatz.', 'TaskService in action.')}</h2><p>{l('Erleben Sie die vier Arbeitsbereiche in einer isolierten Demonstrationsumgebung. Es werden ausschließlich fiktive Testdaten verwendet; die Links gewähren keine zusätzlichen Rechte.', 'Explore the four workspaces in an isolated demonstration environment. Only fictional sample data is used; links do not grant any additional access.')}</p></div>
-        <div className="product-demo-links">{demo ? roles.map((role,i) => <a key={role.id} href={links[i]}><role.icon size={22} aria-hidden/><span><strong>{role[lang][0]}</strong><small>{role[lang][1]}</small></span><ArrowUpRight size={18} aria-hidden/></a>) : <p>{l('Die interaktive Demo ist in dieser Umgebung nicht verfügbar.', 'The interactive demo is not available in this environment.')}</p>}</div>
+        <div className="product-demo-links">{demo ? roles.map((role,i) => <a key={role.id} href={links[i]}><role.icon size={22} aria-hidden/><span><strong>{role[lang][0]}</strong><small>{role[lang][1]}</small></span><ArrowUpRight size={18} aria-hidden/></a>) : <p role="status">{!session && !sessionError ? l('Demo-Verfügbarkeit wird geprüft …', 'Checking demo availability…') : l('Die interaktive Demo ist in dieser Umgebung nicht verfügbar.', 'The interactive demo is not available in this environment.')}</p>}</div>
       </div></section>
     </main>
     <footer className="product-footer"><div className="product-frame product-footer-inner"><div><Wordmark href="/"/><p>{l('Digitale Serviceplattform für Elektrofachbetriebe.', 'Digital service platform for electrical contractors.')}</p></div><nav aria-label={l('Weitere Informationen', 'Further information')}><a href="#ablauf">{l('Ablauf', 'Workflow')}</a><a href="#arbeitsbereiche">{l('Arbeitsbereiche', 'Workspaces')}</a><a href="#demo">Demo</a>{demo && <a href="/demo-datenschutz">{l('Demo-Datenschutz', 'Demo privacy')}</a>}</nav><small>{l('Produktdemonstration · Rechtliche Anbieterangaben vor kommerzieller Freigabe ergänzen.', 'Product demonstration · Legal provider information to be completed before commercial release.')}</small></div></footer>

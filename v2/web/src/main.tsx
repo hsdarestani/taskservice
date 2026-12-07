@@ -1,6 +1,6 @@
 import { createRoot } from 'react-dom/client';
 import { initializeTheme } from './theme';
-import { initializeLocale } from './locale';
+import { currentLocale, initializeLocale } from './locale';
 import './styles.css';
 import './portal.css';
 import './taskservice-one.css';
@@ -18,11 +18,17 @@ if (slug && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug))
 initializeTheme();
 initializeLocale();
 const root = createRoot(document.getElementById('root')!);
+function showLoadError() {
+  const en = currentLocale() === 'en';
+  root.render(<main id="inhalt"><h1>{en ? 'TaskService could not be loaded' : 'TaskService konnte nicht geladen werden'}</h1>
+    <p>{en ? 'Reload the page to try again.' : 'Laden Sie die Seite erneut.'}</p>
+    <button type="button" className="primary" onClick={() => location.reload()}>{en ? 'Reload' : 'Neu laden'}</button></main>);
+}
 if (path.length === 0) {
-  void import('./MarketingHome').then(({MarketingHome}) => root.render(<MarketingHome/>));
+  void import('./MarketingHome').then(({MarketingHome}) => root.render(<MarketingHome/>)).catch(showLoadError);
 } else {
   document.title = 'TaskService · Serviceportal';
-  void import('./PortalApp').then(({App}) => root.render(<App/>));
+  void import('./PortalApp').then(({App}) => root.render(<App/>)).catch(showLoadError);
 }
 if ('serviceWorker' in navigator)
   void navigator.serviceWorker.register('/sw.js?version=4', { updateViaCache: 'none' })

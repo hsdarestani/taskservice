@@ -23,3 +23,9 @@ Formal meeting minutes were unavailable. ZIEMER's commercial role, production id
 Working time, consumed materials, qualifications, operational equipment, and existing document downloads belong in the service flow. Comprehensive inventory, procurement, suppliers, fleet, payroll, general HR and independent accounting are outside the roadmap. Retain existing business data and functionality.
 
 See the [acceptance matrix](RELEASE_ACCEPTANCE_MATRIX.md), [target architecture](TARGET_ARCHITECTURE.md), [delivery roadmap](PRODUCT_COMPLETION_ROADMAP.md) and [design system](UI_UX_DESIGN_SYSTEM.md).
+
+## ZIEMER demonstration and customer acceptance
+
+The active presentation tenant is **Elektroservice Rhein-Main · ZIEMER-DEMO**. It contains a completed electrical inspection with customer PDF version 5, a scheduled lighting service request, and separate workforce, reviewer and customer accounts. This hosted fixture is separate from the retired disposable acceptance tenants. Mail, Push and integration deliveries retain their existing demo holds. [Publisher 48119324817](https://github.com/hsdarestani/publisher/actions/runs/48119324817)
+
+The deployed product website and public customer landing were rendered off-host on desktop and reviewed in hosted 360 and 390 CSS-pixel captures. Signed-in portal visual acceptance and the timed presentation rehearsal remain pending. The [visual QA record](V4_VISUAL_QA.md), [demo runbook](DEMO_SCENARIO.md) and [acceptance matrix](RELEASE_ACCEPTANCE_MATRIX.md) track those gates. Commercial rollout additionally requires the approved pilot scope, independent security and off-host recovery, a legal and specialist sign-off, authorized delivery providers and any agreed SCC access.

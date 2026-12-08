@@ -24,6 +24,14 @@ The [product website](https://taskservice.smarbiz.sbs/) and [customer demo](http
 
 See the [visual QA report](V4_VISUAL_QA.md), [security and privacy operating boundaries](SECURITY_PRIVACY.md), [release and recovery runbook](RELEASE_RECOVERY_RUNBOOK.md), and the Customer, Company administrator, Technician and Platform administrator guides for the evidence and operating handoff.
 
+## ZIEMER presentation evidence
+
+[Publisher 48119324817](https://github.com/hsdarestani/publisher/actions/runs/48119324817) verified the persistent **Elektroservice Rhein-Main · ZIEMER-DEMO** tenant on the pinned revision. The reference request is completed with an independently reviewed inspection and a downloadable customer PDF version 5. A second request is scheduled. Role access is verified through the hosted application interface, and demo delivery remains held.
+
+The public desktop visuals were reviewed off-host. The mobile review used the 360 and 390 CSS-pixel hosted captures. [Publisher 48113143705](https://github.com/hsdarestani/publisher/actions/runs/48113143705) passed the hosted journey and timed out before the first Chromium context. The signed-in desktop and mobile review, live portal screenshots and the timed browser rehearsal still require normal sign-in by the authorized operators. See [visual QA](V4_VISUAL_QA.md) and the [demo runbook](DEMO_SCENARIO.md).
+
+These documentation changes target the release evidence branch. The deployed application revision and the Publisher exact-source, backup and restore checks retain their current configuration.
+
 ## Acceptance counts
 
 | Dimension | Evidence count |

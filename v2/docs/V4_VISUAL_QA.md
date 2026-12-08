@@ -2,25 +2,31 @@
 
 **Revision:** `fc5721fa0f99f2ade9a1e44db48037cf829aa4ab`, [CI 47551070793](https://github.com/hsdarestani/taskservice/actions/runs/47551070793). This validated the exact source tree merged in PR #46. The [original screenshot archive](https://github.com/hsdarestani/taskservice/actions/runs/47551070793/artifacts/15946275100) contains native-session Chromium captures of disposable PostgreSQL fixtures, including document renders, theme/language states and workflow steps. The panels below are reduced contact sheets made from those real captures, not renderings of a proposed design. Full originals in the CI archive remain the reference.
 
-## 390 CSS pixels
+## Current live public evidence · 8 December 2026
+
+The deployed API and worker use `084ee85aaaf37a9461161793839f70975c40ee9b`. Both the public product site and the standard branded customer landing rendered in the off-host desktop browser. The public mobile evidence at 360 and 390 CSS px shows the product hero stacking with its primary action and the branded home retaining the request action, search and mobile navigation. The site labels its embedded product previews as test images. [Publisher public capture](https://github.com/hsdarestani/publisher/actions/runs/48018694428/artifacts/16148728092)
+
+[Publisher 48113143705](https://github.com/hsdarestani/publisher/actions/runs/48113143705) passed the hosted service and inspection flow, then hit its 210-second deadline after beginning the platform phase and before creating the first browser context. Sign-in and visual assertions had not started. The Chromium startup root cause remains undetermined. The disposable fixture was retired. [Publisher 48119324817](https://github.com/hsdarestani/publisher/actions/runs/48119324817) verified a persistent presentation tenant and the held-delivery setting through host-side native sessions. All signed-in live desktop and mobile captures, the browser PDF check and the timed rehearsal remain pending.
+
+## Historical 390 CSS pixels
 
 ![Four actual Chromium portal captures at 390 px: platform, company, technician, customer](qa/v4-rc/mobile.jpg)
 
 The Company form controls use the available width. The Technician and Customer portals show compact mobile navigation and readable request state badges. The Platform capture is scrolled to the readiness and company summary. The red readiness message is intentional in this disposable deployment configuration. These screenshots do not prove physical device ergonomics.
 
-## 768 CSS pixels
+## Historical 768 CSS pixels
 
 ![Four actual Chromium portal captures at 768 px](qa/v4-rc/tablet.jpg)
 
 The Company queue adapts its search, filters and table. The Technician day view keeps direct access to jobs and team communication; the Customer list remains readable. Platform summary and directory panels are vertically arranged.
 
-## 1024 CSS pixels
+## Historical 1024 CSS pixels
 
 ![Four actual Chromium portal captures at 1024 px](qa/v4-rc/laptop.jpg)
 
 The workforce portals transition to persistent left navigation and an operational content region. Customer identity and branding remain in the header. The captured Company queue shows filter and table alignment.
 
-## 1440 CSS pixels
+## Historical 1440 CSS pixels
 
 ![Four actual Chromium portal captures at 1440 px](qa/v4-rc/desktop.jpg)
 

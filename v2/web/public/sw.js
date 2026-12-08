@@ -1,6 +1,6 @@
-const staticCache = 'taskservice-static-v1';
+const staticCache = 'taskservice-static-v2';
 const offlineFiles = ['/offline.html', '/offline.css'];
-const portalPath = /^\/(?:unternehmen\/[a-z0-9-]+(?:\/.*)?|plattform\/?|)$/;
+const portalPath = /^\/(?:unternehmen\/[a-z0-9-]+(?:\/.*)?|plattform\/?|service\/?|)$/;
 const assetPath = /^\/assets\/[A-Za-z0-9_.-]+-[A-Za-z0-9_-]{6,}\.(?:js|css)$/;
 
 self.addEventListener('install', event => {
@@ -76,6 +76,6 @@ self.addEventListener('notificationclick', event => {
   event.notification.close();
   event.waitUntil((async () => {
     if (await sessionMatches(event.notification.data))
-      await self.clients.openWindow(new URL('/', self.location.origin).href);
+      await self.clients.openWindow(new URL('/service', self.location.origin).href);
   })());
 });

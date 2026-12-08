@@ -3,7 +3,7 @@
   "name": "TaskService",
   "short_name": "TaskService",
   "lang": "de",
-  "start_url": "/",
+  "start_url": "/service",
   "scope": "/",
   "display": "standalone",
   "background_color": "#f5f8fc",

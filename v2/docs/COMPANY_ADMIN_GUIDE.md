@@ -6,7 +6,7 @@ Open the Company workspace (*Unternehmenspanel*) through your company's service 
 
 1. Under **Team and permissions** (*Team und Rechte*) invite approved staff and review their active memberships, roles and grants. Assign the appropriate branch and ask the platform operator to review the effective constraints if a feature is unavailable.
 2. Under **Dispatch** (*Disposition*) configure repeating work windows, absences and booking enforcement for each technician. Check proposed slots before assignment and confirm that times are interpreted in Europe/Berlin.
-3. Use **Service requests** and the overview queues to triage, prioritize and assign a request. Customers can confirm a booked window. Moving an appointment can require reconfirmation; never assume a previously confirmed slot still applies.
+3. Use **Service requests** and the overview queue shortcuts or queue selector to triage, prioritize and assign a request. Priority labels and row markings distinguish urgent and high-priority requests. Customers can confirm a booked window. Moving an appointment can require reconfirmation; never assume a previously confirmed slot still applies.
 4. Open **Customers and assets** to maintain operational equipment, registrations and inspection planning where enabled. Check the qualification and instrument records before allocating inspection work.
 
 ## Review and publish work

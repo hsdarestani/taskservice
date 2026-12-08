@@ -1,6 +1,6 @@
 # TaskService synthetic demonstration
 
-Use the [public synthetic demo](https://taskservice.smarbiz.sbs) for the branded portal, workspace navigation and authorized fixture accounts. The demo holds external mail. Use the enabled disposable fixture for the inspection portion. The [acceptance matrix](RELEASE_ACCEPTANCE_MATRIX.md) identifies which revision and environment verified each path.
+Use the [company-specific synthetic demo](https://taskservice.smarbiz.sbs/unternehmen/demo) for branded service discovery and authorized fixture accounts. The product website at the canonical root presents a separate demo chooser with role-specific entry points after the product-site release is verified. The demo holds external mail. Use the enabled disposable fixture for the inspection portion. The [acceptance matrix](RELEASE_ACCEPTANCE_MATRIX.md) identifies which revision and environment verified each path.
 
 | Step | Persona and action | Observable result |
 | --- | --- | --- |

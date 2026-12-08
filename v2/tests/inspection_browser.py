@@ -72,7 +72,7 @@ with sync_playwright() as p:
         skip.focus()
         skip.press("Enter")
         expect(page.get_by_role("main")).to_be_focused()
-        for width in (390, 768, 1024, 1440):
+        for width in (360, 390, 768, 1024, 1440, 1920):
             page.set_viewport_size({"width": width, "height": 900})
             page.evaluate("window.scrollTo(0, 0)")
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), (portal, width)
@@ -104,6 +104,7 @@ with sync_playwright() as p:
             appearance.select_option("light")
             expect(page.locator("html")).to_have_attribute("data-theme", "light")
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), (portal, width, "de-light")
+            page.screenshot(path=output / f"unified-light-{portal}-{width}.png")
             page.get_by_role("combobox", name="Sprache").select_option("en")
             appearance.select_option("dark")
         page.get_by_role("combobox", name="Language").select_option("de")
@@ -250,7 +251,7 @@ with sync_playwright() as p:
     platform.close()
 
     cust, cp = sign_in("customer", 390, "/unternehmen/lab", workforce=False)
-    expect(cp.get_by_role("img", name=brand, exact=True)).to_have_js_property("naturalWidth", 3)
+    expect(cp.get_by_role("banner").get_by_role("img", name=brand, exact=True)).to_have_js_property("naturalWidth", 3)
     assert cp.evaluate("document.documentElement.style.getPropertyValue('--tenant-accent')") == "#0b645e"
     intake = cp.get_by_role("button", name="Elektroprüfung", exact=True)
     intake.focus()
@@ -358,7 +359,7 @@ with sync_playwright() as p:
     company_chat.get_by_role("button", name="Nachricht senden", exact=True).click()
     expect(company_chat.get_by_text("Synthetische Einsatzbesprechung im Unternehmen", exact=True)).to_be_visible()
     rp.get_by_role("link", name="Übersicht", exact=True).click()
-    queue = rp.get_by_label("Vorgangsliste")
+    queue = rp.get_by_role("combobox", name="Vorgangsliste")
     expect(queue).to_be_visible()
     with rp.expect_response(lambda response: "queue=dispatch" in response.url) as dispatch_list:
         queue.select_option("dispatch")
@@ -457,6 +458,7 @@ with sync_playwright() as p:
     expect(page.get_by_text("Priorität gespeichert.", exact=True)).to_be_visible()
     page.goto(origin + "/unternehmen/lab/betrieb?queue=priority#overview")
     expect(page.get_by_role("combobox", name="Vorgangsliste")).to_have_value("priority")
+    expect(page.get_by_role("button", name="Priorisierte offene Vorgänge", exact=True)).to_have_attribute("aria-pressed", "true")
     page.get_by_role("combobox", name="Priorität", exact=True).select_option("urgent")
     row = page.locator("tr").filter(has=page.locator(f'a[href$="{request_id}?queue=priority"]'))
     expect(row.get_by_text("Priorität · Dringend")).to_be_visible()

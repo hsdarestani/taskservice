@@ -257,7 +257,9 @@ app.MapHub<ConversationHub>("/hubs/conversations", options =>
     options.Transports = Microsoft.AspNetCore.Http.Connections.HttpTransportType.WebSockets;
 });
 if (app.Configuration["Routing:DefaultTenantSlug"] is { Length: > 0 and <= 63 } defaultTenant)
-    app.MapGet("/", async (ServiceDb db, CancellationToken ct) =>
+    // The canonical root is the product website. Keep the existing default-tenant entry for
+    // installed applications and notifications; verified tenant aliases retain their own root.
+    app.MapGet("/service", async (ServiceDb db, CancellationToken ct) =>
         await db.Tenants.AnyAsync(t => t.Active && t.Slug == defaultTenant, ct)
             ? Results.Redirect("/unternehmen/" + Uri.EscapeDataString(defaultTenant))
             : Results.StatusCode(503));

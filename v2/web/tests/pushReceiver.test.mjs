@@ -72,7 +72,7 @@ test('notification opens the canonical application only for the current browser 
     data: { binding, receipt, url: 'https://evil.example/private', requestId: 'private' }, close() { closed++; } };
   await w.fire('notificationclick', { notification });
   assert.equal(closed, 1);
-  assert.deepEqual(w.opened, ['https://taskservice.example/']);
+  assert.deepEqual(w.opened, ['https://taskservice.example/service']);
   w.setSession('cd'.repeat(32));
   await w.fire('notificationclick', { notification });
   assert.equal(closed, 2);

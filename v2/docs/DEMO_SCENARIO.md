@@ -1,17 +1,19 @@
 # TaskService synthetic demonstration
 
-Start at the [product website](https://taskservice.smarbiz.sbs/) and open the [company-specific synthetic demo](https://taskservice.smarbiz.sbs/unternehmen/demo) for branded service discovery. [Publisher 48018694428](https://github.com/hsdarestani/publisher/actions/runs/48018694428) verified the deployed revision, the public role links and the isolated native-session journey. External mail and Push remain held. Use an enabled disposable fixture for the inspection portion. The [acceptance matrix](RELEASE_ACCEPTANCE_MATRIX.md) records the evidence for each path.
+Start at the [product website](https://taskservice.smarbiz.sbs/) and open the [company-specific synthetic demo](https://taskservice.smarbiz.sbs/unternehmen/qa-inspection-4e044cc42c) for branded service discovery. [Publisher 48018694428](https://github.com/hsdarestani/publisher/actions/runs/48018694428) verified the deployed revision, the public role links and the isolated native-session journey. External mail and Push remain held. Use the active ZIEMER presentation tenant for the walkthrough. The [acceptance matrix](RELEASE_ACCEPTANCE_MATRIX.md) records the evidence for each path.
+
+[Publisher 48119324817](https://github.com/hsdarestani/publisher/actions/runs/48119324817) prepared the active **Elektroservice Rhein-Main · ZIEMER-DEMO** tenant and verified four role sessions through the host-side application interface. The completed reference case **Wiederkehrende Prüfung der Unterverteilung EG · DEMO** has customer PDF version 5 and a customer message. The separate case **Störung der Flurbeleuchtung · DEMO** is scheduled with an assigned technician. The timed browser rehearsal and signed-in captures are still pending.
 
 Prepare these four browser profiles before the walkthrough. The public tenant page is the entry for service discovery. The customer account is the authenticated workspace for appointments and documents.
 
 | Profile | Demo entry | First verified screen |
 | --- | --- | --- |
 | Platform operator | [/plattform](https://taskservice.smarbiz.sbs/plattform) | Platform overview after MFA |
-| Company administrator | [/unternehmen/demo/betrieb](https://taskservice.smarbiz.sbs/unternehmen/demo/betrieb) | Service overview and queues |
-| Technician | [/unternehmen/demo/technik](https://taskservice.smarbiz.sbs/unternehmen/demo/technik) | Assigned visits and daily schedule |
-| Customer | [/unternehmen/demo/konto](https://taskservice.smarbiz.sbs/unternehmen/demo/konto) | Customer's own requests |
+| Company administrator | [/unternehmen/qa-inspection-4e044cc42c/betrieb](https://taskservice.smarbiz.sbs/unternehmen/qa-inspection-4e044cc42c/betrieb) | Service overview and queues |
+| Technician | [/unternehmen/qa-inspection-4e044cc42c/technik](https://taskservice.smarbiz.sbs/unternehmen/qa-inspection-4e044cc42c/technik) | Assigned visits and daily schedule |
+| Customer | [/unternehmen/qa-inspection-4e044cc42c/konto](https://taskservice.smarbiz.sbs/unternehmen/qa-inspection-4e044cc42c/konto) | Customer's own requests |
 
-For steps that change records, switch to the approved isolated tenant. Keep the same request reference from intake through download. Prepare the equipment, instrument and qualified reviewer in advance. Use separate authorized sessions for submission, independent review and publication.
+For steps that change records, create a new fictional request within the approved presentation tenant. Keep the same request reference from intake through download. Preserve the completed reference case for a clearly announced fallback. Prepare the equipment, instrument and qualified reviewer in advance. Use separate authorized sessions for submission, independent review and publication.
 
 Use the existing private operating channel to obtain authorized demo credentials. The platform account uses its enrolled authenticator. The [verified recovery run](https://github.com/hsdarestani/publisher/actions/runs/48106753185) checked sign-in after the password rotation. Prepare a fresh approved rehearsal fixture before the meeting and retain its reference in the presenter notes. Acceptance fixtures are retired after the run.
 

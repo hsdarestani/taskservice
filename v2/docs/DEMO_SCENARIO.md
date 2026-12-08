@@ -1,6 +1,17 @@
 # TaskService synthetic demonstration
 
-Use the [company-specific synthetic demo](https://taskservice.smarbiz.sbs/unternehmen/demo) for branded service discovery and authorized fixture accounts. The product website at the canonical root presents a separate demo chooser with role-specific entry points after the product-site release is verified. The demo holds external mail. Use the enabled disposable fixture for the inspection portion. The [acceptance matrix](RELEASE_ACCEPTANCE_MATRIX.md) identifies which revision and environment verified each path.
+Start at the [product website](https://taskservice.smarbiz.sbs/) and open the [company-specific synthetic demo](https://taskservice.smarbiz.sbs/unternehmen/demo) for branded service discovery. [Publisher 48018694428](https://github.com/hsdarestani/publisher/actions/runs/48018694428) verified the deployed revision, the public role links and the isolated native-session journey. External mail and Push remain held. Use an enabled disposable fixture for the inspection portion. The [acceptance matrix](RELEASE_ACCEPTANCE_MATRIX.md) records the evidence for each path.
+
+Prepare these four browser profiles before the walkthrough. The public tenant page is the entry for service discovery. The customer account is the authenticated workspace for appointments and documents.
+
+| Profile | Demo entry | First verified screen |
+| --- | --- | --- |
+| Platform operator | [/plattform](https://taskservice.smarbiz.sbs/plattform) | Platform overview after MFA |
+| Company administrator | [/unternehmen/demo/betrieb](https://taskservice.smarbiz.sbs/unternehmen/demo/betrieb) | Service overview and queues |
+| Technician | [/unternehmen/demo/technik](https://taskservice.smarbiz.sbs/unternehmen/demo/technik) | Assigned visits and daily schedule |
+| Customer | [/unternehmen/demo/konto](https://taskservice.smarbiz.sbs/unternehmen/demo/konto) | Customer's own requests |
+
+For steps that change records, switch to the approved isolated tenant. Keep the same request reference from intake through download. Prepare the equipment, instrument and qualified reviewer in advance. Use separate authorized sessions for submission, independent review and publication.
 
 | Step | Persona and action | Observable result |
 | --- | --- | --- |
@@ -14,4 +25,4 @@ Use the [company-specific synthetic demo](https://taskservice.smarbiz.sbs/untern
 | 8 | Exchange a synthetic ticket message and show the customer's notification preference | The message persists. The demo holds external delivery. |
 | 9 | Review platform audit, request history and a denied cross-tenant read. Retire the isolated demonstration tenant | Audit shows the recorded actions and the retired tenant no longer serves the request. |
 
-Publisher runs a single-request acceptance journey against the hosted isolated tenant with application-native sessions. The [V2 validation workflow](../../.github/workflows/taskservice-v2.yml) exercises the joined browser journey through all four portals on disposable PostgreSQL and publishes the 390, 768, 1024 and 1440 px Chromium review artifacts. The [acceptance matrix](RELEASE_ACCEPTANCE_MATRIX.md) records the exact runs and physical-device and delivery gaps. Use synthetic records throughout.
+Publisher runs a single-request acceptance journey against the hosted isolated tenant with application-native sessions. The [V2 validation workflow](../../.github/workflows/taskservice-v2.yml) exercises the joined browser journey through all four portals on disposable PostgreSQL. Record the deployed revision, request reference, role, action and observed result for each live browser step. Capture presentation views with synthetic records only. The [acceptance matrix](RELEASE_ACCEPTANCE_MATRIX.md) records the exact runs and physical-device and delivery gaps.

@@ -359,7 +359,7 @@ with sync_playwright() as p:
     company_chat.get_by_role("button", name="Nachricht senden", exact=True).click()
     expect(company_chat.get_by_text("Synthetische Einsatzbesprechung im Unternehmen", exact=True)).to_be_visible()
     rp.get_by_role("link", name="Übersicht", exact=True).click()
-    queue = rp.get_by_label("Vorgangsliste")
+    queue = rp.get_by_role("combobox", name="Vorgangsliste")
     expect(queue).to_be_visible()
     with rp.expect_response(lambda response: "queue=dispatch" in response.url) as dispatch_list:
         queue.select_option("dispatch")

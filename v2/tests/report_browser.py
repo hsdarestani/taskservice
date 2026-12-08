@@ -552,7 +552,7 @@ with sync_playwright() as playwright:
             } catch (error) { return error.message; }
         }""")
         raise AssertionError(f"The TaskService service worker did not activate: {diagnostic}")
-    assert page.evaluate("new URL(navigator.serviceWorker.controller.scriptURL).searchParams.get('version')") == "3"
+    assert page.evaluate("navigator.serviceWorker.controller.scriptURL") == worker.url
     context.set_offline(True)
     page.reload(wait_until="domcontentloaded")
     expect(page.get_by_role("heading", name="Keine Internetverbindung")).to_be_visible()

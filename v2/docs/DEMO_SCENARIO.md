@@ -13,6 +13,8 @@ Prepare these four browser profiles before the walkthrough. The public tenant pa
 
 For steps that change records, switch to the approved isolated tenant. Keep the same request reference from intake through download. Prepare the equipment, instrument and qualified reviewer in advance. Use separate authorized sessions for submission, independent review and publication.
 
+Use the existing private operating channel to obtain authorized demo credentials. The platform account uses its enrolled authenticator. The [verified recovery run](https://github.com/hsdarestani/publisher/actions/runs/48106753185) checked sign-in after the password rotation. Prepare a fresh approved rehearsal fixture before the meeting and retain its reference in the presenter notes. Acceptance fixtures are retired after the run.
+
 | Step | Persona and action | Observable result |
 | --- | --- | --- |
 | 1 | Platform operator provisions a synthetic electrical service company and reviews its branding, catalog and effective feature policies | Role-specific platform dashboard, audit record and scoped controls |

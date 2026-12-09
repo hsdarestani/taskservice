@@ -101,7 +101,7 @@ export function NativeLogin({ session }: { session: Session }) {
       <label>{t("E-Mail-Adresse")}<input required name="email" type="email" maxLength={254} autoComplete="username"
         readOnly={mode === 'setup' && !!setupKey}/></label>
       <label>{t(mode === 'setup' ? "Einrichtungspasswort" : "Passwort")}<input required name="password" type="password"
-        minLength={mode === 'setup' ? 32 : mode === 'register' ? 12 : undefined} maxLength={128}
+        minLength={mode === 'setup' || mode === 'register' ? 12 : undefined} maxLength={128}
         readOnly={mode === 'setup' && !!setupKey}
         autoComplete={mode === 'setup' ? 'off' : mode === 'register' ? 'new-password' : 'current-password'}/></label>
       {mode === 'register' && <p className="muted">{t("Mindestens 12 Zeichen. Verwende ein Passwort, das du für kein anderes Konto nutzt.")}</p>}

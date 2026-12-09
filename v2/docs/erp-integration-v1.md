@@ -1,6 +1,6 @@
 # ERP integration v1
 
-The [OpenAPI contract](erp-api-v1.yaml) and [synthetic connector](../samples/ErpConnector/smoke.mjs) cover S-01 through S-04. The contract is provisional pending ZIEMER approval. Use an isolated environment for the connector. It creates a company, installation and portal with synthetic identifiers and leaves them available for inspection.
+The [OpenAPI contract](erp-api-v1.yaml) and [synthetic connector](../samples/ErpConnector/smoke.mjs) cover S-01 through S-06. The contract is provisional pending ZIEMER approval. Use an isolated environment for the connector. It creates a company, installation and portal with synthetic identifiers and leaves them available for inspection.
 
 ## Configuration and signing
 
@@ -26,7 +26,7 @@ taskservice-erp-proof-v1
 <nonce in unpadded Base64url>
 ```
 
-Sign with ECDSA SHA-256 and encode the 64-byte IEEE P1363 `r || s` signature as unpadded Base64url. Proofs may be up to 60 seconds old or 30 seconds ahead. A database uniqueness constraint records accepted nonces across API replicas. Send a newly signed proof after a timeout. The response is a five-minute HS256 JWT with type `taskservice-erp-at+jwt`, issuer `Erp__Issuer`, audience `<issuer>/api/erp/v1`, scope `tenants:manage` and the installation as the subject. It also binds the company ID, company revision and key version. ERP tenant operations verify current authorization on each request. Request throttling applies per source IP and API process, with trusted proxy headers handled by the existing proxy configuration.
+Sign with ECDSA SHA-256 and encode the 64-byte IEEE P1363 `r || s` signature as unpadded Base64url. Proofs may be up to 60 seconds old or 30 seconds ahead. A database uniqueness constraint records accepted nonces across API replicas. Send a newly signed proof after a timeout. The response is a five-minute HS256 JWT with type `taskservice-erp-at+jwt`, issuer `Erp__Issuer`, audience `<issuer>/api/erp/v1`, scopes `tenants:manage customers:sync requests:exchange` and the installation as the subject. It also binds the company ID, company revision and key version. ERP tenant operations verify current authorization on each request. Request throttling applies per source IP and API process, with trusted proxy headers handled by the existing proxy configuration.
 
 Provisioning is idempotent on installation and external tenant reference. Reusing the same reference and slug returns the current mapping. A different slug for the same reference or a slug already in use returns `409`. Use the mapped tenant UUID and current revision to update branding. The mapping's external identity and owning installation remain fixed. Authentication and registration denials use generic problem codes. Use a fresh proof for replay or clock errors and reissue a code when the enrollment state calls for it.
 
@@ -44,3 +44,22 @@ With settings supplied through the integration environment, run `node v2/samples
 | S-04 | Idempotent mapped provisioning, tenant reads and guarded branding changes through the shared portal provisioning path | Tenant identifier profile and operator-versus-ERP ownership of portal fields |
 
 Migration `20261209005000_ErpRegistration` follows the Phase 2 edition migration. Preserve registration and ERP company audit data before database downgrade. Customer synchronization, exchange, Relay and document retrieval remain scheduled for later sessions.
+
+## Customer synchronization and request exchange
+
+OpenAPI `1.1.0-provisional` adds `customers:sync` and `requests:exchange` access scopes. All exchange calls use a mapped tenant UUID. Suspension, revocation and key rotation take effect on each call. The existing Integration Inbox feature policy controls the machine exchange and the company administration status view.
+
+| Requirement | Implemented and exercised | Partner decision |
+| --- | --- | --- |
+| S-05 | Atomic batches of up to 50 organizations and 200 contacts. Customer number is tenant-qualified. Contact reference is qualified by its customer. Exact same-revision replays are no-ops, older revisions and conflicting payloads reject the entire batch, and deactivation preserves stored records. | Organization and contact field mappings, source revision generation and identifier normalization. |
+| S-06 | The existing portal outbox queues verified requests. ERP pulls lease requests, acknowledgements bind stable ERP references, and event receipts deduplicate public status and response writes. Customer-authored replies are available by sequence. | ERP import deduplication and recovery procedure, public status mapping and response editorial rules. |
+
+Supply strictly increasing positive revisions for changes to each organization, contact and ERP request. The batch is a partial set of upserts. Omitted contacts stay as they are. Set `active: false` to deactivate a record. Contact data is available for future onboarding and does not create portal accounts or access grants. Matching an email address does not establish a link.
+
+Store an ERP import under the stable `(tenantId, requestId)` key before acknowledging the portal delivery. The same request may be returned after the lease expires, with a new lease ID. The ERP must reuse its existing import and acknowledge the new lease. A lease reserves a request for 60 seconds initially and backs off up to 15 minutes. After eight unacknowledged leases it appears as a failed delivery. Its latest lease can still be acknowledged to reconcile a completed import. Acknowledging a superseded lease or reusing an ERP reference for another request in the same tenant returns `409`.
+
+After acknowledgement the ERP owns the public status. Use the same event UUID and identical body for a retry. The ERP publishes a status, a customer-visible message, or both. The provisional public statuses are `under_review`, `awaiting_customer`, `in_progress`, `completed` and `cancelled`. Set `Erp__Exchange__StatusMap__<external_code>` to `triage`, `awaiting_customer`, `in_progress`, `completed` or `cancelled` when an external code differs. Terminal cases cannot be reopened through this surface. Internal notes, staff conversations and attachments are excluded from the exchange. Existing authorized portal attachment routes remain available.
+
+The full connector smoke requires a synthetic native customer account in the isolated target. Supply its email and password through `TASKSERVICE_ERP_CUSTOMER_EMAIL` and `TASKSERVICE_ERP_CUSTOMER_PASSWORD`. The connector signs in through the existing CSRF-protected customer flow, submits a request after disconnecting, obtains a new ERP token, verifies idempotent delivery and confirms the status and reply using the customer's portal session. Set `TASKSERVICE_ERP_REGISTRATION_ONLY=1` to exercise only the earlier registration flow.
+
+Migration `20261209006000_ErpExchange` extends the outbox, customer data and integration receipt flow. Preserve synchronization state before downgrading after an exchange has occurred.

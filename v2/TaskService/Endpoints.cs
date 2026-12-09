@@ -61,6 +61,7 @@ public static partial class Endpoints
         MapErpApi(app);
         MapTeam(group);
         MapIntegrationInbox(app, group);
+        group.MapGet("/integrations/erp", ReadErpSyncStatus);
     }
 
     internal static async Task<Tenant?> FindTenant(ServiceDb db, string slug, CancellationToken ct) =>
@@ -233,6 +234,7 @@ public static partial class Endpoints
             .SingleOrDefaultAsync(x => x.TenantId == tenant.Id && x.RequestId == id && !x.Cancelled, ct);
         http.Response.Headers.ETag = Tag(request.Revision);
         var ownContact = OwnsRequestContact(http, request);
+        var erpOwned = await ErpOwnsRequest(db, tenant, request.Id, ct);
         return Results.Ok(new
         {
             request.Id, request.Title, request.Description, request.CreatedAt, request.Revision,
@@ -248,7 +250,7 @@ public static partial class Endpoints
             IntakeAnswers = JsonSerializer.Deserialize<RecordedAnswer[]>(request.IntakeAnswersJson, Json),
             ContactName = actor.IsCompany || ownContact ? request.ContactName : null,
             ContactPhone = actor.IsCompany || ownContact ? request.ContactPhone : null,
-            CanCorrectContact = ownContact && ContactCorrectionOpen(request),
+            CanCorrectContact = ownContact && !erpOwned && ContactCorrectionOpen(request),
             Photos = await db.RequestPhotos.Where(x => x.TenantId == tenant.Id && x.RequestId == id && !x.WorkforceOnly)
                 .OrderBy(x => x.Ordinal).Select(x => new { x.Id, x.Ordinal, x.ScanStatus }).ToListAsync(ct),
             History = history.Select(x => new
@@ -261,8 +263,8 @@ public static partial class Endpoints
                 appointment.StartsAt, appointment.EndsAt, appointment.ArrivalStatus, appointment.TimeZone,
                 appointment.UpdatedAt, appointment.CustomerConfirmedAt, appointment.CustomerNote
             },
-            Actions = Workflow.Actions(request, actor, appointment)
-                .Where(action => Workflow.SupportsEditionAction(tenant, action) && (action != "schedule" || priorityVisible))
+            Actions = erpOwned ? [] : Workflow.Actions(request, actor, appointment)
+                .Where(action => Workflow.SupportsEditionAction(tenant, action) && (action != "schedule" || priorityVisible)).ToArray()
         });
     }
 
@@ -334,6 +336,7 @@ public static partial class Endpoints
         Workflow.Record(db, request, actor, "request.created");
         if (native)
         {
+            QueueErpRequest(db, current, request);
             var detail = new Uri(publicBase, $"/unternehmen/{tenant.Slug}/anfragen/{id}");
             Workflow.QueueMail(db, tenant.Id, protection, mail.Address, "Ihre Serviceanfrage ist eingegangen",
                 $"Den aktuellen Stand sehen Sie in Ihrem Kundenkonto: {detail}", holdMail);
@@ -374,6 +377,7 @@ public static partial class Endpoints
         request.State = "verified";
         request.Revision++;
         Workflow.Record(db, request, new(key, null), "request.claimed");
+        QueueErpRequest(db, tenant, request);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         return Results.NoContent();
@@ -394,6 +398,8 @@ public static partial class Endpoints
         var actor = await Actor.Read(db, tenant, http, ct);
         if (await FindRequest(db, tenant, id, ct) is not { } request || !actor.CanRead(request))
             return ApiProblem.NotFound();
+        if (await ErpOwnsRequest(db, tenant, request.Id, ct))
+            return ApiProblem.Error(409, "erp_request_owned", "Der ERP-Arbeitsbereich verwaltet den Status dieser Anfrage.");
         var tag = http.Request.Headers.IfMatch.ToString();
         if (string.IsNullOrEmpty(tag))
             return ApiProblem.Error(428, "precondition_required", "Bitte laden Sie den aktuellen Stand des Vorgangs.");
@@ -618,7 +624,10 @@ public static partial class Endpoints
         if (await db.Commands.FindAsync([tenant.Id, actor.Key, operation, key], ct) is { } previous)
             return Replay(http, previous, fingerprint);
         var message = new Message(tenant.Id, requestId, channel, actor.Membership?.Name ?? "Kunde",
-            body.Body.Trim(), DateTimeOffset.UtcNow);
+            body.Body.Trim(), DateTimeOffset.UtcNow)
+        {
+            CustomerOrigin = tenant.Company.Edition == Editions.Erp && channel == "customer" && !IdentitySessions.IsWorkforce(http.User)
+        };
         db.Messages.Add(message);
         db.Audit.Add(new(tenant.Id, Guid.NewGuid(), actor.Key, "message.created", requestId ?? tenant.Id, message.SentAt));
         await db.SaveChangesAsync(ct);

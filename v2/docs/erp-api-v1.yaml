@@ -1,9 +1,9 @@
 openapi: 3.1.0
 info:
   title: TaskService ERP Integration API
-  version: 1.0.0-provisional
+  version: 1.1.0-provisional
   description: >-
-    S-01 through S-04. This HTTPS contract is provisional pending partner approval.
+    S-01 through S-06. This HTTPS contract is provisional pending partner approval.
     Machine credentials are configured per management scope. ERP bearer tokens grant
     tenant operations for a single registered installation. See erp-integration-v1.md
     for proof bytes, credentials, retry behavior and deployment configuration.
@@ -192,7 +192,7 @@ paths:
                   accessToken: {type: string}
                   tokenType: {const: Bearer}
                   expiresIn: {const: 300, description: Lifetime in seconds.}
-                  scope: {const: 'tenants:manage'}
+                  scope: {const: 'tenants:manage customers:sync requests:exchange'}
         default: {$ref: '#/components/responses/Error'}
   /api/erp/v1/tenants:
     get:
@@ -256,11 +256,157 @@ paths:
       responses:
         '200': {$ref: '#/components/responses/Tenant'}
         default: {$ref: '#/components/responses/Error'}
+  /api/erp/v1/tenants/{tenantId}/customers/sync:
+    parameters: [{$ref: '#/components/parameters/TenantId'}]
+    post:
+      operationId: syncCustomers
+      description: Requires customers:sync. Applies an atomic batch with independent customer and contact source revisions.
+      security: [{ErpBearer: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CustomerBatch'}
+            example:
+              customers:
+                - customerNumber: '00042'
+                  revision: 1
+                  name: Synthetic Service Customer
+                  active: true
+                  contacts:
+                    - {contactReference: contact-01, revision: 1, name: Synthetic Contact, email: customer@example.invalid, active: true}
+      responses:
+        '200':
+          description: Counts of applied records. An exact replay applies zero records.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [customersApplied, contactsApplied]
+                properties:
+                  customersApplied: {type: integer, minimum: 0}
+                  contactsApplied: {type: integer, minimum: 0}
+        default: {$ref: '#/components/responses/Error'}
+  /api/erp/v1/tenants/{tenantId}/requests/pull:
+    parameters: [{$ref: '#/components/parameters/TenantId'}]
+    post:
+      operationId: leaseRequests
+      description: Requires requests:exchange. Claims a bounded batch of verified open portal requests for delivery.
+      security: [{ErpBearer: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                limit: {type: integer, minimum: 1, maximum: 50, default: 20}
+            example: {limit: 10}
+      responses:
+        '200':
+          description: A leased page. The id identifies the request across all delivery attempts.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/Delivery'}}
+        default: {$ref: '#/components/responses/Error'}
+  /api/erp/v1/tenants/{tenantId}/requests/{requestId}/acknowledge:
+    parameters: [{$ref: '#/components/parameters/TenantId'}, {$ref: '#/components/parameters/RequestId'}]
+    post:
+      operationId: acknowledgeRequest
+      description: Requires requests:exchange. Binds an ERP reference to the current delivery lease.
+      security: [{ErpBearer: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [leaseId, externalReference]
+              properties:
+                leaseId: {$ref: '#/components/schemas/Id'}
+                externalReference: {$ref: '#/components/schemas/ExternalReference'}
+            example: {leaseId: 12345678-2222-4222-8222-222222222222, externalReference: ERP-REQUEST-0001}
+      responses:
+        '200':
+          description: Receipt for the initial acknowledgement or a matching replay.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [requestId, externalReference, acknowledgedAt]
+                properties:
+                  requestId: {$ref: '#/components/schemas/Id'}
+                  externalReference: {$ref: '#/components/schemas/ExternalReference'}
+                  acknowledgedAt: {type: string, format: date-time}
+        default: {$ref: '#/components/responses/Error'}
+  /api/erp/v1/tenants/{tenantId}/requests/{requestId}/updates:
+    parameters: [{$ref: '#/components/parameters/TenantId'}, {$ref: '#/components/parameters/RequestId'}]
+    post:
+      operationId: applyRequestUpdate
+      description: Requires requests:exchange. Applies a newer public status and/or appends a customer-visible response.
+      security: [{ErpBearer: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/RequestUpdate'}
+            example:
+              eventId: 33333333-3333-4333-8333-333333333333
+              revision: 1
+              externalReference: ERP-REQUEST-0001
+              status: in_progress
+              customerResponse: We have accepted your service request.
+      responses:
+        '200':
+          description: The event was applied or matched a previously applied event exactly.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [eventId, disposition]
+                properties:
+                  eventId: {$ref: '#/components/schemas/Id'}
+                  disposition: {enum: [applied, duplicate]}
+        default: {$ref: '#/components/responses/Error'}
+  /api/erp/v1/tenants/{tenantId}/requests/{requestId}/replies:
+    parameters: [{$ref: '#/components/parameters/TenantId'}, {$ref: '#/components/parameters/RequestId'}]
+    get:
+      operationId: listCustomerReplies
+      description: Requires requests:exchange. Returns customer-originated messages in the acknowledged request's customer conversation.
+      security: [{ErpBearer: []}]
+      parameters:
+        - {name: after, in: query, schema: {type: integer, format: int64, minimum: 0}}
+      responses:
+        '200':
+          description: Up to 50 customer messages with an optional cursor for the next page.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [sequence, body, sentAt]
+                      properties:
+                        sequence: {type: integer, format: int64}
+                        body: {type: string}
+                        sentAt: {type: string, format: date-time}
+                  next: {type: [integer, 'null'], format: int64}
+        default: {$ref: '#/components/responses/Error'}
 components:
   securitySchemes:
     ManagementBearer: {type: http, scheme: bearer, bearerFormat: 'keyId.secret'}
     ErpBearer: {type: http, scheme: bearer, bearerFormat: JWT}
   parameters:
+    TenantId: {name: tenantId, in: path, required: true, schema: {$ref: '#/components/schemas/Id'}}
+    RequestId: {name: requestId, in: path, required: true, schema: {$ref: '#/components/schemas/Id'}}
     CompanyId: {name: companyId, in: path, required: true, schema: {$ref: '#/components/schemas/Id'}}
     InstallationId: {name: installationId, in: path, required: true, schema: {$ref: '#/components/schemas/Id'}}
     After: {name: after, in: query, schema: {$ref: '#/components/schemas/Id'}, description: The previous page cursor.}
@@ -362,3 +508,68 @@ components:
         status: {type: integer}
         detail: {type: string}
         code: {type: string}
+    CustomerBatch:
+      type: object
+      additionalProperties: false
+      required: [customers]
+      properties:
+        customers:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items: {$ref: '#/components/schemas/Customer'}
+          description: At most 200 contacts across the batch. Omitted contacts keep their current state.
+    Customer:
+      type: object
+      additionalProperties: false
+      required: [customerNumber, revision, name, active]
+      properties:
+        customerNumber: {$ref: '#/components/schemas/ExternalReference'}
+        revision: {$ref: '#/components/schemas/Revision'}
+        name: {type: string, minLength: 1, maxLength: 160}
+        active: {type: boolean}
+        contacts:
+          type: array
+          maxItems: 200
+          items:
+            type: object
+            additionalProperties: false
+            required: [contactReference, revision, name, active]
+            properties:
+              contactReference: {$ref: '#/components/schemas/ExternalReference'}
+              revision: {$ref: '#/components/schemas/Revision'}
+              name: {type: string, minLength: 1, maxLength: 160}
+              email: {type: [string, 'null'], maxLength: 254}
+              active: {type: boolean}
+    Delivery:
+      type: object
+      required: [id, title, description, createdAt, serviceCategory, contact, intakeAnswers, leaseId, attempt, leaseUntil]
+      properties:
+        id: {$ref: '#/components/schemas/Id'}
+        title: {type: string}
+        description: {type: string}
+        createdAt: {type: string, format: date-time}
+        serviceCategory: {type: [string, 'null']}
+        contact:
+          type: object
+          properties:
+            contactName: {type: [string, 'null']}
+            contactEmail: {type: string}
+            contactPhone: {type: [string, 'null']}
+        intakeAnswers:
+          type: array
+          items: {type: object}
+        leaseId: {$ref: '#/components/schemas/Id'}
+        attempt: {type: integer, minimum: 1, maximum: 8}
+        leaseUntil: {type: string, format: date-time}
+    RequestUpdate:
+      type: object
+      additionalProperties: false
+      required: [eventId, revision, externalReference]
+      anyOf: [{required: [status]}, {required: [customerResponse]}]
+      properties:
+        eventId: {$ref: '#/components/schemas/Id'}
+        revision: {$ref: '#/components/schemas/Revision'}
+        externalReference: {$ref: '#/components/schemas/ExternalReference'}
+        status: {type: string, pattern: '^[A-Za-z0-9_-]{1,64}$'}
+        customerResponse: {type: string, minLength: 1, maxLength: 2000}

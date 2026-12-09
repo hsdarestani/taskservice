@@ -17,6 +17,12 @@ internal static class ErpAuthentication
     public const string Management = "ErpManagement";
     public const string Access = "ErpAccess";
     public const string TenantScope = "tenants:manage";
+    public const string CustomerScope = "customers:sync";
+    public const string RequestScope = "requests:exchange";
+    public const string AccessScopes = TenantScope + " " + CustomerScope + " " + RequestScope;
+
+    public static bool HasScope(ClaimsPrincipal principal, string scope) =>
+        principal.FindFirst("scope")?.Value.Split(' ', StringSplitOptions.RemoveEmptyEntries).Contains(scope, StringComparer.Ordinal) == true;
     public const int AccessLifetime = 300;
     public const int ProofLifetime = 60;
     public const int ProofFutureSkew = 30;
@@ -85,7 +91,7 @@ internal static class ErpAuthentication
         Claims = new Dictionary<string, object>
         {
             ["sub"] = installationId.ToString("D"), ["company_id"] = companyId.ToString("D"),
-            ["key_version"] = keyVersion, ["company_revision"] = companyRevision, ["scope"] = TenantScope
+            ["key_version"] = keyVersion, ["company_revision"] = companyRevision, ["scope"] = AccessScopes
         }
     });
 

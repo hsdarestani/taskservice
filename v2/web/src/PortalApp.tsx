@@ -705,12 +705,45 @@ function Dashboard({ company, session, portal }: { company: Company; session: Se
       </Panel>}
       <CompanyPrivacyCases endpoint={api+'/privacy/cases'} token={session.csrfToken} requestPath={base+'/betrieb/anfragen'}/>
     </>}
+    {isCompany && company.integrationsAvailable && company.edition === 'erp' && company.role === 'admin' &&
+      section === 'integrations' && <ErpSyncStatus/>}
     {isCompany && company.integrationsAvailable && section === 'integrations' && <IntegrationInbox/>}
     {isCompany && company.integrationsAvailable && company.role === 'admin' && section === 'integrations' && <IntegrationMappings api={api} token={session.csrfToken} requestPath={base + '/betrieb/anfragen'}/>}
     {isCompany && company.outboundIntegrationsAvailable && section === 'integrations' && <OutboundIntegrationStatus token={session.csrfToken}/>}
     {isCompany && company.role === 'admin' && section === 'edition' && <CompanyEdition path={api}/>}
     {section === 'conversations' && company.companyRoomAvailable && <div id="conversations"><Chat session={session} channel="company" title="Unternehmenschat"/></div>}
   </>;
+}
+
+function ErpSyncStatus() {
+  const {t, locale} = useOwnerLocale();
+  const en = locale === 'en';
+  const [revision, refresh] = useState(0);
+  const result = useLoad<{ mapped: boolean; customers: number; contacts: number; pending: number; acknowledged: number;
+    failedDeliveries: number; failedOperations: number; lastSuccessAt?: string; lastFailureCode?: string; lastFailureAt?: string }>(
+    api + '/integrations/erp', revision);
+  if (result.status === 404) return null;
+  const data = result.data;
+  return <section className="panel" aria-labelledby="erp-sync-title">
+    <div className="section-line"><h2 id="erp-sync-title">{en ? 'ERP synchronization' : 'ERP-Synchronisierung'}</h2>
+      <button className="text-button" onClick={() => refresh(value => value + 1)}>{t('Aktualisieren')}</button></div>
+    <Notice text={result.error}/>
+    {data && <>
+      {!data.mapped && <p className="muted">{en ? 'This portal has no ERP tenant mapping.' : 'Dieses Portal hat keine ERP-Mandantenzuordnung.'}</p>}
+      <p>{en ? 'Last successful synchronization' : 'Letzte erfolgreiche Synchronisierung'}{' · '}
+        <strong>{data.lastSuccessAt ? date(data.lastSuccessAt) : en ? 'None yet' : 'Noch keine'}</strong></p>
+      <dl className="workspace-metrics outbound-delivery-metrics">
+        <div><dt>{en ? 'Customers' : 'Kunden'}</dt><dd>{data.customers}</dd></div>
+        <div><dt>{en ? 'Contacts' : 'Kontakte'}</dt><dd>{data.contacts}</dd></div>
+        <div><dt>{en ? 'Pending requests' : 'Offene Übertragungen'}</dt><dd>{data.pending}</dd></div>
+        <div><dt>{en ? 'Acknowledged requests' : 'Bestätigte Übertragungen'}</dt><dd>{data.acknowledged}</dd></div>
+        <div><dt>{en ? 'Failed deliveries' : 'Fehlgeschlagene Übertragungen'}</dt><dd>{data.failedDeliveries}</dd></div>
+        <div><dt>{en ? 'Failed operations' : 'Fehlgeschlagene Vorgänge'}</dt><dd>{data.failedOperations}</dd></div>
+      </dl>
+      {data.lastFailureCode && data.lastFailureAt && <p className="muted">{en ? 'Last failure' : 'Letzter Fehler'}{' · '}
+        {data.lastFailureCode}{' · '}{date(data.lastFailureAt)}</p>}
+    </>}
+  </section>;
 }
 
 function IntegrationInbox() {

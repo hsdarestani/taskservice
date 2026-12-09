@@ -109,7 +109,7 @@ public sealed partial class PlatformTests
         Assert.Single(proofs, response => response.StatusCode == HttpStatusCode.Unauthorized);
         var token = await ReadErpJson(Assert.Single(proofs, response => response.IsSuccessStatusCode), HttpStatusCode.OK);
         Assert.Equal(300, token.GetProperty("expiresIn").GetInt32());
-        Assert.Equal("tenants:manage", token.GetProperty("scope").GetString());
+        Assert.Equal(ErpAuthentication.AccessScopes, token.GetProperty("scope").GetString());
         erp.DefaultRequestHeaders.Authorization = new("Bearer", token.GetProperty("accessToken").GetString());
         using var bearer = host.CreateClient(clientOptions);
         Assert.Equal(HttpStatusCode.Unauthorized, (await erp.GetAsync(ManagementApi)).StatusCode);

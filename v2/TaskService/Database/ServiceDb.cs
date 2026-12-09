@@ -152,6 +152,7 @@ public sealed record History(Guid TenantId, Guid RequestId, int Revision, string
 public sealed record Message(Guid TenantId, Guid? RequestId, string Channel, string Author, string Body, DateTimeOffset SentAt)
 {
     public long Sequence { get; set; }
+    public bool CustomerOrigin { get; init; }
 }
 public sealed record Audit(Guid TenantId, Guid Id, string Actor, string Action, Guid ObjectId, DateTimeOffset At);
 public sealed record Command(Guid TenantId, string Actor, string Operation, string Key, byte[] Fingerprint,
@@ -159,6 +160,7 @@ public sealed record Command(Guid TenantId, string Actor, string Operation, stri
 public sealed record Outbox(Guid TenantId, Guid Id, string Kind, string Payload, DateTimeOffset AvailableAt)
 {
     public DateTimeOffset AvailableAt { get; set; } = AvailableAt;
+    public Guid? ErpRequestId { get; init; }
     public Guid? LeaseId { get; set; }
     public DateTimeOffset? LeasedUntil { get; set; }
     public int Attempts { get; set; }

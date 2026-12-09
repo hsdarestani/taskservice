@@ -177,8 +177,13 @@ builder.Services.AddAuthorization(options =>
 {
     options.AddPolicy(ErpAuthentication.Management, policy => policy.AddAuthenticationSchemes(ErpAuthentication.Management)
         .RequireAuthenticatedUser().RequireClaim("management_scope"));
-    options.AddPolicy(ErpAuthentication.Access, policy => policy.AddAuthenticationSchemes(ErpAuthentication.Access)
-        .RequireAuthenticatedUser().RequireClaim("scope", ErpAuthentication.TenantScope));
+    foreach (var (policyName, scope) in new[]
+    {
+        (ErpAuthentication.Access, ErpAuthentication.TenantScope), (ErpAuthentication.CustomerScope, ErpAuthentication.CustomerScope),
+        (ErpAuthentication.RequestScope, ErpAuthentication.RequestScope)
+    })
+        options.AddPolicy(policyName, policy => policy.AddAuthenticationSchemes(ErpAuthentication.Access)
+            .RequireAuthenticatedUser().RequireAssertion(context => ErpAuthentication.HasScope(context.User, scope)));
 });
 
 var app = builder.Build();

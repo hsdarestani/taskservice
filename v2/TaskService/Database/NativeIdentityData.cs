@@ -46,6 +46,8 @@ public sealed class NativeAccount
     public long? LastTotpStep { get; set; }
     public int Failures { get; set; }
     public DateTimeOffset? LockUntil { get; set; }
+    public string? SetupPasswordHash { get; set; }
+    public DateTimeOffset? SetupExpiresAt { get; set; }
 }
 
 public sealed record NativeSession(Guid Id, Guid AccountId, bool Workforce, DateTimeOffset ExpiresAt)

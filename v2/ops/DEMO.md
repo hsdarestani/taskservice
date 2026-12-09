@@ -39,6 +39,24 @@ Feed a permission-0600 JSON file via standard input to the image's
 account requires a TOTP seed. Set `Identity__RecoveryMode=external` with an
 approved HTTPS recovery URL only when a working recovery integration exists.
 
+The manually dispatched Publisher Super Admin bootstrap uses the same
+operator and shared key volume. For a new operator, choose **enroll** and set a
+unique, randomly generated setup password of at least 32 characters. Within
+one hour after the successful run, use
+`/anmelden?mode=workforce&setup=1&returnTo=%2Fplattform` over HTTPS. Enter the
+address and setup password, add the displayed key as a time-based entry in
+your own authenticator, and confirm with its code and a different password.
+Sign in with the new password and a fresh code. The setup password grants no
+session and is invalidated on confirmation. The operator creates a new
+account only if its address is unused.
+
+Choose **recover** only for an existing platform operator whose authenticator
+is available. This rotates the password and revokes existing sessions while
+preserving the authenticator. Each bootstrap operation is audited, and this
+one-time workflow rejects further operations after a successful change. Once
+sign-in is verified, delete both bootstrap secrets in Publisher and disable
+the workflow.
+
 ```sh
 docker compose -p taskservice -f compose.yaml -f compose-lowmem.experimental.yaml \
   run --rm -T -e DataProtection__KeyDirectory=/var/lib/taskservice/keys \

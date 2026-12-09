@@ -44,6 +44,7 @@ public static class NativeIdentity
             .AddEndpointFilter<CsrfFilter>();
         auth.MapPost("/register", Register).WithMetadata(new RequestSizeLimitAttribute(4096));
         auth.MapPost("/login", Login).WithMetadata(new RequestSizeLimitAttribute(4096));
+        auth.MapPost("/platform-setup", SetUpPlatform).WithMetadata(new RequestSizeLimitAttribute(4096));
         auth.MapGet("/recovery", (IConfiguration config) => RecoveryAvailable(config)
             ? Results.Ok(new { url = config["Identity:RecoveryUrl"] })
             : Results.Ok(new { message = RecoveryMessage }));
@@ -88,7 +89,7 @@ public static class NativeIdentity
                 $"SELECT * FROM ts.native_accounts WHERE email={email} FOR UPDATE").ToListAsync(ct);
             var account = matches.SingleOrDefault();
             var password = Hasher.VerifyHashedPassword(account ?? Unlisted, account?.PasswordHash ?? DummyHash, input.Password);
-            if (account is null || account.LockUntil > now)
+            if (account is null || account.LockUntil > now || account.SetupExpiresAt is not null)
                 return InvalidCredentials();
 
             var passwordValid = password != PasswordVerificationResult.Failed;
@@ -100,12 +101,7 @@ public static class NativeIdentity
             var mfaRequired = input.Workforce && account.TotpCipher is not null && !demoPasswordOnly;
             if (!passwordValid || !allowedRealm || mfaRequired && matchedStep is null)
             {
-                if (account.LockUntil is not null)
-                    account.Failures = 0;
-                if (++account.Failures >= 5)
-                    account.LockUntil = now.AddMinutes(10);
-                else
-                    account.LockUntil = null;
+                RecordFailure(account, now);
                 await db.SaveChangesAsync(ct);
                 await tx.CommitAsync(ct);
                 return InvalidCredentials();
@@ -149,6 +145,96 @@ public static class NativeIdentity
             PasswordSlots.Release();
         }
     }
+
+    private static async Task<IResult> SetUpPlatform(PlatformSetup input, HttpContext http, ServiceDb db,
+        IDataProtectionProvider protection, CancellationToken ct)
+    {
+        http.Response.Headers.CacheControl = "no-store";
+        if (!http.Request.IsHttps)
+            return ApiProblem.Denied();
+        if (NormalizeEmail(input.Email) is not { } email || input.Password is not { Length: >= 32 and <= 128 })
+            return InvalidCredentials();
+        if (!PasswordSlots.Wait(0))
+            return Results.StatusCode(429);
+        try
+        {
+            var now = DateTimeOffset.UtcNow;
+            await using var tx = await db.Database.BeginTransactionAsync(ct);
+            var accounts = await db.NativeAccounts.FromSqlInterpolated(
+                $"SELECT * FROM ts.native_accounts WHERE email={email} FOR UPDATE").ToListAsync(ct);
+            var account = accounts.SingleOrDefault();
+            var password = Hasher.VerifyHashedPassword(account ?? Unlisted, account?.SetupPasswordHash ?? DummyHash,
+                input.Password);
+            if (account is not { PlatformAdmin: true, Workforce: true, SetupPasswordHash: not null,
+                    SetupExpiresAt: { } expires, TotpCipher: { } encrypted } || expires <= now || account.LockUntil > now)
+                return InvalidCredentials();
+            var passwordValid = password != PasswordVerificationResult.Failed;
+            if (passwordValid && input.Code is null && input.NewPassword is null)
+                return Results.Ok(new { key = SetupKey(protection, encrypted) });
+            if (passwordValid && (!ValidPassword(input.NewPassword) || input.NewPassword == input.Password))
+                return ApiProblem.Error(422, "invalid_setup_password",
+                    "Wähle ein neues Passwort mit 12 bis 128 Zeichen, das sich vom Einrichtungspasswort unterscheidet.");
+            var step = passwordValid ? VerifyTotp(protection, encrypted, input.Code, null, now) : null;
+            if (step is null)
+            {
+                RecordFailure(account, now);
+                await db.SaveChangesAsync(ct);
+                await tx.CommitAsync(ct);
+                return InvalidCredentials();
+            }
+
+            account.PasswordHash = HashPassword(account, input.NewPassword!);
+            account.LastTotpStep = step;
+            account.SetupPasswordHash = null;
+            account.SetupExpiresAt = null;
+            account.Failures = 0;
+            account.LockUntil = null;
+            await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+            return Results.NoContent();
+        }
+        finally
+        {
+            PasswordSlots.Release();
+        }
+    }
+
+    private static void RecordFailure(NativeAccount account, DateTimeOffset now)
+    {
+        if (account.LockUntil is not null)
+            account.Failures = 0;
+        account.LockUntil = ++account.Failures >= 5 ? now.AddMinutes(10) : null;
+    }
+
+    private static string SetupKey(IDataProtectionProvider protection, string encrypted)
+    {
+        const string alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+        var secret = Convert.FromHexString(TotpProtector(protection).Unprotect(encrypted));
+        try
+        {
+            // The operator generates 160 bits, so the Base32 key needs no padding.
+            var key = new StringBuilder(32);
+            var buffer = 0;
+            var bits = 0;
+            foreach (var value in secret)
+            {
+                buffer = (buffer << 8) | value;
+                bits += 8;
+                while (bits >= 5)
+                {
+                    bits -= 5;
+                    key.Append(alphabet[(buffer >> bits) & 31]);
+                }
+            }
+            return key.ToString();
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(secret);
+        }
+    }
+
+    private sealed record PlatformSetup(string? Email, string? Password, string? Code, string? NewPassword);
 
     internal static async Task ValidateCookie(CookieValidatePrincipalContext context, bool workforce)
     {

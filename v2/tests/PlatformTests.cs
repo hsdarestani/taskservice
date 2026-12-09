@@ -789,6 +789,56 @@ public sealed class PlatformTests(Lab lab, ITestOutputHelper output) : IClassFix
     }
 
     [Fact]
+    public async Task PlatformBootstrapRequiresEnrollmentAndFreshTotpBeforePrivilegedLogin()
+    {
+        const string email = "owner-bootstrap@example.invalid";
+        const string password = "Synthetic-Setup-Password-Only-2026!";
+        const string permanent = "Synthetic-Permanent-Password-Only!";
+        const string setup = "/api/v1/auth/platform-setup";
+        const string login = "/api/v1/auth/login";
+        using var environment = new TestEnvironment(new()
+        {
+            ["Identity__Mode"] = "native", ["Demo__Enabled"] = "true", ["Identity__DemoPasswordOnly"] = "true",
+            ["Mail__DeliveryMode"] = "disabled"
+        });
+        await using var host = lab.IsolatedHost().WithWebHostBuilder(web => web.ConfigureServices(services =>
+            services.PostConfigure<AuthenticationOptions>(o => o.DefaultAuthenticateScheme = IdentitySessions.Selector)));
+        using var browser = host.CreateClient(new() { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
+        browser.DefaultRequestHeaders.Add(IdentitySessions.ScopeHeader, IdentitySessions.WorkforceClaim);
+
+        var command = new { action = "bootstrap-platform", email, password };
+        await lab.OperateNativeAccount(host.Services, command);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => lab.OperateNativeAccount(host.Services,
+            new { action = "bootstrap-platform", email = "other-platform@example.invalid", password }));
+        Assert.Equal(HttpStatusCode.Forbidden, (await browser.PostAsJsonAsync(setup, new { email, password })).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await lab.Post(browser, login,
+            new { email, password, workforce = true })).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await lab.Post(browser, login, new { email, password })).StatusCode);
+
+        var begin = await lab.Post(browser, setup, new { email, password });
+        Assert.Equal(HttpStatusCode.OK, begin.StatusCode);
+        Assert.True(begin.Headers.CacheControl?.NoStore == true);
+        Assert.False(begin.Headers.Contains("Set-Cookie"));
+        var key = (await begin.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("key").GetString()!;
+        Assert.Matches("^[A-Z2-7]{32}$", key);
+        var bits = string.Concat(key.Select(c =>
+            Convert.ToString("ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".IndexOf(c), 2).PadLeft(5, '0')));
+        var secret = Enumerable.Range(0, 20).Select(i => Convert.ToByte(bits.Substring(i * 8, 8), 2)).ToArray();
+        var slot = DateTimeOffset.UtcNow.ToUnixTimeSeconds() / 30;
+        var confirmation = await lab.Post(browser, setup, new { email, password,
+            newPassword = permanent, code = NativeIdentity.CodeAt(secret, slot) });
+        Assert.Equal(HttpStatusCode.NoContent, confirmation.StatusCode);
+        Assert.False(confirmation.Headers.Contains("Set-Cookie"));
+        Assert.Equal(HttpStatusCode.Unauthorized, (await lab.Post(browser, setup, new { email, password })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await browser.GetAsync("/api/v1/platform/overview")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await lab.Post(browser, login,
+            new { email, password = permanent, workforce = true, code = NativeIdentity.CodeAt(secret, slot) })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await lab.Post(browser, login,
+            new { email, password = permanent, workforce = true, code = NativeIdentity.CodeAt(secret, slot + 1) })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await browser.GetAsync("/api/v1/platform/overview")).StatusCode);
+    }
+
+    [Fact]
     public async Task NativePushIsBoundToCurrentTenantAndSessionAndRetriesEncryptedDelivery()
     {
         const string password = "TaskService-Synthetic-Only-32!";

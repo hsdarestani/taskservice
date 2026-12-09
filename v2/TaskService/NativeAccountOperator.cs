@@ -23,8 +23,7 @@ public static class NativeAccountOperator
         await using var once = bootstrap ? await db.Database.BeginTransactionAsync(ct) : null;
         if (bootstrap)
         {
-            if (command.Role is not null || command.TotpSecretHex is not null || command.Tenant is not null ||
-                command.Action == "bootstrap-platform" && command.Password!.Length < 32)
+            if (command.Role is not null || command.TotpSecretHex is not null || command.Tenant is not null)
                 throw new InvalidOperationException("Invalid platform bootstrap parameters.");
             await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(174202612, 9)", ct);
             if (await db.NativeAccountAudit.AnyAsync(x =>

@@ -58,6 +58,11 @@ public static class ElectricalFeatures
         .. Services.Select(s => new FeatureDefinition(s.Key, s.Label, s.English, s.DefaultEnabled, Intake))
     ];
 
+    public static bool SupportsEdition(Tenant tenant, string feature) => SupportsEdition(tenant.Company.Edition, feature);
+
+    internal static bool SupportsEdition(string edition, string feature) =>
+        edition != Editions.Erp || feature is not (Dispatch or Inspections or ReportProcessing or InvoiceProcessing or Register);
+
     public static bool IsWorkforceScoped(string key) => key is Inspections or Dispatch or Register or Search or
         IntegrationInbox or IntegrationOutbound or ReportProcessing or InvoiceProcessing or CompanyRoom or CompanyHandover;
     public static bool IsWorkforceRole(string role) => role is "admin" or "dispatcher" or "technician";
@@ -88,7 +93,8 @@ public sealed record FeatureDefinition(string Key, string Label, string English,
 
 public sealed record FeaturePolicy(Tenant Tenant, string[] GloballyDisabled, string[] Unlicensed)
 {
-    public bool Available(string key, bool fallback) => !GloballyDisabled.Contains(key) && !Unlicensed.Contains(key) &&
+    public bool Available(string key, bool fallback) => ElectricalFeatures.SupportsEdition(Tenant, key) &&
+        !GloballyDisabled.Contains(key) && !Unlicensed.Contains(key) &&
         ElectricalFeatures.Configured(Tenant, key, fallback);
     public bool AvailableFor(Actor actor, string key, bool fallback) => Available(key, fallback) &&
         (actor.Membership is not { } member || !ElectricalFeatures.IsWorkforceScoped(key) ||

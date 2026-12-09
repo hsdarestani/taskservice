@@ -74,7 +74,7 @@ public static partial class Endpoints
         var actor = await Actor.Read(db, tenant, http, ct);
         if (await FindRequest(db, tenant, id, ct) is not { } request || !actor.CanRead(request))
             return ApiProblem.NotFound();
-        if (CanReadWorkPhotos(actor, request))
+        if (ElectricalFeatures.SupportsEdition(tenant, ElectricalFeatures.ReportProcessing) && CanReadWorkPhotos(actor, request))
             await ScopeWorkPhotos(db, id, ct);
         if (await db.RequestPhotos.FindAsync([tenant.Id, id, photoId], ct) is not { ScanStatus: "clean" } photo ||
             await db.RequestPhotoFiles.FindAsync([tenant.Id, id, photoId], ct) is not { } file ||

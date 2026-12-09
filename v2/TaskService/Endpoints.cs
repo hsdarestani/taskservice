@@ -25,6 +25,7 @@ public static partial class Endpoints
         group.MapGet("/requests/{id:guid}", Request);
         group.MapPost("/requests", Submit).RequireRateLimiting("guest").WithMetadata(new RequestSizeLimitAttribute(1450000));
         group.MapGet("/catalog", ReadCatalog);
+        group.MapGet("/edition", ReadTenantEdition);
         group.MapGet("/requests/{id:guid}/photos/{photoId:guid}", DownloadPhoto);
         group.MapGet("/requests/{id:guid}/work-photos", WorkPhotos);
         group.MapPost("/requests/{id:guid}/work-photos", AddWorkPhoto)
@@ -63,7 +64,7 @@ public static partial class Endpoints
 
     internal static async Task<Tenant?> FindTenant(ServiceDb db, string slug, CancellationToken ct) =>
         slug.Length <= 63
-            ? await db.Tenants.AsNoTracking().SingleOrDefaultAsync(x => x.Slug == slug && x.Active, ct)
+            ? await db.ActiveTenants.AsNoTracking().SingleOrDefaultAsync(x => x.Slug == slug, ct)
             : null;
 
     private static async Task<IResult> TenantManifest(ServiceDb db, string slug, CancellationToken ct)
@@ -97,7 +98,11 @@ public static partial class Endpoints
         var actor = await Actor.Read(db, tenant, http, ct);
         var policy = await ElectricalFeatures.LoadPolicy(db, tenant, ct);
         var documentQueues = await ReadDocumentQueues(db, tenant, actor, policy, ct);
-        return Results.Ok(new { tenant.Slug, tenant.Name, tenant.Accent, tenant.LogoVersion, IntakeAvailable = policy.CanSubmit(null),
+        return Results.Ok(new { tenant.Slug, tenant.Name, tenant.Accent, tenant.LogoVersion, tenant.Company.Edition,
+            TechnicianAvailable = ElectricalFeatures.SupportsEdition(tenant, ElectricalFeatures.Dispatch),
+            ReportsAvailable = ElectricalFeatures.SupportsEdition(tenant, ElectricalFeatures.ReportProcessing),
+            InvoicesAvailable = ElectricalFeatures.SupportsEdition(tenant, ElectricalFeatures.InvoiceProcessing),
+            IntakeAvailable = policy.CanSubmit(null),
             documentQueues = documentQueues.Available,
             HandoverAvailable = actor.Membership?.Role == "admin" && actor.BranchId is null &&
                 policy.AvailableFor(actor, ElectricalFeatures.CompanyHandover, false),
@@ -137,6 +142,7 @@ public static partial class Endpoints
                 : query.Where(x => x.CustomerKey == actor.Key || (technician != null && x.TechnicianId == technician));
         }
         var companyView = view == "staff" && actor.IsCompany;
+        var operational = ElectricalFeatures.SupportsEdition(tenant, ElectricalFeatures.Dispatch);
         var staffPolicy = companyView ? await ElectricalFeatures.LoadPolicy(db, tenant, ct) : null;
         var canUsePriority = staffPolicy?.AvailableFor(actor, ElectricalFeatures.Dispatch, true) == true;
         if (priority is not null)
@@ -191,7 +197,7 @@ public static partial class Endpoints
             .Select(x => new
             {
                 x.Id, x.Title, x.State, x.Priority, x.Revision, x.CreatedAt, x.TechnicianId, x.ServiceCategory,
-                Appointment = db.Appointments.Where(a => a.TenantId == x.TenantId && a.RequestId == x.Id && !a.Cancelled)
+                Appointment = db.Appointments.Where(a => operational && a.TenantId == x.TenantId && a.RequestId == x.Id && !a.Cancelled)
                     .Select(a => new { a.StartsAt, a.EndsAt, a.ArrivalStatus, a.TimeZone }).FirstOrDefault()
             }).ToListAsync(ct);
         return Results.Ok(new
@@ -217,11 +223,12 @@ public static partial class Endpoints
         if (await FindRequest(db, tenant, id, ct) is not { } request || !actor.CanRead(request))
             return ApiProblem.NotFound();
         var staff = actor.IsCompany || actor.IsTechnician && actor.Membership!.Id == request.TechnicianId;
-        var priorityVisible = actor.IsCompany && (await ElectricalFeatures.LoadPolicy(db, tenant, ct))
-            .AvailableFor(actor, ElectricalFeatures.Dispatch, true);
+        var policy = await ElectricalFeatures.LoadPolicy(db, tenant, ct);
+        var operational = ElectricalFeatures.SupportsEdition(tenant, ElectricalFeatures.Dispatch);
+        var priorityVisible = actor.IsCompany && policy.AvailableFor(actor, ElectricalFeatures.Dispatch, true);
         var history = await db.History.AsNoTracking().Where(x => x.TenantId == tenant.Id && x.RequestId == id)
             .OrderBy(x => x.Revision).Select(x => new { x.State, x.At, x.PrivateNote }).ToListAsync(ct);
-        var appointment = await db.Appointments.AsNoTracking()
+        var appointment = !operational ? null : await db.Appointments.AsNoTracking()
             .SingleOrDefaultAsync(x => x.TenantId == tenant.Id && x.RequestId == id && !x.Cancelled, ct);
         http.Response.Headers.ETag = Tag(request.Revision);
         var ownContact = OwnsRequestContact(http, request);
@@ -231,11 +238,11 @@ public static partial class Endpoints
             State = staff ? request.State : Workflow.CustomerState(request.State),
             Priority = priorityVisible ? request.Priority : null,
             CanChangePriority = priorityVisible && CanPrioritize(request),
-            TechnicianId = staff ? request.TechnicianId : null,
+            TechnicianId = staff && operational ? request.TechnicianId : null,
             CanReadInternal = staff,
-            InspectionAvailable = staff && (await ElectricalFeatures.LoadPolicy(db, tenant, ct)).AvailableFor(actor, ElectricalFeatures.Inspections, false),
+            InspectionAvailable = staff && policy.AvailableFor(actor, ElectricalFeatures.Inspections, false),
             InspectionPublicationAvailable = staff ? await CanPublishInspection(db, tenant, actor, ct) :
-                request.CustomerKey == actor.Key && (await ElectricalFeatures.LoadPolicy(db, tenant, ct)).AvailableFor(actor, ElectricalFeatures.Inspections, false),
+                request.CustomerKey == actor.Key && policy.AvailableFor(actor, ElectricalFeatures.Inspections, false),
             request.ServiceCategory, ServiceLabel = ElectricalFeatures.CategoryLabel(request.ServiceCategory),
             IntakeAnswers = JsonSerializer.Deserialize<RecordedAnswer[]>(request.IntakeAnswersJson, Json),
             ContactName = actor.IsCompany || ownContact ? request.ContactName : null,
@@ -254,13 +261,13 @@ public static partial class Endpoints
                 appointment.UpdatedAt, appointment.CustomerConfirmedAt, appointment.CustomerNote
             },
             Actions = Workflow.Actions(request, actor, appointment)
-                .Where(action => action != "schedule" || priorityVisible)
+                .Where(action => Workflow.SupportsEditionAction(tenant, action) && (action != "schedule" || priorityVisible))
         });
     }
 
     private static async Task<IResult> Technicians(ServiceDb db, string slug, HttpContext http, CancellationToken ct)
     {
-        if (await FindTenant(db, slug, ct) is not { } tenant)
+        if (await FindTenant(db, slug, ct) is not { } tenant || !ElectricalFeatures.SupportsEdition(tenant, ElectricalFeatures.Dispatch))
             return ApiProblem.NotFound();
         await using var tx = await db.ForTenant(tenant.Id, ct);
         if (!(await Actor.Read(db, tenant, http, ct)).IsCompany)
@@ -377,8 +384,13 @@ public static partial class Endpoints
         if (await FindTenant(db, slug, ct) is not { } tenant)
             return ApiProblem.NotFound();
         await using var tx = await db.ForTenant(tenant.Id, ct);
-        var actor = await Actor.Read(db, tenant, http, ct);
         await Lock(db, $"{tenant.Id}:request:{id}", ct);
+        await LockFeaturePolicy(db, slug, ct);
+        await LockCompanyForOperation(db, tenant.CompanyId, ct);
+        if (await FindTenant(db, slug, ct) is not { } currentTenant || !Workflow.SupportsEditionAction(currentTenant, body.Action))
+            return ApiProblem.NotFound();
+        tenant = currentTenant;
+        var actor = await Actor.Read(db, tenant, http, ct);
         if (await FindRequest(db, tenant, id, ct) is not { } request || !actor.CanRead(request))
             return ApiProblem.NotFound();
         var tag = http.Request.Headers.IfMatch.ToString();

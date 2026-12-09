@@ -19,7 +19,8 @@ public static partial class Endpoints
 
     private static async Task<IResult> GetReport(ServiceDb db, string slug, Guid id, HttpContext http, CancellationToken ct)
     {
-        if (await FindTenant(db, slug, ct) is not { } tenant)
+        if (await FindTenant(db, slug, ct) is not { } tenant ||
+            !ElectricalFeatures.SupportsEdition(tenant, ElectricalFeatures.ReportProcessing))
             return ApiProblem.NotFound();
         await using var tx = await db.ForTenant(tenant.Id, ct);
         var actor = await Actor.Read(db, tenant, http, ct);
@@ -63,7 +64,8 @@ public static partial class Endpoints
     private static async Task<IResult> ChangeReport(ServiceDb db, string slug, Guid id, ReportCommand body,
         HttpContext http, IDataProtectionProvider protection, IConfiguration config, CancellationToken ct)
     {
-        if (await FindTenant(db, slug, ct) is not { } tenant)
+        if (await FindTenant(db, slug, ct) is not { } tenant ||
+            !ElectricalFeatures.SupportsEdition(tenant, ElectricalFeatures.ReportProcessing))
             return ApiProblem.NotFound();
         await using var tx = await db.ForTenant(tenant.Id, ct);
         await Lock(db, $"{tenant.Id}:request:{id}", ct);
@@ -180,7 +182,8 @@ public static partial class Endpoints
     private static async Task<IResult> DownloadReport(ServiceDb db, string slug, Guid id, int version,
         HttpContext http, CancellationToken ct)
     {
-        if (await FindTenant(db, slug, ct) is not { } tenant)
+        if (await FindTenant(db, slug, ct) is not { } tenant ||
+            !ElectricalFeatures.SupportsEdition(tenant, ElectricalFeatures.ReportProcessing))
             return ApiProblem.NotFound();
         await using var tx = await db.ForTenant(tenant.Id, ct);
         await Lock(db, $"{tenant.Id}:request:{id}", ct);

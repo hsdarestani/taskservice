@@ -48,6 +48,10 @@ public static class Workflow
         };
     }
 
+    internal static bool SupportsEditionAction(Tenant tenant, string action) =>
+        ElectricalFeatures.SupportsEdition(tenant, ElectricalFeatures.Dispatch) ||
+        action is "triage" or "request_information" or "resume";
+
     public static string CustomerState(string state) => state switch
     {
         "received" or "verified" => "received",

@@ -9,13 +9,13 @@ import { ScopedFeatures } from './ScopedFeatures';
 import { Branches } from './Branches';
 
 type State = 'default' | 'enabled' | 'disabled';
-type Feature = { key: string; label: string; english: string; effective: boolean; defaultEnabled: boolean; globallyDisabled: boolean; unlicensed: boolean; parent?: string; state: State };
+type Feature = { key: string; label: string; english: string; effective: boolean; defaultEnabled: boolean; globallyDisabled: boolean; unlicensed: boolean; editionRestricted?: boolean; parent?: string; state: State };
 type Registry = { revision: number; items: Feature[]; forms: Record<string, ServiceForm> };
 
 export function CompanyFeatures({ companyPath, revision, csrfToken, onChange }: {
   companyPath: string; revision: number; csrfToken: string; onChange: () => void;
 }) {
-  const {t, feature} = useOwnerLocale();
+  const {t, feature, locale} = useOwnerLocale();
   const [editing, setEditing] = useState('');
   const [query, setQuery] = useState('');
   const [saving, setSaving] = useState('');
@@ -26,7 +26,7 @@ export function CompanyFeatures({ companyPath, revision, csrfToken, onChange }: 
   const normalize = (value: string) => value.toLocaleLowerCase('de').replaceAll('ä', 'ae').replaceAll('ö', 'oe').replaceAll('ü', 'ue').replaceAll('ß', 'ss');
   const term = normalize(query.trim());
   const items = registry.data?.items.filter(item => normalize(item.label + ' ' + item.english + ' ' + item.key).includes(term));
-  const bulkChanges = (items ?? []).filter(item => item.state !== bulkState);
+  const bulkChanges = (items ?? []).filter(item => !item.editionRestricted && item.state !== bulkState);
   async function saveBulk() {
     if (!registry.data || saving || !bulkChanges.length) return;
     if (!window.confirm(t('{count} Funktionen für dieses Unternehmen ändern?',{count:bulkChanges.length}))) return;
@@ -75,10 +75,11 @@ export function CompanyFeatures({ companyPath, revision, csrfToken, onChange }: 
     {items?.length === 0 && <p>{t("Keine passende Funktion gefunden.")}</p>}
     {items?.map(item => <div className="feature-setting" key={item.key}>
       <div><strong>{feature(item)}</strong><small>{item.effective ? t("Aktiv") :
+        item.editionRestricted ? (locale === 'en' ? 'Unavailable in this edition' : 'In dieser Edition nicht verfügbar') :
         item.globallyDisabled ? t("Plattformweit gesperrt") : item.unlicensed ? t("Im Tarif ausgeschlossen") :
         item.parent && !registry.data?.items.find(other => other.key === item.parent)?.effective
           ? t("Gesperrt durch Kundenanfragen") : t("Inaktiv")}</small></div>
-      <select aria-label={t('{feature} konfigurieren',{feature:feature(item)})} value={item.state} disabled={!!saving}
+      <select aria-label={t('{feature} konfigurieren',{feature:feature(item)})} value={item.state} disabled={!!saving || item.editionRestricted}
         onChange={event => void save(item, event.target.value as State)}>
         <option value="default">{t(item.defaultEnabled ? 'Standard (aktiv)' : 'Standard (inaktiv)')}</option>
         <option value="enabled">{t("Aktivieren")}</option><option value="disabled">{t("Deaktivieren")}</option>

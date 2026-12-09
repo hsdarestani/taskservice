@@ -36,7 +36,7 @@ public static partial class Endpoints
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         await Lock(db, $"platform:{slug}", ct);
-        if (await db.Tenants.SingleOrDefaultAsync(x => x.Slug == slug && x.Active, ct) is not { } tenant)
+        if (await db.ActiveTenants.SingleOrDefaultAsync(x => x.Slug == slug, ct) is not { } tenant)
             return ApiProblem.NotFound();
         if (!await db.Database.SqlQuery<bool>(
             $"SELECT ts.revoke_initial_admin({tenant.Id},{id},{actor}) AS \"Value\"").SingleAsync(ct))
@@ -62,7 +62,7 @@ public static partial class Endpoints
         await using var db = OpenPlatform(config);
         if (db is null)
             return PlatformUnavailable();
-        if (await db.Tenants.SingleOrDefaultAsync(x => x.Slug == slug, ct) is not { Active: true } tenant)
+        if (await db.ActiveTenants.SingleOrDefaultAsync(x => x.Slug == slug, ct) is not { } tenant)
             return ApiProblem.NotFound();
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);

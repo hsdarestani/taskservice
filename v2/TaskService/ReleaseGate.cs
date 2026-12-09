@@ -69,7 +69,7 @@ public sealed class ReleaseGate
         {
             var token = deadline.Token;
             var slug = config["Routing:DefaultTenantSlug"];
-            if (!await db.Tenants.AnyAsync(t => t.Active && t.Slug == slug, token))
+            if (!await db.ActiveTenants.AnyAsync(t => t.Slug == slug, token))
                 return Unavailable(phase, "Missing");
 
             phase = "identity";

@@ -27,7 +27,8 @@ public static partial class Endpoints
     private static async Task<IResult> ListInvoices(ServiceDb db, string slug, Guid id, Guid? cursor,
         HttpContext http, CancellationToken ct)
     {
-        if (await FindTenant(db, slug, ct) is not { } tenant)
+        if (await FindTenant(db, slug, ct) is not { } tenant ||
+            !ElectricalFeatures.SupportsEdition(tenant, ElectricalFeatures.InvoiceProcessing))
             return ApiProblem.NotFound();
         await using var tx = await db.ForTenant(tenant.Id, ct);
         var actor = await Actor.Read(db, tenant, http, ct);
@@ -70,7 +71,8 @@ public static partial class Endpoints
     private static async Task<IResult> GetInvoice(ServiceDb db, string slug, Guid id, Guid invoiceId,
         int? before, HttpContext http, CancellationToken ct)
     {
-        if (await FindTenant(db, slug, ct) is not { } tenant)
+        if (await FindTenant(db, slug, ct) is not { } tenant ||
+            !ElectricalFeatures.SupportsEdition(tenant, ElectricalFeatures.InvoiceProcessing))
             return ApiProblem.NotFound();
         await using var tx = await db.ForTenant(tenant.Id, ct);
         var actor = await Actor.Read(db, tenant, http, ct);
@@ -94,7 +96,8 @@ public static partial class Endpoints
     private static async Task<IResult> UploadInvoice(ServiceDb db, string slug, Guid id, Guid? invoiceId,
         HttpContext http, CancellationToken ct)
     {
-        if (await FindTenant(db, slug, ct) is not { } tenant)
+        if (await FindTenant(db, slug, ct) is not { } tenant ||
+            !ElectricalFeatures.SupportsEdition(tenant, ElectricalFeatures.InvoiceProcessing))
             return ApiProblem.NotFound();
         await using var tx = await db.ForTenant(tenant.Id, ct);
         var actor = await Actor.Read(db, tenant, http, ct);
@@ -175,7 +178,8 @@ public static partial class Endpoints
     private static async Task<IResult> ChangeInvoice(ServiceDb db, string slug, Guid id, Guid invoiceId, InvoiceCommand body,
         HttpContext http, IDataProtectionProvider protection, IConfiguration config, CancellationToken ct)
     {
-        if (await FindTenant(db, slug, ct) is not { } tenant)
+        if (await FindTenant(db, slug, ct) is not { } tenant ||
+            !ElectricalFeatures.SupportsEdition(tenant, ElectricalFeatures.InvoiceProcessing))
             return ApiProblem.NotFound();
         await using var tx = await db.ForTenant(tenant.Id, ct);
         await Lock(db, $"{tenant.Id}:request:{id}", ct);
@@ -257,7 +261,8 @@ public static partial class Endpoints
     private static async Task<IResult> DownloadInvoice(ServiceDb db, string slug, Guid id, Guid invoiceId, int version,
         HttpContext http, CancellationToken ct)
     {
-        if (await FindTenant(db, slug, ct) is not { } tenant)
+        if (await FindTenant(db, slug, ct) is not { } tenant ||
+            !ElectricalFeatures.SupportsEdition(tenant, ElectricalFeatures.InvoiceProcessing))
             return ApiProblem.NotFound();
         await using var tx = await db.ForTenant(tenant.Id, ct);
         await Lock(db, $"{tenant.Id}:request:{id}", ct);

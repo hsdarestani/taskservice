@@ -31,6 +31,15 @@ public sealed class PlatformEnrollmentMigration : Migration
             FOR EACH ROW EXECUTE FUNCTION ts.guard_platform_setup_update();
         """);
 
-    protected override void Down(MigrationBuilder migration) =>
-        throw new NotSupportedException("Use the verified backup and rollback procedure.");
+    protected override void Down(MigrationBuilder migration) => migration.Sql("""
+        LOCK TABLE ts.native_accounts IN ACCESS EXCLUSIVE MODE;
+        DO $$ BEGIN
+            IF EXISTS (SELECT FROM ts.native_accounts WHERE setup_expires_at IS NOT NULL) THEN
+                RAISE EXCEPTION 'Resolve pending platform enrollments before reverting.';
+            END IF;
+        END $$;
+        DROP TRIGGER guard_platform_setup_update ON ts.native_accounts;
+        DROP FUNCTION ts.guard_platform_setup_update();
+        ALTER TABLE ts.native_accounts DROP COLUMN setup_password_hash, DROP COLUMN setup_expires_at;
+        """);
 }

@@ -836,6 +836,15 @@ public sealed class PlatformTests(Lab lab, ITestOutputHelper output) : IClassFix
         Assert.Equal(HttpStatusCode.NoContent, (await lab.Post(browser, login,
             new { email, password = permanent, workforce = true, code = NativeIdentity.CodeAt(secret, slot + 1) })).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await browser.GetAsync("/api/v1/platform/overview")).StatusCode);
+
+        await using var runtime = new NpgsqlConnection(lab.Runtime);
+        await runtime.OpenAsync();
+        await using var rearm = new NpgsqlCommand("""
+            UPDATE ts.native_accounts SET setup_password_hash = 'invalid', setup_expires_at = now()
+            WHERE platform_admin
+            """, runtime);
+        var denied = await Assert.ThrowsAsync<PostgresException>(() => rearm.ExecuteNonQueryAsync());
+        Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, denied.SqlState);
     }
 
     [Fact]

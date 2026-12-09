@@ -14,6 +14,21 @@ public sealed class PlatformEnrollmentMigration : Migration
             CHECK ((setup_password_hash IS NULL AND setup_expires_at IS NULL)
                 OR (platform_admin AND setup_password_hash IS NOT NULL AND setup_expires_at IS NOT NULL));
         GRANT UPDATE (setup_password_hash, setup_expires_at) ON ts.native_accounts TO taskservice_api;
+
+        CREATE FUNCTION ts.guard_platform_setup_update() RETURNS trigger
+        LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+        BEGIN
+            IF current_user = 'taskservice_api'
+                AND (NEW.setup_password_hash IS NOT NULL OR NEW.setup_expires_at IS NOT NULL) THEN
+                RAISE EXCEPTION 'Only the native account operator may issue platform enrollment'
+                    USING ERRCODE = '42501';
+            END IF;
+            RETURN NEW;
+        END;
+        $$;
+        CREATE TRIGGER guard_platform_setup_update
+            BEFORE UPDATE OF setup_password_hash, setup_expires_at ON ts.native_accounts
+            FOR EACH ROW EXECUTE FUNCTION ts.guard_platform_setup_update();
         """);
 
     protected override void Down(MigrationBuilder migration) =>

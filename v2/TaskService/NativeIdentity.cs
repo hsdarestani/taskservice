@@ -152,7 +152,7 @@ public static class NativeIdentity
         http.Response.Headers.CacheControl = "no-store";
         if (!http.Request.IsHttps)
             return ApiProblem.Denied();
-        if (NormalizeEmail(input.Email) is not { } email || input.Password is not { Length: >= 32 and <= 128 })
+        if (NormalizeEmail(input.Email) is not { } email || !ValidPassword(input.Password))
             return InvalidCredentials();
         if (!PasswordSlots.Wait(0))
             return Results.StatusCode(429);

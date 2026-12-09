@@ -792,7 +792,7 @@ public sealed class PlatformTests(Lab lab, ITestOutputHelper output) : IClassFix
     public async Task PlatformBootstrapRequiresEnrollmentAndFreshTotpBeforePrivilegedLogin()
     {
         const string email = "owner-bootstrap@example.invalid";
-        const string password = "Synthetic-Setup-Password-Only-2026!";
+        const string password = "Qa-Setup-12!";
         const string permanent = "Synthetic-Permanent-Password-Only!";
         const string setup = "/api/v1/auth/platform-setup";
         const string login = "/api/v1/auth/login";
@@ -807,6 +807,8 @@ public sealed class PlatformTests(Lab lab, ITestOutputHelper output) : IClassFix
         browser.DefaultRequestHeaders.Add(IdentitySessions.ScopeHeader, IdentitySessions.WorkforceClaim);
 
         var command = new { action = "bootstrap-platform", email, password };
+        await Assert.ThrowsAsync<InvalidOperationException>(() => lab.OperateNativeAccount(host.Services,
+            new { action = "bootstrap-platform", email, password = password[..11] }));
         await lab.OperateNativeAccount(host.Services, command);
         await Assert.ThrowsAsync<InvalidOperationException>(() => lab.OperateNativeAccount(host.Services,
             new { action = "bootstrap-platform", email = "other-platform@example.invalid", password }));

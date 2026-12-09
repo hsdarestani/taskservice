@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
@@ -13,16 +14,33 @@ public static class NativeAccountOperator
             new MemoryStream(System.Text.Encoding.UTF8.GetBytes(await input.ReadToEndAsync(ct))),
             new JsonSerializerOptions(JsonSerializerDefaults.Web), ct);
         if (command is null || NativeIdentity.NormalizeEmail(command.Email) is not { } email ||
-            !NativeIdentity.ValidPassword(command.Password) || command.Action is not ("provision" or "recover"))
+            !NativeIdentity.ValidPassword(command.Password) ||
+            command.Action is not ("provision" or "recover" or "bootstrap-platform" or "recover-platform"))
             throw new InvalidOperationException("Invalid operator input.");
 
         var now = DateTimeOffset.UtcNow;
-        if (command.Action == "recover")
+        var bootstrap = command.Action is "bootstrap-platform" or "recover-platform";
+        await using var once = bootstrap ? await db.Database.BeginTransactionAsync(ct) : null;
+        if (bootstrap)
         {
-            await using var recovery = await db.Database.BeginTransactionAsync(ct);
+            if (command.Role is not null || command.TotpSecretHex is not null || command.Tenant is not null ||
+                command.Action == "bootstrap-platform" && command.Password!.Length < 32)
+                throw new InvalidOperationException("Invalid platform bootstrap parameters.");
+            await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(174202612, 9)", ct);
+            if (await db.NativeAccountAudit.AnyAsync(x =>
+                x.Action == "bootstrap_provisioned" || x.Action == "bootstrap_recovered", ct))
+                throw new InvalidOperationException("The one-time platform operation was already applied.");
+        }
+
+        if (command.Action is "recover" or "recover-platform")
+        {
+            await using var recovery = bootstrap ? null : await db.Database.BeginTransactionAsync(ct);
             var accounts = await db.NativeAccounts.FromSqlInterpolated(
                 $"SELECT * FROM ts.native_accounts WHERE email={email} FOR UPDATE").ToListAsync(ct);
             var existing = accounts.SingleOrDefault() ?? throw new InvalidOperationException("Account not found.");
+            if (bootstrap && (!existing.PlatformAdmin || !existing.Workforce ||
+                existing.TotpCipher is null || existing.SetupExpiresAt is not null))
+                throw new InvalidOperationException("Expected an enrolled platform administrator.");
             if (command.TotpSecretHex is not null)
             {
                 if (!existing.Workforce)
@@ -35,9 +53,27 @@ public static class NativeAccountOperator
             existing.LockUntil = null;
             await db.NativeSessions.Where(x => x.AccountId == existing.Id && x.RevokedAt == null)
                 .ExecuteUpdateAsync(x => x.SetProperty(s => s.RevokedAt, now), ct);
-            db.NativeAccountAudit.Add(new(Guid.NewGuid(), existing.Id, "recovered", now));
+            db.NativeAccountAudit.Add(new(Guid.NewGuid(), existing.Id,
+                bootstrap ? "bootstrap_recovered" : "recovered", now));
             await db.SaveChangesAsync(ct);
-            await recovery.CommitAsync(ct);
+            await (recovery ?? once!).CommitAsync(ct);
+            return;
+        }
+
+        if (bootstrap)
+        {
+            var pending = new NativeAccount
+            {
+                Id = Guid.NewGuid(), Email = email, PasswordHash = "", Workforce = true, PlatformAdmin = true,
+                TotpCipher = ProtectTotp(Convert.ToHexString(RandomNumberGenerator.GetBytes(20)), protection),
+                SetupExpiresAt = now.AddHours(1)
+            };
+            pending.PasswordHash = NativeIdentity.HashPassword(pending, Convert.ToHexString(RandomNumberGenerator.GetBytes(32)));
+            pending.SetupPasswordHash = NativeIdentity.HashPassword(pending, command.Password!);
+            db.NativeAccounts.Add(pending);
+            db.NativeAccountAudit.Add(new(Guid.NewGuid(), pending.Id, "bootstrap_provisioned", now));
+            await db.SaveChangesAsync(ct);
+            await once!.CommitAsync(ct);
             return;
         }
 

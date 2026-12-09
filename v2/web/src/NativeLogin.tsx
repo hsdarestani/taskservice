@@ -13,7 +13,9 @@ export function NativeLogin({ session }: { session: Session }) {
   const workforce = query.get('mode') === 'workforce';
   const requested = query.get('returnTo') || '/';
   const destination = /^\/(?:[a-zA-Z0-9-]+\/?)*$/.test(requested) ? requested : '/';
-  const [mode, setMode] = useState<'login' | 'register' | 'recovery'>('login');
+  const [mode, setMode] = useState<'login' | 'register' | 'recovery' | 'setup'>(
+    workforce && query.get('setup') === '1' ? 'setup' : 'login');
+  const [setupKey, setSetupKey] = useState('');
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -28,7 +30,21 @@ export function NativeLogin({ session }: { session: Session }) {
     try {
       const fields = { email: values.get('email'), password: values.get('password'),
         workforce, code: values.get('code') || null };
-      if (mode === 'register') {
+      if (mode === 'setup') {
+        const setup = await send<{key: string}>('/api/v1/auth/platform-setup', {
+          email: fields.email, password: fields.password,
+          code: setupKey ? fields.code : null, newPassword: setupKey ? values.get('newPassword') : null
+        }, session.csrfToken);
+        if (setupKey) {
+          form.reset();
+          setSetupKey('');
+          setMode('login');
+          history.replaceState(null, '', '/anmelden?mode=workforce&returnTo=%2Fplattform');
+          setNotice(t("Einrichtung abgeschlossen. Melde dich mit deinem neuen Passwort und einem frischen App-Code an."));
+        } else {
+          setSetupKey(setup.key);
+        }
+      } else if (mode === 'register') {
         await send('/api/v1/auth/register', fields, session.csrfToken);
         form.reset();
         setMode('login');
@@ -75,24 +91,37 @@ export function NativeLogin({ session }: { session: Session }) {
     </aside>
     <section className="panel native-login">
       <div className="auth-form-kicker">{workforce ? t("TEAM-LOGIN") : t("KUNDENZUGANG")}</div>
-    <h1>{mode === 'recovery' ? t("Passwort vergessen?") : mode === 'register' ? t("Kundenkonto erstellen")
+    <h1>{mode === 'setup' ? t("Plattformzugang einrichten")
+      : mode === 'recovery' ? t("Passwort vergessen?") : mode === 'register' ? t("Kundenkonto erstellen")
       : workforce ? t("Im Arbeitsbereich anmelden") : t("Im Kundenkonto anmelden")}</h1>
     {mode === 'register' && <p>{t("Verwende für die Demo eine Testadresse und keine echten Kundendaten.")}</p>}
     {notice && <p role="status">{notice}</p>}
     {error && <p role="alert" className="notice">{error}</p>}
     {mode !== 'recovery' && <form className="stack" key={mode} onSubmit={submit}>
-      <label>{t("E-Mail-Adresse")}<input required name="email" type="email" maxLength={254} autoComplete="username"/></label>
-      <label>{t("Passwort")}<input required name="password" type="password" minLength={mode === 'register' ? 12 : undefined}
-        maxLength={128} autoComplete={mode === 'register' ? 'new-password' : 'current-password'}/></label>
+      <label>{t("E-Mail-Adresse")}<input required name="email" type="email" maxLength={254} autoComplete="username"
+        readOnly={mode === 'setup' && !!setupKey}/></label>
+      <label>{t(mode === 'setup' ? "Einrichtungspasswort" : "Passwort")}<input required name="password" type="password"
+        minLength={mode === 'setup' ? 32 : mode === 'register' ? 12 : undefined} maxLength={128}
+        readOnly={mode === 'setup' && !!setupKey}
+        autoComplete={mode === 'setup' ? 'off' : mode === 'register' ? 'new-password' : 'current-password'}/></label>
       {mode === 'register' && <p className="muted">{t("Mindestens 12 Zeichen. Verwende ein Passwort, das du für kein anderes Konto nutzt.")}</p>}
-      {workforce && <label>{t('Code aus der Authenticator-App (falls eingerichtet)')}
-        <input name="code" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} autoComplete="one-time-code"/></label>}
+      {mode === 'setup' && setupKey && <>
+        <p>{t("Füge in deiner Authenticator-App ein zeitbasiertes Konto namens TaskService hinzu und gib diesen Schlüssel manuell ein.")}</p>
+        <output aria-label={t("Authenticator-Schlüssel")}><code>{setupKey}</code></output>
+        <label>{t("Neues Passwort")}<input required name="newPassword" type="password"
+          minLength={12} maxLength={128} autoComplete="new-password"/></label>
+      </>}
+      {workforce && (mode !== 'setup' || setupKey) && <label>
+        {t(mode === 'setup' ? "Code aus der Authenticator-App" : "Code aus der Authenticator-App (falls eingerichtet)")}
+        <input required={mode === 'setup'} name="code" inputMode="numeric" pattern="[0-9]{6}" maxLength={6}
+          autoComplete="one-time-code"/></label>}
       <button type="submit" className="primary" disabled={busy}>
-        {mode === 'register' ? t("Konto erstellen") : t("Anmelden")}</button>
+        {mode === 'setup' ? t(setupKey ? "Einrichtung abschließen" : "Authenticator einrichten")
+          : mode === 'register' ? t("Konto erstellen") : t("Anmelden")}</button>
     </form>}
     <div className="native-login-links">
       {mode !== 'login' && <button className="text-button" onClick={() => {
-        setMode('login'); setNotice(''); setError('');
+        setMode('login'); setSetupKey(''); setNotice(''); setError('');
       }}>{t("Zur Anmeldung")}</button>}
       {mode === 'login' && !workforce && <button className="text-button" onClick={() => {
         setMode('register'); setNotice(''); setError('');

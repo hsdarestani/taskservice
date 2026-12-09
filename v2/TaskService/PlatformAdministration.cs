@@ -16,6 +16,7 @@ public static partial class Endpoints
         var group = app.MapGroup("/api/v1/platform").AddEndpointFilter<CsrfFilter>();
         MapCompanyBranding(group);
         MapDomainClaims(group);
+        MapErpAdministration(group);
         group.MapGet("/policies/{scope}", ReadPolicy);
         group.MapPost("/policies/{scope}", SavePolicy).WithMetadata(new RequestSizeLimitAttribute(8192));
         group.MapGet("/overview", Platform);
@@ -74,6 +75,7 @@ public static partial class Endpoints
         return Results.Ok(new
         {
             items = rows.Take(50).Select(CompanyView),
+            erpRegistrationEnabled = config.GetValue<bool>("Erp:Enabled"),
             nextCursor = rows.Length == 51 ? rows[49].Id : (Guid?)null
         });
     }
@@ -93,9 +95,13 @@ public static partial class Endpoints
             query = query.Where(x => x.RecordedAt < utc || x.RecordedAt == utc && x.Id.CompareTo(id) < 0);
         }
         var rows = await (from action in query
-            join tenant in db.Tenants.AsNoTracking() on action.TenantId equals tenant.Id
+            join tenant in db.Tenants.AsNoTracking() on action.TenantId equals (Guid?)tenant.Id into tenants
+            from tenant in tenants.DefaultIfEmpty()
+            join company in db.Set<Company>().AsNoTracking() on action.CompanyId equals (Guid?)company.Id into companies
+            from company in companies.DefaultIfEmpty()
             orderby action.RecordedAt descending, action.Id descending
-            select new { action.Id, tenant.Slug, action.Action, action.Reason, action.RecordedAt, action.Actor })
+            select new { action.Id, Slug = tenant.Slug ?? company.ExternalReference ?? action.CompanyId.ToString(),
+                action.Action, action.Reason, action.RecordedAt, action.Actor, action.CompanyId, action.TargetId })
             .Take(51).ToArrayAsync(ct);
         return Results.Ok(new
         {
@@ -121,8 +127,7 @@ public static partial class Endpoints
         if (slug is not { Length: > 0 and <= 63 } || !TenantSlug().IsMatch(slug))
             return ApiProblem.Error(422, "invalid_slug", "Die Portaladresse darf aus Kleinbuchstaben, Ziffern und Bindestrichen bestehen.");
         if (body.Action is "provision" or "brand" &&
-            (!ValidMultilineText(body.Name, 120) || body.Name!.Any(char.IsControl) ||
-                body.Accent is not { Length: 7 } accent || accent[0] != '#' || !accent.Skip(1).All(Uri.IsHexDigit)))
+            !ValidPortalBrand(body.Name, body.Accent))
             return ApiProblem.Error(422, "invalid_brand", "Bitte geben Sie einen Namen und eine gültige Markenfarbe an.");
         if (body.Action is "suspend" or "activate" or "deactivate" && !ValidMultilineText(body.Reason, 500))
             return ApiProblem.Error(422, "missing_reason", "Bitte begründen Sie diese Statusänderung.");
@@ -182,7 +187,7 @@ public static partial class Endpoints
 
         if (creating)
         {
-            tenant = new Tenant(Guid.NewGuid(), slug, body.Name!.Trim(), body.Accent!.ToLowerInvariant(), true);
+            Company owner;
             if (body.ParentSlug is { } parentSlug)
             {
                 var parentTenant = await db.Tenants.AsNoTracking().SingleOrDefaultAsync(x => x.Slug == parentSlug, ct);
@@ -192,16 +197,14 @@ public static partial class Endpoints
                 var company = await db.Set<Company>().SingleAsync(x => x.Id == parentTenant.CompanyId, ct);
                 if (company.Edition != Editions.Erp || !company.Active)
                     return ApiProblem.Error(409, "parent_not_available", "Das übergeordnete Unternehmen muss aktiv sein und die ERP Edition verwenden.");
-                tenant.Company = company;
-                tenant.CompanyId = company.Id;
+                owner = company;
             }
             else
             {
-                tenant.Company = new(tenant.Id);
-                tenant.CompanyId = tenant.Id;
+                owner = new(Guid.NewGuid());
             }
-            db.Tenants.Add(tenant);
-            await db.SaveChangesAsync(ct);
+            tenant = await ProvisionPortal(db, owner, slug, body.Name!, body.Accent!, ct,
+                owner.Edition == Editions.Standalone ? owner.Id : null);
         }
         else
         {
@@ -274,6 +277,23 @@ public static partial class Endpoints
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         return PlatformResponse(http, command, fingerprint);
+    }
+
+    private static bool ValidPortalBrand(string? name, string? accent) =>
+        ValidMultilineText(name, 120) && !name!.Any(char.IsControl) &&
+        accent is { Length: 7 } && accent[0] == '#' && accent.Skip(1).All(Uri.IsHexDigit);
+
+    private static async Task<Tenant> ProvisionPortal(ServiceDb db, Company company, string slug, string name, string accent,
+        CancellationToken ct, Guid? id = null)
+    {
+        var tenant = new Tenant(id ?? Guid.NewGuid(), slug, name.Trim(), accent.ToLowerInvariant(), true)
+        {
+            Company = company,
+            CompanyId = company.Id
+        };
+        db.Tenants.Add(tenant);
+        await db.SaveChangesAsync(ct);
+        return tenant;
     }
 
     private static string? Operator(HttpContext http, IConfiguration config) =>

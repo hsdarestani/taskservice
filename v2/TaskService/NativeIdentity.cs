@@ -21,7 +21,7 @@ public static class NativeIdentity
     internal const string DemoPasswordOnlyAssurance = "demo-password-only";
     internal const string SessionClaim = "ts:session";
     private const string RecoveryMessage = "Diese Funktion ist in der Demoversion noch nicht verfügbar.";
-    private static readonly SemaphoreSlim PasswordSlots = new(2);
+    internal static readonly SemaphoreSlim PasswordSlots = new(2);
     private static readonly PasswordHasher<NativeAccount> Hasher = new(
         Microsoft.Extensions.Options.Options.Create(new PasswordHasherOptions { IterationCount = 210_000 }));
     private static readonly NativeAccount Unlisted = new() { Email = "", PasswordHash = "" };
@@ -206,7 +206,7 @@ public static class NativeIdentity
         account.LockUntil = ++account.Failures >= 5 ? now.AddMinutes(10) : null;
     }
 
-    private static string SetupKey(IDataProtectionProvider protection, string encrypted)
+    internal static string SetupKey(IDataProtectionProvider protection, string encrypted)
     {
         const string alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
         var secret = Convert.FromHexString(TotpProtector(protection).Unprotect(encrypted));
@@ -282,7 +282,7 @@ public static class NativeIdentity
     internal static IDataProtector TotpProtector(IDataProtectionProvider protection) =>
         protection.CreateProtector("taskservice-native-totp-v1");
 
-    private static long? VerifyTotp(IDataProtectionProvider protection, string encrypted, string? code, long? lastStep,
+    internal static long? VerifyTotp(IDataProtectionProvider protection, string encrypted, string? code, long? lastStep,
         DateTimeOffset now)
     {
         if (code is not { Length: 6 } || !code.All(char.IsAsciiDigit))

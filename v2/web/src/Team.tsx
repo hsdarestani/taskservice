@@ -186,6 +186,9 @@ export function AcceptInvitation({ endpoint, base, login, session, id }: {
   const cacheKey = 'taskservice-invitation:' + base + ':' + id;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [setup, setSetup] = useState<{key: string; challenge: string}>();
+  const [activated, setActivated] = useState('');
+  const inviteUrl = endpoint + '/team/invitations/' + encodeURIComponent(id);
   useEffect(() => {
     if (/^#[0-9a-f]{64}$/i.test(location.hash)) {
       sessionStorage.setItem(cacheKey, location.hash.slice(1));
@@ -195,17 +198,58 @@ export function AcceptInvitation({ endpoint, base, login, session, id }: {
   async function accept() {
     setError(''); setBusy(true);
     try {
-      const member = await send<{ role: string }>(endpoint + '/team/invitations/' + encodeURIComponent(id) + '/accept',
+      const member = await send<{ role: string }>(inviteUrl + '/accept',
         { token: sessionStorage.getItem(cacheKey) || '' }, session.csrfToken);
       sessionStorage.removeItem(cacheKey);
       location.replace(base + (member.role === 'technician' ? '/technik' : '/betrieb'));
     } catch (cause) { setError((cause as Error).message); }
     finally { setBusy(false); }
   }
+  async function enroll(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const token = sessionStorage.getItem(cacheKey) || '';
+    setError(''); setBusy(true);
+    try {
+      if (!setup) {
+        setSetup(await send<{key: string; challenge: string}>(inviteUrl + '/enrollment', { token }, session.csrfToken));
+      } else {
+        const fields = new FormData(form);
+        const account = await send<{role: string}>(inviteUrl + '/enrollment', {
+          token, challenge: setup.challenge, password: fields.get('password'), code: fields.get('code')
+        }, session.csrfToken);
+        form.reset();
+        sessionStorage.removeItem(cacheKey);
+        setSetup(undefined);
+        setActivated(base + (account.role === 'technician' ? '/technik' : '/betrieb'));
+      }
+    } catch (cause) { setError((cause as Error).message); }
+    finally { setBusy(false); }
+  }
   return <section className="panel"><div className="account-empty"><ShieldCheck aria-hidden/>
-    <h1>{t("Einladung zum Arbeitsbereich")}</h1><p>{t("Melden Sie sich mit dem eingeladenen Konto an und bestätigen Sie die Einladung.")}</p>
-    {session.signedIn ? <button className="primary" type="button" onClick={accept} disabled={busy}>{t("Einladung annehmen")}</button>
-      : <a className="primary" href={login}>{t("Mit Arbeitskonto anmelden")}</a>}
+    <h1>{t("Einladung zum Arbeitsbereich")}</h1>
+    {activated ? <>
+      <p role="status">{t("Dein Arbeitskonto ist eingerichtet. Melde dich mit deinem Passwort und einem frischen App-Code an.")}</p>
+      <a className="primary" href={'/api/v1/login?mode=workforce&returnTo=' + encodeURIComponent(activated)}>{t("Mit Arbeitskonto anmelden")}</a>
+    </> : session.signedIn ? <>
+      <p>{t("Melden Sie sich mit dem eingeladenen Konto an und bestätigen Sie die Einladung.")}</p>
+      <button className="primary" type="button" onClick={accept} disabled={busy}>{t("Einladung annehmen")}</button>
+    </> : <>
+      <a className="primary" href={login}>{t("Mit Arbeitskonto anmelden")}</a>
+      {session.native && <form className="stack" onSubmit={enroll}>
+        {setup && <>
+          <p>{t("Füge in deiner Authenticator-App ein zeitbasiertes Konto namens TaskService hinzu und gib diesen Schlüssel manuell ein.")}</p>
+          <output aria-label={t("Authenticator-Schlüssel")}><code>{setup.key}</code></output>
+          <label>{t("Passwort")}<input name="password" type="password" minLength={12} maxLength={128}
+            autoComplete="new-password" required/></label>
+          <label>{t("Code aus der Authenticator-App")}<input name="code" inputMode="numeric"
+            autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required/></label>
+        </>}
+        <button type="submit" className="primary" disabled={busy}>{t(setup ? "Einrichtung abschließen" : "Arbeitskonto einrichten")}</button>
+        {setup && <button type="button" disabled={busy} onClick={() => {setError(''); setSetup(undefined);}}>
+          {t("Einrichtung neu beginnen")}</button>}
+      </form>}
+    </>}
     {error && <p className="notice" role="alert">{error}</p>}
   </div></section>;
 }

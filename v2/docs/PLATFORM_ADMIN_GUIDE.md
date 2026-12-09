@@ -10,6 +10,14 @@ Use the Platform Admin workspace at `/plattform` with an authorized platform acc
 4. Configure the required locations, assign staff to the appropriate location and check effective feature restrictions before handing the company over.
 5. Publish the approved company logo and adjust the accent as needed. Open the customer portal and verify the brand, catalog and forms, including the language, required fields and public services.
 
+In native identity mode, a recipient with a new address can open the private
+invitation link, select **Set up workforce account**, choose a password and
+confirm their authenticator. The invitation is consumed when the account and
+tenant membership are created. A recipient who already has a workforce account
+signs in and accepts the invitation with that account. The hosted synthetic
+demo holds outgoing mail. Verify delivery through the approved channel before
+relying on a real invitation.
+
 ## Manage features and access
 
 Use **Feature management** (*Funktionsverwaltung*) for global and plan policy. Use the company’s configuration for its feature values and scope restrictions. Search for a feature by its visible title or registered key. Review the target scope before a bulk change. Parent restrictions and global or plan exclusions apply to dependent features. A feature setting cannot grant permission to an individual record.

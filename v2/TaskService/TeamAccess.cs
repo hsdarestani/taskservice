@@ -22,6 +22,8 @@ public static partial class Endpoints
         group.MapPost("/team/invitations/{id:guid}/revoke", RevokeInvitation);
         group.MapPost("/team/invitations/{id:guid}/accept", AcceptInvitation)
             .RequireRateLimiting("guest").WithMetadata(new RequestSizeLimitAttribute(1024));
+        group.MapPost("/team/invitations/{id:guid}/enrollment", EnrollInvitedWorkforce)
+            .RequireRateLimiting("native-auth").WithMetadata(new RequestSizeLimitAttribute(4096));
         group.MapPost("/team/members/{id:guid}/commands", ChangeMember).WithMetadata(new RequestSizeLimitAttribute(4096));
     }
 
@@ -147,9 +149,8 @@ public static partial class Endpoints
         await using var tx = await db.ForTenant(tenant.Id, ct);
         await Lock(db, $"{tenant.Id}:team", ct);
         var now = DateTimeOffset.UtcNow;
-        if (await db.MemberInvites.FindAsync([tenant.Id, id], ct) is not { UsedAt: null, RevokedAt: null } invite ||
-            invite.ExpiresAt <= now || !string.Equals(invite.Email, email, StringComparison.OrdinalIgnoreCase) ||
-            !CryptographicOperations.FixedTimeEquals(invite.Digest, SHA256.HashData(Convert.FromHexString(body.Token))))
+        if (await db.MemberInvites.FindAsync([tenant.Id, id], ct) is not { } invite ||
+            !ValidInvite(invite, body.Token, now) || !string.Equals(invite.Email, email, StringComparison.OrdinalIgnoreCase))
             return ApiProblem.NotFound();
         if (invite.Role == "admin")
         {
@@ -167,6 +168,10 @@ public static partial class Endpoints
         await tx.CommitAsync(ct);
         return Results.Ok(new { invite.Role });
     }
+
+    private static bool ValidInvite(MemberInvite invite, string token, DateTimeOffset now) =>
+        invite is { UsedAt: null, RevokedAt: null } && invite.ExpiresAt > now &&
+        CryptographicOperations.FixedTimeEquals(invite.Digest, SHA256.HashData(Convert.FromHexString(token)));
 
     private static async Task<IResult> ChangeMember(ServiceDb db, string slug, Guid id, MemberChange body, HttpContext http, CancellationToken ct)
     {

@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Text.Json;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using TaskService.Database;
@@ -109,7 +110,10 @@ public sealed partial class PlatformTests
         Assert.Equal(HttpStatusCode.NotFound, (await technician.GetAsync(detail)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await lab.Post(admin, detail + "/commands",
             new { action = "assign", technicianId = tech }, revision: 1)).StatusCode);
-        Assert.Equal(HttpStatusCode.Created, (await lab.Post(guest, url + "/requests", new
+        // Give this anonymous intake its own limiter store while keeping the production policy active.
+        await using var intakeHost = lab.IsolatedHost();
+        using var intake = intakeHost.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
+        Assert.Equal(HttpStatusCode.Created, (await lab.Post(intake, url + "/requests", new
             { title = "ERP customer request", description = "Synthetic intake", email = "fixture@example.invalid" })).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await admin.GetAsync(url + "/requests?view=staff")).StatusCode);
 

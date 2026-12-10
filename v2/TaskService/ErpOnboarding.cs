@@ -242,7 +242,8 @@ public static partial class Endpoints
 
     private static async Task<IResult> ReadCustomerTenants(ServiceDb db, string slug, HttpContext http, IConfiguration config, CancellationToken ct)
     {
-        if (!ErpOnboarding.Enabled(config) || NativeIdentity.CustomerSubject(http.User) is null || Actor.Subject(http.User) is not { } subject ||
+        if (http.User.HasClaim(claim => claim.Type == DemoPresentation.TenantClaim) ||
+            !ErpOnboarding.Enabled(config) || NativeIdentity.CustomerSubject(http.User) is null || Actor.Subject(http.User) is not { } subject ||
             await FindTenant(db, slug, ct) is not { Company.Edition: Editions.Erp } current ||
             !ErpOnboarding.CompanyOption(config, current.CompanyId, "AllowTenantSwitching")) return ApiProblem.NotFound();
         await using (var tx = await db.ForTenant(current.Id, ct))

@@ -5,15 +5,13 @@ import { ApiError, send } from './api';
 import { ServiceFormEditor, emptyForm } from './ServiceFormEditor';
 import type { ServiceForm } from './ServiceFormEditor';
 import { useLoad } from './useLoad';
-import { ScopedFeatures } from './ScopedFeatures';
-import { Branches } from './Branches';
 
 type State = 'default' | 'enabled' | 'disabled';
 type Feature = { key: string; label: string; english: string; effective: boolean; defaultEnabled: boolean; globallyDisabled: boolean; unlicensed: boolean; editionRestricted?: boolean; parent?: string; state: State };
 type Registry = { revision: number; items: Feature[]; forms: Record<string, ServiceForm> };
 
-export function CompanyFeatures({ companyPath, revision, csrfToken, onChange }: {
-  companyPath: string; revision: number; csrfToken: string; onChange: () => void;
+export function CompanyFeatures({ companyPath, revision, csrfToken, onChange, catalog }: {
+  companyPath: string; revision: number; csrfToken: string; onChange: () => void; catalog?: boolean;
 }) {
   const {t, feature, locale} = useOwnerLocale();
   const [editing, setEditing] = useState('');
@@ -25,7 +23,8 @@ export function CompanyFeatures({ companyPath, revision, csrfToken, onChange }: 
   const registry = useLoad<Registry>(companyPath + '/features', revision);
   const normalize = (value: string) => value.toLocaleLowerCase('de').replaceAll('ä', 'ae').replaceAll('ö', 'oe').replaceAll('ü', 'ue').replaceAll('ß', 'ss');
   const term = normalize(query.trim());
-  const items = registry.data?.items.filter(item => normalize(item.label + ' ' + item.english + ' ' + item.key).includes(term));
+  const features = registry.data?.items.filter(item => item.key.startsWith('service.') === !!catalog);
+  const items = features?.filter(item => normalize(item.label + ' ' + item.english).includes(term));
   const bulkChanges = (items ?? []).filter(item => !item.editionRestricted && item.state !== bulkState);
   async function saveBulk() {
     if (!registry.data || saving || !bulkChanges.length) return;
@@ -58,14 +57,14 @@ export function CompanyFeatures({ companyPath, revision, csrfToken, onChange }: 
   }
 
   return <section className="feature-settings">
-    <h3>{t("Funktionen und Leistungen")}</h3>
+    <h3>{t(catalog ? "Leistungen und Anfrageformulare" : "Funktionen")}</h3>
     <label className="feature-search"><Search size={17} aria-hidden/>
       <input type="search" aria-label={t("Funktion suchen")} placeholder={t("Funktion suchen")} value={query}
         onChange={event => setQuery(event.target.value)}/></label>
     {(registry.error || error) && <p role="alert" className="notice">{error || registry.error}</p>}
     <p role="status">{saving ? t('Wird gespeichert …') : message || (!registry.data && !registry.error ? t('Einstellungen werden geladen …') : '')}</p>
     {registry.data && <div className="company-feature-bulk">
-      <p>{t("{count} von {total} Funktionen · {active} aktiv",{count:items?.length??0,total:registry.data.items.length,active:items?.filter(item=>item.effective).length??0})}</p>
+      <p>{t("{count} von {total} Funktionen · {active} aktiv",{count:items?.length??0,total:features?.length??0,active:items?.filter(item=>item.effective).length??0})}</p>
       <label>{t("Alle Suchtreffer konfigurieren")}<select value={bulkState} disabled={!!saving} onChange={event => setBulkState(event.target.value as State)}>
         <option value="enabled">{t("Aktivieren")}</option><option value="disabled">{t("Deaktivieren")}</option><option value="default">{t("Auf Standard zurücksetzen")}</option>
       </select></label>
@@ -90,7 +89,5 @@ export function CompanyFeatures({ companyPath, revision, csrfToken, onChange }: 
         companyPath={companyPath} csrfToken={csrfToken} revision={registry.data.revision} refresh={onChange}
         service={item.key.slice(8)} label={feature(item)} initial={registry.data.forms[item.key.slice(8)] ?? emptyForm}/>}
     </div>)}
-    <Branches companyPath={companyPath} revision={revision} csrfToken={csrfToken} onChange={onChange}/>
-    <ScopedFeatures companyPath={companyPath} revision={revision} csrfToken={csrfToken} onChange={onChange}/>
   </section>;
 }

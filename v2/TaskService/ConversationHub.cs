@@ -44,8 +44,11 @@ public sealed class ConversationHub(IServiceScopeFactory scopes) : Hub
     {
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ServiceDb>();
-        if (NativeIdentity.Enabled(scope.ServiceProvider.GetRequiredService<IConfiguration>()) &&
-            !await NativeIdentity.IsCurrent(db, http.User, IdentitySessions.IsWorkforce(http.User), ct))
+        var config = scope.ServiceProvider.GetRequiredService<IConfiguration>();
+        var workforce = IdentitySessions.IsWorkforce(http.User);
+        if (http.User.HasClaim(claim => claim.Type == DemoPresentation.TenantClaim) &&
+            !DemoPresentation.ValidPrincipal(http.User, config, workforce) ||
+            NativeIdentity.Enabled(config) && !await NativeIdentity.IsCurrent(db, http.User, workforce, ct))
             throw new HubException("Kein Zugriff auf diesen Chat.");
         var tenant = await Endpoints.FindTenant(db, slug, ct);
         if (tenant is null)

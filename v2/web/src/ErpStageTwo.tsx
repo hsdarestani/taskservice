@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Download, ExternalLink, FileText } from 'lucide-react';
-import { send } from './api';
+import { send, sessionUrl } from './api';
 import { useOwnerLocale } from './ownerLocale';
 import { useLoad } from './useLoad';
 
@@ -31,8 +31,8 @@ export function ErpDocuments({ api }: {api: string}) {
         <span><strong><FileText size={16} aria-hidden/> {doc.title}</strong>
           <small>{categories[doc.category][en ? 1 : 0]} · {date.format(new Date(doc.issuedOn))}</small></span>
         <div className="company-workspace-links">
-          <a href={url} target="_blank" rel="noopener noreferrer"><ExternalLink size={16}/>{en ? 'View PDF' : 'PDF ansehen'}</a>
-          <a href={url + '?download=true'} download><Download size={16}/>{en ? 'Download PDF' : 'PDF herunterladen'}</a>
+          <a href={sessionUrl(url)} target="_blank" rel="noopener noreferrer"><ExternalLink size={16}/>{en ? 'View PDF' : 'PDF ansehen'}</a>
+          <a href={sessionUrl(url + '?download=true')} download><Download size={16}/>{en ? 'Download PDF' : 'PDF herunterladen'}</a>
         </div>
       </li>;
     })}</ul>}

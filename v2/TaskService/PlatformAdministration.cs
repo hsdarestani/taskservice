@@ -19,7 +19,10 @@ public static partial class Endpoints
         MapErpAdministration(group);
         group.MapGet("/policies/{scope}", ReadPolicy);
         group.MapPost("/policies/{scope}", SavePolicy).WithMetadata(new RequestSizeLimitAttribute(8192));
+        group.MapGet("/access", (HttpContext http, IConfiguration config) =>
+            Operator(http, config) is null ? ApiProblem.Denied() : Results.Ok(new { authorized = true }));
         group.MapGet("/overview", Platform);
+        group.MapGet("/companies/{slug}/summary", ReadCompanySummary);
         group.MapGet("/system-status", ReadPlatformSystemStatus).RequireRateLimiting("platform-status");
         group.MapGet("/companies/{slug}/features", CompanyFeatures);
         group.MapGet("/companies/{slug}/edition", ReadPlatformEdition);
@@ -51,36 +54,80 @@ public static partial class Endpoints
         });
     }
 
-    private static async Task<IResult> Platform(Guid? cursor, string? q, string? lifecycle,
+    private static async Task<IResult> Platform(Guid? cursor, string? q, string? lifecycle, string? edition,
+        string? view, bool? includeInternal, bool? includeArchived,
         HttpContext http, IConfiguration config, CancellationToken ct)
     {
         if (Operator(http, config) is null)
             return ApiProblem.Denied();
-        if (q is { Length: > 120 } || lifecycle is not (null or "active" or "suspended" or "deactivated"))
+        if (q is { Length: > 120 } || lifecycle is not (null or "active" or "suspended" or "deactivated") ||
+            edition is not (null or "standalone" or "erp") || view is not (null or "directory" or "dashboard"))
             return ApiProblem.Error(422, "invalid_company_filter", "Prüfe Suchbegriff und Portalstatus.");
         await using var db = OpenPlatform(config);
         if (db is null)
             return PlatformUnavailable();
-        var query = db.Tenants.AsNoTracking();
+        var internalSlugs = config.GetSection("Demo:InternalTenants").Get<string[]>() ?? [];
+        var presentationSlugs = new[] { config["Routing:DefaultTenantSlug"], config["Demo:Presentation:StandaloneTenant"],
+            config["Demo:Presentation:ErpTenant"] }
+            .OfType<string>().ToArray();
+        var demo = NativeIdentity.Demo(config);
+        var all = db.Tenants.AsNoTracking();
+        var internalPortals = all.Where(t => internalSlugs.Contains(t.Slug) ||
+            demo && !presentationSlugs.Contains(t.Slug) &&
+            (t.Slug.StartsWith("qa-") || t.Slug.StartsWith("erp-smoke-") || t.Slug.StartsWith("release-fixture")));
+        var query = all;
+        if (view is not null && includeInternal != true)
+            query = query.Where(t => !internalPortals.Any(hidden => hidden.Id == t.Id));
+        if (view is not null && includeArchived != true && lifecycle != "deactivated")
+            query = query.Where(t => t.Lifecycle != "deactivated");
+        var totals = view == "dashboard"
+            ? await query.GroupBy(_ => 1).Select(rows => new
+            {
+                portals = rows.Count(),
+                active = rows.Count(t => t.Lifecycle == "active" && t.Company.Active),
+                suspended = rows.Count(t => t.Lifecycle == "suspended" || !t.Company.Active),
+                erp = rows.Count(t => t.Company.Edition == Editions.Erp)
+            }).SingleOrDefaultAsync(ct)
+            : null;
         if (!string.IsNullOrWhiteSpace(q))
         {
             var term = q.Trim().ToLowerInvariant();
             query = query.Where(t => t.Name.ToLower().Contains(term) || t.Slug.Contains(term));
         }
         if (lifecycle is not null)
-            query = query.Where(t => t.Lifecycle == lifecycle);
+            query = view is null ? query.Where(t => t.Lifecycle == lifecycle) : lifecycle switch
+            {
+                "active" => query.Where(t => t.Lifecycle == "active" && t.Company.Active),
+                "suspended" => query.Where(t => t.Lifecycle == "suspended" || t.Lifecycle == "active" && !t.Company.Active),
+                _ => query.Where(t => t.Lifecycle == "deactivated")
+            };
+        if (edition is not null)
+            query = query.Where(t => t.Company.Edition == edition);
         if (cursor is { } after)
             query = query.Where(x => x.Id.CompareTo(after) > 0);
-        var rows = await query.OrderBy(x => x.Id).Take(51).ToArrayAsync(ct);
+        var rows = await query.OrderBy(x => x.Id).Take(view == "dashboard" ? 5 : 51).ToArrayAsync(ct);
         return Results.Ok(new
         {
             items = rows.Take(50).Select(CompanyView),
+            totals,
             erpRegistrationEnabled = config.GetValue<bool>("Erp:Enabled"),
             nextCursor = rows.Length == 51 ? rows[49].Id : (Guid?)null
         });
     }
 
-    private static async Task<IResult> PlatformAuditLog(DateTimeOffset? before, Guid? cursor, HttpContext http,
+    private static async Task<IResult> ReadCompanySummary(string slug, HttpContext http, IConfiguration config,
+        CancellationToken ct)
+    {
+        if (Operator(http, config) is null)
+            return ApiProblem.Denied();
+        await using var db = OpenPlatform(config);
+        if (db is null)
+            return PlatformUnavailable();
+        var tenant = await db.Tenants.AsNoTracking().SingleOrDefaultAsync(t => t.Slug == slug, ct);
+        return tenant is null ? ApiProblem.NotFound() : Results.Ok(CompanyView(tenant));
+    }
+
+    private static async Task<IResult> PlatformAuditLog(DateTimeOffset? before, Guid? cursor, string? slug, HttpContext http,
         IConfiguration config, CancellationToken ct)
     {
         if (Operator(http, config) is null)
@@ -89,6 +136,14 @@ public static partial class Endpoints
         if (db is null)
             return PlatformUnavailable();
         var query = db.PlatformAudit.AsNoTracking();
+        if (slug is not null)
+        {
+            var tenant = await db.Tenants.AsNoTracking().Where(t => t.Slug == slug)
+                .Select(t => new { t.Id, t.CompanyId }).SingleOrDefaultAsync(ct);
+            if (tenant is null)
+                return ApiProblem.NotFound();
+            query = query.Where(x => x.TenantId == tenant.Id || x.TenantId == null && x.CompanyId == tenant.CompanyId);
+        }
         if (before is { } time && cursor is { } id)
         {
             var utc = time.ToUniversalTime();

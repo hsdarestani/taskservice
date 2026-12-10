@@ -1,6 +1,7 @@
 """Exercise the report workflow against a disposable V2 app served by the .NET test assembly."""
 from base64 import b64decode
 import os
+import re
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 from time import monotonic, sleep
@@ -63,9 +64,8 @@ with sync_playwright() as playwright:
     expect(platform_page.get_by_role("checkbox", name="Smart Home")).to_be_checked()
     platform_page.screenshot(path=output / "platform-policy-center.png")
     platform_page.get_by_role("link", name="Unternehmen", exact=True).click()
-    setup = platform_page.locator("section").filter(has=platform_page.get_by_role("heading", name="Neues Unternehmen"))
-    # The new design keeps provisioning collapsed until explicitly requested.
-    setup.locator("details.company-create > summary").click()
+    setup = platform_page.locator("details.platform-create")
+    setup.locator("summary").click()
     slug = "qa-browser-" + os.environ["TASKSERVICE_BROWSER_REQUEST"][:8]
     setup.get_by_label("Portaladresse", exact=False).fill(slug)
     setup.get_by_label("Unternehmensname").fill("Servicewerkstatt Browserprüfung")
@@ -73,19 +73,18 @@ with sync_playwright() as playwright:
         response.request.method == "POST") as creation:
         setup.get_by_role("button", name="Unternehmen anlegen").click()
     assert creation.value.status == 201, (creation.value.status, creation.value.text())
-    company = platform_page.locator("details.company-record").filter(
-        has=platform_page.get_by_text("Servicewerkstatt Browserprüfung", exact=True))
-    expect(company).to_be_visible()
+    company = platform_page.locator(".platform-detail-content")
     expect(company.get_by_role("heading", name="Erste Administration einladen")).to_be_visible()
+    platform_page.get_by_role("link", name="Alle Unternehmen", exact=True).click()
     company_search = platform_page.get_by_role("searchbox", name="Unternehmen suchen")
     company_search.fill(slug)
     company_search.press("Enter")
-    expect(platform_page.locator("details.company-record")).to_have_count(1)
+    expect(platform_page.locator(".platform-directory li")).to_have_count(1)
     platform_page.get_by_label("Portalstatus").select_option("suspended")
     expect(platform_page.get_by_text("Keine passenden Unternehmen gefunden.")).to_be_visible()
     platform_page.get_by_role("button", name="Suche zurücksetzen").click()
-    expect(company).to_be_visible()
-    company.locator("summary").click()
+    platform_page.get_by_role("link", name=re.compile("Servicewerkstatt Browserprüfung")).click()
+    platform_page.get_by_role("link", name="Servicekatalog", exact=True).click()
     company.get_by_role("searchbox", name="Funktion suchen").fill("Wallbox")
     setting = company.get_by_role("combobox", name="Wallbox-Installation konfigurieren")
     expect(setting).to_have_value("default")
@@ -101,8 +100,6 @@ with sync_playwright() as playwright:
     editor.get_by_label("Hinweis für Kunden").fill("Bitte Einbauort nennen.")
     platform_page.get_by_role("combobox", name="Sprache").select_option("en")
     expect(platform_page.locator("html")).to_have_attribute("lang", "en")
-    expect(company.get_by_role("heading", name="Branches and assignments")).to_be_visible()
-    expect(company.get_by_role("heading", name="Branches, roles and individual employees")).to_be_visible()
     expect(company.get_by_role("combobox", name="Configure EV charger installation")).to_have_value("enabled")
     expect(editor.get_by_label("Customer instructions")).to_have_value("Bitte Einbauort nennen.")
     expect(editor.get_by_role("button", name="Save form")).to_be_visible()
@@ -117,6 +114,7 @@ with sync_playwright() as playwright:
     assert saved_form.value.ok
     # Validate branch lifecycle and translated server validation against the real isolated API.
     platform_page.get_by_role("combobox", name="Sprache").select_option("en")
+    platform_page.get_by_role("link", name="Locations", exact=True).click()
     # Scope to the branch form's own controls, not company or service controls.
     company.get_by_label("New branch").fill("QA English Branch")
     with platform_page.expect_response(lambda r: r.url.endswith("/commands") and r.request.method == "POST") as branch_creation:
@@ -130,6 +128,7 @@ with sync_playwright() as playwright:
     expect(company.get_by_text("This branch name is already in use.", exact=True)).to_be_visible()
     platform_page.get_by_role("combobox", name="Language").select_option("de")
     expect(company.get_by_role("heading", name="Standorte und Zuordnungen")).to_be_visible()
+    platform_page.get_by_role("link", name="Branding", exact=True).click()
     sample_logo = b64decode("iVBORw0KGgoAAAANSUhEUgAAAAMAAAADCAYAAABWKLW/AAAAFUlEQVR4nGMUCZj9nwEKmBiQAAoHAEfNAgSbCjArAAAAAElFTkSuQmCC")
     company.get_by_role("region", name="Firmenlogo").get_by_label("Firmenlogo", exact=True).set_input_files({"name": "synthetic.png", "mimeType": "image/png", "buffer": sample_logo})
     expect(company.get_by_role("img", name="Logo von Servicewerkstatt Browserprüfung")).to_be_visible()
@@ -157,6 +156,8 @@ with sync_playwright() as playwright:
     dialog.get_by_role("button", name="Weiter").click()
     expect(dialog.get_by_text("Schritt 3 von 3")).to_be_visible()
     public.close()
+    platform_page.get_by_role("link", name="Benutzer und Berechtigungen", exact=True).click()
+    company.get_by_role("button", name="Ersteinrichtung anzeigen").click()
     expect(company.get_by_role("button", name="Ersteinrichtung ausblenden")).to_have_attribute("aria-expanded", "true")
     platform_page.get_by_label("Name der Administration").fill("Test Administration")
     platform_page.get_by_label("E-Mail-Adresse der Administration").fill("browser-initial@example.invalid")
@@ -191,8 +192,9 @@ with sync_playwright() as playwright:
             platform_page.get_by_role("link", name="Unternehmen", exact=True).click()
         expect(platform_page.get_by_role("heading", name="Unternehmen", exact=True).first).to_be_visible()
     platform_page.goto(origin + "/plattform#companies")
-    lab_company = platform_page.locator("details.company-record").filter(has=platform_page.get_by_text("Werkstatt Nord", exact=True))
-    lab_company.locator("summary").click()
+    platform_page.get_by_role("link", name=re.compile("Werkstatt Nord")).click()
+    platform_page.get_by_role("link", name="Tarif und Funktionen", exact=True).click()
+    lab_company = platform_page.locator(".platform-detail-content")
     lab_company.get_by_role("searchbox", name="Funktion suchen").fill("Anlagenregister")
     flag = lab_company.get_by_role("combobox", name="Kunden- und Anlagenregister konfigurieren")
     flag.select_option("enabled")

@@ -43,7 +43,7 @@ with sync_playwright() as playwright:
 
     platform = browser.new_page(**desktop)
     login(platform, os.environ["TASKSERVICE_RELEASE_PLATFORM"], "/plattform", True, os.environ["TASKSERVICE_RELEASE_TOTP"])
-    platform.get_by_role("navigation", name="Arbeitsbereiche").get_by_role("link", name="Unternehmen").click()
+    platform.get_by_role("navigation", name="Arbeitsbereiche").get_by_role("link", name="ERP-Verbindungen", exact=True).click()
     registration = platform.get_by_role("region", name="ERP-Registrierung")
     registration.get_by_label("ERP-Unternehmen").select_option(os.environ["TASKSERVICE_RELEASE_COMPANY"])
     expect(registration.get_by_text("Registriert", exact=True)).to_be_visible()

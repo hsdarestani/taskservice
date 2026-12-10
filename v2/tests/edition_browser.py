@@ -16,6 +16,7 @@ with sync_playwright() as playwright:
     operator = browser.new_page(extra_http_headers={"X-Test-Subject": "platform-admin", "X-Test-Mfa": "1"}, **options)
     operator.goto(origin + "/plattform#companies", wait_until="domcontentloaded")
     operator.get_by_text("ERP Fixture", exact=True).click()
+    operator.get_by_role("link", name="ERP-Integration", exact=True).click()
     panel = operator.get_by_role("region", name="Edition und ERP-Konfiguration")
     expect(panel.get_by_label("Unternehmensedition")).to_have_value("erp")
     expect(panel.get_by_text("fixture-installation", exact=True)).to_be_visible()

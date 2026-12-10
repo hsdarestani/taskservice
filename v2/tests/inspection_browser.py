@@ -48,7 +48,7 @@ with sync_playwright() as p:
             digest = hmac.new(secret, step.to_bytes(8, "big"), hashlib.sha1).digest()
             offset = digest[-1] & 15
             code = (int.from_bytes(digest[offset:offset+4], "big") & 0x7fffffff) % 1_000_000
-            page.get_by_label("Code aus der Authenticator-App (falls eingerichtet)").fill(f"{code:06d}")
+            page.get_by_label("Code aus der Authenticator-App", exact=False).fill(f"{code:06d}")
         page.get_by_role("button", name="Anmelden", exact=True).click()
         page.wait_for_url(origin + path)
         session = page.request.get(origin + "/api/v1/session" + ("?session=workforce" if workforce else "")).json()
@@ -76,24 +76,10 @@ with sync_playwright() as p:
             page.set_viewport_size({"width": width, "height": 900})
             page.evaluate("window.scrollTo(0, 0)")
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), (portal, width)
-            nav = page.get_by_role("navigation", name="Demo · Choose a workspace", exact=True)
-            links = nav.locator(".demo-workspaces-content")
-            switcher = nav.get_by_role("button", name="Demo · Choose a workspace", exact=True)
-            if width <= 900:
-                expect(links).to_be_hidden()
-                switcher.focus()
-                switcher.press("Enter")
-                expect(switcher).to_have_attribute("aria-expanded", "true")
-                expect(links).to_be_visible()
-                first_link = links.get_by_role("link").first
-                switcher.press("Tab")
-                expect(first_link).to_be_focused()
-                first_link.press("Escape")
-                expect(switcher).to_be_focused()
-                expect(links).to_be_hidden()
-            else:
-                expect(switcher).to_be_hidden()
-                expect(links).to_be_visible()
+            demo_link = page.get_by_role("link", name="Demo overview", exact=True)
+            expect(demo_link).to_have_attribute("href", "/demo")
+            demo_link.focus()
+            expect(demo_link).to_be_focused()
             if portal != "customer":
                 assert page.get_by_role("button", name="Sign out", exact=True).evaluate(
                     "el => el.getBoundingClientRect().right <= innerWidth"), (portal, width)
@@ -165,7 +151,7 @@ with sync_playwright() as p:
     review_portal(platform_page, "platform", "Platform overview")
     platform_page.get_by_role("link", name="Unternehmen", exact=True).click()
     platform_page.set_viewport_size({"width": 390, "height": 900})
-    creation = platform_page.locator(".company-create")
+    creation = platform_page.locator(".platform-create")
     creation.locator("summary").click()
     creation.get_by_label(re.compile("Portaladresse")).fill("onboarding-lab")
     creation.get_by_label("Unternehmensname").fill("Elektrodienst Onboarding")
@@ -179,13 +165,16 @@ with sync_playwright() as p:
             response.request.method == "POST") as created:
         creation.get_by_role("button", name="Unternehmen anlegen", exact=True).click()
     assert created.value.status == 201, created.value.text()
-    new_record = platform_page.locator(".company-record").filter(has_text="/unternehmen/onboarding-lab")
+    new_record = platform_page.locator(".platform-detail-content")
     expect(new_record.get_by_role("heading", name="Erste Administration einladen")).to_be_visible()
-    expect(new_record.get_by_role("link", name="Kundenportal öffnen")).to_have_attribute("href", "/unternehmen/onboarding-lab")
-    platform_page.get_by_role("button", name="Suche zurücksetzen").click()
+    settings = platform_page.get_by_role("navigation", name="Unternehmenseinstellungen")
+    platform_page.get_by_role("combobox", name="Unternehmenseinstellungen", exact=True).select_option("uebersicht")
+    expect(new_record.get_by_role("link", name="Kundenportal ansehen")).to_have_attribute("href", "/unternehmen/onboarding-lab")
+    platform_page.get_by_role("link", name="Alle Unternehmen").click()
     platform_page.set_viewport_size({"width": 1440, "height": 900})
-    company_record = platform_page.locator(".company-record").filter(has_text="/unternehmen/lab")
-    company_record.locator("summary").click()
+    platform_page.get_by_role("link", name=re.compile("Werkstatt Nord")).click()
+    settings.get_by_role("link", name="Unternehmensprofil", exact=True).click()
+    company_record = platform_page.locator(".platform-detail-content")
     brand = "Werkstatt Nord · Synthetischer Elektroservice"
     company_record.get_by_label("Unternehmensname").fill(brand)
     company_record.get_by_label("Markenfarbe").fill("#0b645e")
@@ -193,7 +182,8 @@ with sync_playwright() as p:
             response.request.method == "POST") as branded:
         company_record.get_by_role("button", name="Marke ändern").click()
     assert branded.value.ok, branded.value.text()
-    expect(company_record.locator("summary").get_by_text(brand, exact=True)).to_be_visible()
+    expect(platform_page.get_by_role("heading", name=brand, exact=True)).to_be_visible()
+    settings.get_by_role("link", name="Branding", exact=True).click()
     company_record.get_by_role("region", name="Firmenlogo").get_by_label("Firmenlogo", exact=True).set_input_files({
         "name": "synthetic-company.png", "mimeType": "image/png", "buffer": b64decode(
             "iVBORw0KGgoAAAANSUhEUgAAAAMAAAADCAYAAABWKLW/AAAAFUlEQVR4nGMUCZj9nwEKmBiQAAoHAEfNAgSbCjArAAAAAElFTkSuQmCC")})
@@ -201,6 +191,7 @@ with sync_playwright() as p:
             response.request.method == "POST") as logo:
         company_record.get_by_role("button", name="Logo veröffentlichen").click()
     assert logo.value.ok, logo.value.text()
+    settings.get_by_role("link", name="Erweiterte Einstellungen", exact=True).click()
     domains = company_record.get_by_role("region", name="Eigene Portal-Domains")
     domains.get_by_label("Domainname").fill("browser-ownership.example.test")
     domains.get_by_role("button", name="Domain reservieren").click()
@@ -218,6 +209,7 @@ with sync_playwright() as p:
     expect(domains.get_by_text("Domain disabled. The original portal address remains available.")).to_be_visible()
     platform_page.get_by_role("combobox", name="Language").select_option("de")
     platform_page.set_viewport_size({"width": 1440, "height": 900})
+    settings.get_by_role("link", name="Tarif und Funktionen", exact=True).click()
     company_record.get_by_role("searchbox", name="Funktion suchen").fill("Unternehmenschat")
     room_policy = company_record.get_by_role("combobox", name="Unternehmenschat konfigurieren")
     with platform_page.expect_response(lambda response: response.url.endswith("/companies/lab/commands") and
@@ -649,9 +641,7 @@ with sync_playwright() as p:
         const bounds = el.getBoundingClientRect();
         return bounds.width === 18 && bounds.height === 18 && getComputedStyle(el.parentElement).display === 'flex';
     }""")
-    preferences.get_by_role("button", name="Demo · Arbeitsbereich wählen", exact=True).click()
-    assert preferences.locator(".demo-workspaces-links").evaluate(
-        "el => getComputedStyle(el).gridTemplateColumns.split(' ').length") == 2
+    expect(preferences.get_by_role("link", name="Demo-Übersicht")).to_have_attribute("href", "/demo")
     assert preferences.evaluate("document.documentElement.scrollWidth <= innerWidth")
     preferences.screenshot(path=output / "notification-preferences-customer-768.png")
     preferences.close()

@@ -58,7 +58,7 @@ with sync_playwright() as playwright:
     expect(menu.get_by_role("link", name="Disposition", exact=True)).to_have_count(0)
     menu.get_by_role("link", name="Anfragen").click()
     company.get_by_label("Herkunft").select_option("prospect")
-    expect(company.get_by_text("Als ERP-Kunde verknüpft", exact=False).first).to_be_visible()
+    expect(company.get_by_role("table").get_by_text("Als ERP-Kunde verknüpft", exact=False).first).to_be_visible()
     screenshot(company, "company")
 
     customer = browser.new_page(**mobile)

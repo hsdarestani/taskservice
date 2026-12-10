@@ -96,7 +96,7 @@ async function measureWorkload(json, token, tenant, portal, requestId, session) 
     for (const item of pull.items) delivered.add(item.id);
     for (let i = 0; i < 6; i++) {
       const detail = await measure('customerPortal', () =>
-        json('GET', `${portal}/requests/${requestId}`, undefined, [200], {cookies: session}));
+        json('GET', `${portal}/requests/${requestId}`, undefined, undefined, [200], {cookies: session}));
       assert.equal(detail.state, 'in_progress');
     }
   }

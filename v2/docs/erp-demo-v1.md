@@ -1,5 +1,7 @@
 # Synthetic ERP Edition demo
 
+[Stage 2 coverage and synthetic verification](erp-stage-two-v1.md) include live ERP documents, portal visibility and existing-customer registration.
+
 ## Session 6 coverage
 
 | Item | Demonstrated behavior |

@@ -11,11 +11,11 @@ public static partial class Endpoints
     private static void MapErpSelfRegistration(RouteGroupBuilder portal)
     {
         var registration = portal.MapGroup("/erp-self-registration")
-            .WithMetadata(new RequestSizeLimitAttribute(2048)).RequireRateLimiting("erp-self-registration");
-        registration.MapPost("", StartErpSelfRegistration);
-        registration.MapPost("/{id:guid}/verify", VerifyErpSelfRegistration);
-        registration.MapGet("/pending", ReadErpSelfRegistrations);
-        registration.MapPost("/{id:guid}/decision", DecideErpSelfRegistration);
+            .WithMetadata(new RequestSizeLimitAttribute(2048));
+        registration.MapPost("", StartErpSelfRegistration).RequireRateLimiting("erp-self-registration");
+        registration.MapPost("/{id:guid}/verify", VerifyErpSelfRegistration).RequireRateLimiting("erp-self-registration");
+        registration.MapGet("/pending", ReadErpSelfRegistrations).RequireRateLimiting("invitations");
+        registration.MapPost("/{id:guid}/decision", DecideErpSelfRegistration).RequireRateLimiting("invitations");
     }
 
     private static async Task<Tenant?> FindRegistrationTenant(ServiceDb db, string slug, HttpContext http,

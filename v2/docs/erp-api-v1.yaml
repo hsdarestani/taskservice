@@ -1,12 +1,15 @@
 openapi: 3.1.0
 info:
   title: TaskService ERP Integration API
-  version: 1.2.0-provisional
+  version: 1.3.0-provisional
   description: >-
     S-01 through S-06 and provisional ERP onboarding. This HTTPS contract is provisional pending partner approval.
     Machine credentials are configured per management scope. ERP bearer tokens grant
     tenant operations for a single registered installation. See erp-integration-v1.md
     for proof bytes, credentials, retry behavior and deployment configuration.
+externalDocs:
+  description: Stage 2 synthetic Relay and customer portal contract
+  url: ./erp-relay-v1.yaml
 servers:
   - url: https://erp.example.invalid
 security: []

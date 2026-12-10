@@ -234,7 +234,7 @@ public sealed partial class PlatformTests
             var email = context.Request.QueryString["email"];
             var purpose = context.Request.QueryString["purpose"];
             if (context.Request.Headers["Authorization"] != "Bearer " + key || !recipients.Contains(email) ||
-                purpose is not ("invite" or "magic" or "recovery")) { response.StatusCode = 404; continue; }
+                purpose is not ("invite" or "magic" or "recovery" or "self-registration")) { response.StatusCode = 404; continue; }
             var link = await CaptureMailLink(services, email!, purpose);
             response.ContentType = "application/json";
             await JsonSerializer.SerializeAsync(response.OutputStream, new { url = link.AbsoluteUri }, cancellationToken: ct);
@@ -244,6 +244,7 @@ public sealed partial class PlatformTests
     private async Task<Uri> CaptureMailLink(IServiceProvider services, string email, string purpose)
     {
         var subject = purpose switch { "magic" => "TaskService-Anmeldelink", "recovery" => "TaskService-Passwort zurücksetzen",
+            "self-registration" => "E-Mail-Adresse für das Kundenportal bestätigen",
             _ => "Einladung zum TaskService-Kundenportal" };
         var protection = services.GetRequiredService<IDataProtectionProvider>().CreateProtector("taskservice-outbox-mail-v1");
         await using var db = lab.OpenFixtureDatabase();

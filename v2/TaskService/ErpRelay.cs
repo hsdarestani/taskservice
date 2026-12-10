@@ -49,14 +49,15 @@ internal sealed class ErpRelay(IHttpClientFactory clients, IConfiguration config
         if (response.StatusCode == HttpStatusCode.NotFound) return [];
         const int maxMetadataBytes = 65_536;
         if (response.Content.Headers.ContentType?.MediaType != "application/json" ||
-            response.Content.Headers.ContentLength is not (>= 2 and <= maxMetadataBytes))
+            response.Content.Headers.ContentLength is not (>= 2 and <= maxMetadataBytes) ||
+            response.Content.Headers.ContentEncoding.Count != 0 || response.Headers.TransferEncoding.Count != 0)
             throw new ErpRelayUnavailable();
         var bytes = await response.Content.ReadAsByteArrayAsync(ct);
         if (bytes.Length > maxMetadataBytes) throw new ErpRelayUnavailable();
         var documents = JsonSerializer.Deserialize<RelayDocument[]>(bytes, Json);
         if (documents is null || documents.Length > MaxItems ||
             documents.Any(d => d is null || d.Id == Guid.Empty || d.Title is not { Length: > 0 and <= 160 } ||
-                d.Title.Any(char.IsControl) || !categories.Contains(d.Category)) ||
+                d.Title.Any(char.IsControl) || d.IssuedOn == default || !categories.Contains(d.Category)) ||
             documents.Select(d => d.Id).Distinct().Count() != documents.Length)
             throw new ErpRelayUnavailable();
         return documents;

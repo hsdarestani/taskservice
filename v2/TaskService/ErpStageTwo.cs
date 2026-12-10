@@ -15,8 +15,13 @@ internal sealed record ErpVisibility(bool Documents, string[]? Categories, strin
     internal static readonly string[] RoleOptions = ["primary", "contact"];
     internal static readonly ErpVisibility Disabled = new(false, [], [], false);
 
-    internal static ErpVisibility Read(string? json) => json is null ? Disabled :
-        JsonSerializer.Deserialize<ErpVisibility>(json, new JsonSerializerOptions(JsonSerializerDefaults.Web)) ?? Disabled;
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+    internal static ErpVisibility Read(string? json)
+    {
+        if (json is null || JsonSerializer.Deserialize<ErpVisibility>(json, Json) is not { } policy) return Disabled;
+        return policy with { Categories = policy.Categories ?? [], Roles = policy.Roles ?? [] };
+    }
 
     internal bool Allows(string role) => Documents && Categories is { Length: > 0 } && Roles?.Contains(role) == true;
 
@@ -152,7 +157,7 @@ public static partial class Endpoints
             if (response.StatusCode == HttpStatusCode.NotFound) return ApiProblem.NotFound();
             if (response.Content.Headers.ContentType?.MediaType != "application/pdf" ||
                 response.Content.Headers.ContentLength is not (>= 5 and <= ErpRelay.MaxPdfBytes) ||
-                response.Content.Headers.ContentEncoding.Count != 0) return ErpOffline();
+                response.Content.Headers.ContentEncoding.Count != 0 || response.Headers.TransferEncoding.Count != 0) return ErpOffline();
             await using var stream = await response.Content.ReadAsStreamAsync(budget.Token);
             var header = new byte[5];
             await stream.ReadExactlyAsync(header, budget.Token);
@@ -162,7 +167,7 @@ public static partial class Endpoints
             http.Response.ContentLength = response.Content.Headers.ContentLength;
             http.Response.Headers.ContentDisposition = new ContentDispositionHeaderValue(download == true ? "attachment" : "inline")
                 { FileName = "erp-document.pdf" }.ToString();
-            http.Response.Headers.ContentSecurityPolicy = "sandbox; default-src 'none'; frame-ancestors 'none'";
+            http.Response.Headers.ContentSecurityPolicy = "default-src 'none'; frame-ancestors 'none'";
             await http.Response.Body.WriteAsync(header, budget.Token);
             await stream.CopyToAsync(http.Response.Body, budget.Token);
             return Results.Empty;

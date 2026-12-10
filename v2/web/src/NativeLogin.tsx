@@ -152,6 +152,9 @@ export function NativeLogin({ session }: { session: Session }) {
       {mode === 'login' && !workforce && allowRegistration && <button className="text-button" onClick={() => {
         setMode('register'); setNotice(''); setError('');
       }}>{t("Kundenkonto erstellen")}</button>}
+      {mode === 'login' && !workforce && tenantSlug && tenant.data?.erpSelfRegistration && <a className="text-button"
+        href={'/unternehmen/' + encodeURIComponent(tenantSlug) + '/kundenregistrierung'}>{en
+        ? 'Request access as an existing customer' : 'Zugang als Bestandskunde beantragen'}</a>}
       {mode === 'login' && !workforce && session.customerLinks && <button className="text-button" onClick={() => setMode('magic')}>{en ? 'Sign in with a link' : 'Mit Anmeldelink anmelden'}</button>}
       {mode === 'login' && <button className="text-button" onClick={showRecovery}>{t("Passwort vergessen?")}</button>}
     </div>

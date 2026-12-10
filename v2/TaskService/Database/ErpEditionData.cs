@@ -12,6 +12,7 @@ public partial class ServiceDb
         model.Entity<Tenant>().HasOne(x => x.Company).WithMany().HasForeignKey(x => x.CompanyId);
         model.Entity<Tenant>().Navigation(x => x.Company).AutoInclude();
 
+        model.Entity<ErpInstallationCredential>().ToTable("erp_installation_credentials").HasKey(x => x.InstallationId);
         model.Entity<ErpInstallation>().ToTable("erp_installations").HasKey(x => x.Id);
         model.Entity<ErpTenantLink>().ToTable("erp_tenant_links").HasKey(x => x.TenantId);
         model.Entity<ErpCustomer>().ToTable("erp_customers").HasKey(x => new { x.TenantId, x.Id });
@@ -26,6 +27,8 @@ public sealed record Company(Guid Id)
     public string Edition { get; set; } = Editions.Standalone;
     public bool Active { get; set; } = true;
     public int Revision { get; set; } = 1;
+    public string? ExternalScope { get; init; }
+    public string? ExternalReference { get; init; }
 }
 
 public static class Editions
@@ -35,6 +38,23 @@ public static class Editions
 }
 
 public sealed record ErpInstallation(Guid Id, Guid CompanyId, string ExternalId);
+public sealed class ErpInstallationCredential
+{
+    public required Guid InstallationId { get; init; }
+    public byte[]? PublicKey { get; set; }
+    public int KeyVersion { get; set; }
+    public DateTimeOffset? RegisteredAt { get; set; }
+    public DateTimeOffset? RevokedAt { get; set; }
+    public byte[]? CodeDigest { get; set; }
+    public DateTimeOffset? CodeExpiresAt { get; set; }
+
+    public void ClearCode()
+    {
+        CodeDigest = null;
+        CodeExpiresAt = null;
+    }
+}
+
 public sealed record ErpTenantLink(Guid TenantId, Guid CompanyId, Guid InstallationId, string ExternalId);
 public sealed record ErpCustomer(Guid TenantId, Guid Id, string ExternalNumber, string Name, bool Active);
 public sealed record ErpContact(Guid TenantId, Guid CustomerId, Guid Id, string ExternalId, string Name, string? Email, bool Active);

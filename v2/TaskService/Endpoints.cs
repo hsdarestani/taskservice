@@ -58,6 +58,7 @@ public static partial class Endpoints
         MapMailRecovery(group);
         MapPushSubscriptions(group);
         MapPlatform(app);
+        MapErpApi(app);
         MapTeam(group);
         MapIntegrationInbox(app, group);
     }

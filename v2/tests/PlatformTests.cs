@@ -3569,7 +3569,8 @@ public sealed class Lab : IAsyncLifetime
     }
 
     public async Task RunBrowser(string script, bool invoice, bool nativeInspection = false,
-        Dictionary<string, string?>? appSettings = null, Dictionary<string, string>? browserInputs = null)
+        Dictionary<string, string?>? appSettings = null, Dictionary<string, string>? browserInputs = null,
+        bool exposeTestCertificate = false)
     {
         var webRoot = Environment.GetEnvironmentVariable("TASKSERVICE_BROWSER_WEBROOT")
             ?? throw new InvalidOperationException("Provide the absolute path to the built web application.");
@@ -3629,6 +3630,7 @@ public sealed class Lab : IAsyncLifetime
         var args = new ProcessStartInfo("python3") { RedirectStandardOutput = true, RedirectStandardError = true };
         args.ArgumentList.Add(script);
         args.Environment["TASKSERVICE_BROWSER_BASE"] = origin;
+        if (exposeTestCertificate) args.Environment["TASKSERVICE_BROWSER_CERTIFICATE"] = certificate.ExportCertificatePem();
         args.Environment["TASKSERVICE_BROWSER_REQUEST"] = id.ToString();
         if (browserInputs is not null)
             foreach (var (name, value) in browserInputs) args.Environment[name] = value;

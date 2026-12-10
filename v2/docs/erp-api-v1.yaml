@@ -1,0 +1,364 @@
+openapi: 3.1.0
+info:
+  title: TaskService ERP Integration API
+  version: 1.0.0-provisional
+  description: >-
+    S-01 through S-04. This HTTPS contract is provisional pending partner approval.
+    Machine credentials are configured per management scope. ERP bearer tokens grant
+    tenant operations for a single registered installation. See erp-integration-v1.md
+    for proof bytes, credentials, retry behavior and deployment configuration.
+servers:
+  - url: https://erp.example.invalid
+security: []
+paths:
+  /api/management/v1/companies:
+    get:
+      operationId: listCompanies
+      security: [{ManagementBearer: []}]
+      parameters: [{$ref: '#/components/parameters/After'}]
+      responses:
+        '200':
+          description: Companies within the configured management scope.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CompanyPage'}
+        default: {$ref: '#/components/responses/Error'}
+    post:
+      operationId: createCompany
+      security: [{ManagementBearer: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [externalReference]
+              properties:
+                externalReference: {$ref: '#/components/schemas/ExternalReference'}
+            example: {externalReference: synthetic-company-01}
+      responses:
+        '201': {$ref: '#/components/responses/Company'}
+        '200': {$ref: '#/components/responses/Company'}
+        default: {$ref: '#/components/responses/Error'}
+  /api/management/v1/companies/{companyId}:
+    parameters: [{$ref: '#/components/parameters/CompanyId'}]
+    get:
+      operationId: readCompany
+      security: [{ManagementBearer: []}]
+      parameters:
+        - {name: afterInstallation, in: query, schema: {$ref: '#/components/schemas/Id'}}
+        - {name: afterMapping, in: query, schema: {$ref: '#/components/schemas/Id'}}
+      responses:
+        '200':
+          description: Company and independently paged installation and mapping status.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CompanyDetails'}
+        default: {$ref: '#/components/responses/Error'}
+  /api/management/v1/companies/{companyId}/state:
+    parameters: [{$ref: '#/components/parameters/CompanyId'}]
+    post:
+      operationId: updateCompanyState
+      security: [{ManagementBearer: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [active, revision, reason]
+              properties:
+                active: {type: boolean}
+                revision: {$ref: '#/components/schemas/Revision'}
+                reason: {type: string, minLength: 1, maxLength: 500}
+            example: {active: true, revision: 1, reason: Synthetic connector acceptance}
+      responses:
+        '200': {$ref: '#/components/responses/Company'}
+        default: {$ref: '#/components/responses/Error'}
+  /api/management/v1/companies/{companyId}/enrollments:
+    parameters: [{$ref: '#/components/parameters/CompanyId'}]
+    post:
+      operationId: issueOrRegenerateCode
+      summary: Issue a one-time registration or key replacement code
+      security: [{ManagementBearer: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [installationReference]
+              properties:
+                installationReference: {$ref: '#/components/schemas/ExternalReference'}
+                replaceKey: {type: boolean, default: false}
+            example: {installationReference: synthetic-erp, replaceKey: false}
+      responses:
+        '200':
+          description: Issued code. Regeneration invalidates the previous code.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [installationId, code, expiresAt]
+                properties:
+                  installationId: {$ref: '#/components/schemas/Id'}
+                  code: {$ref: '#/components/schemas/Random32'}
+                  expiresAt: {type: string, format: date-time}
+        default: {$ref: '#/components/responses/Error'}
+  /api/management/v1/companies/{companyId}/installations/{installationId}/revoke-code:
+    parameters: [{$ref: '#/components/parameters/CompanyId'}, {$ref: '#/components/parameters/InstallationId'}]
+    post:
+      operationId: revokeCode
+      security: [{ManagementBearer: []}]
+      responses:
+        '204': {description: No outstanding code remains.}
+        default: {$ref: '#/components/responses/Error'}
+  /api/management/v1/companies/{companyId}/installations/{installationId}/revoke:
+    parameters: [{$ref: '#/components/parameters/CompanyId'}, {$ref: '#/components/parameters/InstallationId'}]
+    post:
+      operationId: revokeInstallation
+      security: [{ManagementBearer: []}]
+      responses:
+        '204': {description: The installation is permanently revoked.}
+        default: {$ref: '#/components/responses/Error'}
+  /api/erp/v1/register:
+    post:
+      operationId: registerInstallation
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [companyId, installationReference, code, publicKey]
+              properties:
+                companyId: {$ref: '#/components/schemas/Id'}
+                installationReference: {$ref: '#/components/schemas/ExternalReference'}
+                code: {$ref: '#/components/schemas/Random32'}
+                publicKey:
+                  type: string
+                  pattern: '^[A-Za-z0-9_-]{122}$'
+                  description: Unpadded Base64url-encoded DER SubjectPublicKeyInfo for a P-256 public key.
+            example:
+              companyId: 11111111-1111-4111-8111-111111111111
+              installationReference: synthetic-erp
+              code: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+              publicKey: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAECUeMWVPhyXFZw0DaFzKYdkRrrQcDJ7YTRLrN_MVxMjpn2FJ8QT7-Lh69Gj1Ai5w1eX0evNFP--mzYJUUbjGWwQ
+      responses:
+        '200':
+          description: The code has been consumed and the public key bound.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [installationId, companyId, keyVersion]
+                properties:
+                  installationId: {$ref: '#/components/schemas/Id'}
+                  companyId: {$ref: '#/components/schemas/Id'}
+                  keyVersion: {$ref: '#/components/schemas/Revision'}
+        default: {$ref: '#/components/responses/Error'}
+  /api/erp/v1/token:
+    post:
+      operationId: authenticateInstallation
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [installationId, timestamp, nonce, signature]
+              properties:
+                installationId: {$ref: '#/components/schemas/Id'}
+                timestamp: {type: integer, format: int64, description: UTC Unix seconds.}
+                nonce: {$ref: '#/components/schemas/Random32'}
+                signature:
+                  type: string
+                  pattern: '^[A-Za-z0-9_-]{86}$'
+                  description: ECDSA P-256 with SHA-256, encoded as Base64url of the 64-byte IEEE P1363 signature.
+            example:
+              installationId: 22222222-2222-4222-8222-222222222222
+              timestamp: 1796774400
+              nonce: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+              signature: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+      responses:
+        '200':
+          description: Short-lived bearer access token.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [accessToken, tokenType, expiresIn, scope]
+                properties:
+                  accessToken: {type: string}
+                  tokenType: {const: Bearer}
+                  expiresIn: {const: 300, description: Lifetime in seconds.}
+                  scope: {const: 'tenants:manage'}
+        default: {$ref: '#/components/responses/Error'}
+  /api/erp/v1/tenants:
+    get:
+      operationId: listTenantMappings
+      security: [{ErpBearer: []}]
+      parameters: [{$ref: '#/components/parameters/After'}]
+      responses:
+        '200':
+          description: Tenant mappings within this installation.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next]
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/Tenant'}}
+                  next: {$ref: '#/components/schemas/Cursor'}
+        default: {$ref: '#/components/responses/Error'}
+    post:
+      operationId: provisionTenant
+      security: [{ErpBearer: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/Brand'
+                - type: object
+                  required: [externalReference, slug]
+                  properties:
+                    externalReference: {$ref: '#/components/schemas/ExternalReference'}
+                    slug: {$ref: '#/components/schemas/Slug'}
+            example: {externalReference: '001', slug: synthetic-portal-01, name: Synthetic Portal, accent: '#075aca'}
+      responses:
+        '201': {$ref: '#/components/responses/Tenant'}
+        '200': {$ref: '#/components/responses/Tenant'}
+        default: {$ref: '#/components/responses/Error'}
+  /api/erp/v1/tenants/{tenantId}:
+    parameters: [{name: tenantId, in: path, required: true, schema: {$ref: '#/components/schemas/Id'}}]
+    get:
+      operationId: getTenantMapping
+      security: [{ErpBearer: []}]
+      responses:
+        '200': {$ref: '#/components/responses/Tenant'}
+        default: {$ref: '#/components/responses/Error'}
+    patch:
+      operationId: updateMappedTenantBrand
+      security: [{ErpBearer: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/Brand'
+                - type: object
+                  required: [revision]
+                  properties:
+                    revision: {$ref: '#/components/schemas/Revision'}
+      responses:
+        '200': {$ref: '#/components/responses/Tenant'}
+        default: {$ref: '#/components/responses/Error'}
+components:
+  securitySchemes:
+    ManagementBearer: {type: http, scheme: bearer, bearerFormat: 'keyId.secret'}
+    ErpBearer: {type: http, scheme: bearer, bearerFormat: JWT}
+  parameters:
+    CompanyId: {name: companyId, in: path, required: true, schema: {$ref: '#/components/schemas/Id'}}
+    InstallationId: {name: installationId, in: path, required: true, schema: {$ref: '#/components/schemas/Id'}}
+    After: {name: after, in: query, schema: {$ref: '#/components/schemas/Id'}, description: The previous page cursor.}
+  responses:
+    Company:
+      description: Scoped company and current revision.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Company'}
+    Tenant:
+      description: The tenant within the authenticated installation mapping.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Tenant'}
+    Error:
+      description: >-
+        400 invalid request, 401 invalid bearer/registration/proof, 403 forbidden,
+        404 hidden or missing resource, 409 state or mapping conflict, 412 stale
+        revision, 413 request too large, 422 invalid input, 429 rate limited,
+        or 503 configuration unavailable. Framework and throttle errors can have an empty body.
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+  schemas:
+    Id: {type: string, format: uuid}
+    Cursor: {type: [string, 'null'], format: uuid}
+    Revision: {type: integer, minimum: 1}
+    ExternalReference: {type: string, pattern: '^[!-~]{1,160}$'}
+    Random32: {type: string, pattern: '^[A-Za-z0-9_-]{43}$'}
+    Slug: {type: string, maxLength: 63, pattern: '^[a-z0-9]+(?:-[a-z0-9]+)*$'}
+    Brand:
+      type: object
+      required: [name, accent]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 120}
+        accent: {type: string, pattern: '^#[0-9a-fA-F]{6}$'}
+    Company:
+      type: object
+      required: [id, externalScope, externalReference, edition, active, revision]
+      properties:
+        id: {$ref: '#/components/schemas/Id'}
+        externalScope: {type: string}
+        externalReference: {$ref: '#/components/schemas/ExternalReference'}
+        edition: {enum: [erp, standalone]}
+        active: {type: boolean}
+        revision: {$ref: '#/components/schemas/Revision'}
+        portalName: {type: [string, 'null']}
+    CompanyPage:
+      type: object
+      required: [items, next]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/Company'}}
+        next: {$ref: '#/components/schemas/Cursor'}
+    CompanyDetails:
+      type: object
+      required: [company, installations, mappings, nextInstallation, nextMapping]
+      properties:
+        company: {$ref: '#/components/schemas/Company'}
+        installations: {type: array, items: {$ref: '#/components/schemas/Installation'}}
+        mappings: {type: array, items: {$ref: '#/components/schemas/Mapping'}}
+        nextInstallation: {$ref: '#/components/schemas/Cursor'}
+        nextMapping: {$ref: '#/components/schemas/Cursor'}
+    Installation:
+      type: object
+      required: [id, externalReference, status]
+      properties:
+        id: {$ref: '#/components/schemas/Id'}
+        externalReference: {$ref: '#/components/schemas/ExternalReference'}
+        status: {enum: [unregistered, registered, revoked]}
+        activeCodeExpiresAt: {type: [string, 'null'], format: date-time}
+        registeredAt: {type: [string, 'null'], format: date-time}
+        revokedAt: {type: [string, 'null'], format: date-time}
+    Mapping:
+      type: object
+      required: [id, slug, name, installationId, externalId]
+      properties:
+        id: {$ref: '#/components/schemas/Id'}
+        slug: {$ref: '#/components/schemas/Slug'}
+        name: {type: string}
+        installationId: {$ref: '#/components/schemas/Id'}
+        externalId: {$ref: '#/components/schemas/ExternalReference'}
+    Tenant:
+      allOf:
+        - $ref: '#/components/schemas/Brand'
+        - type: object
+          required: [id, externalReference, slug, active, revision]
+          properties:
+            id: {$ref: '#/components/schemas/Id'}
+            externalReference: {$ref: '#/components/schemas/ExternalReference'}
+            slug: {$ref: '#/components/schemas/Slug'}
+            active: {type: boolean}
+            revision: {$ref: '#/components/schemas/Revision'}
+    Problem:
+      type: object
+      required: [status]
+      properties:
+        type: {type: string}
+        title: {type: string}
+        status: {type: integer}
+        detail: {type: string}
+        code: {type: string}

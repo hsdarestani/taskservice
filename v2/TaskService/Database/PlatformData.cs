@@ -28,10 +28,12 @@ public sealed partial class ServiceDb
     private static void ConfigurePlatform(ModelBuilder model)
     {
         model.Entity<PlatformAudit>().ToTable("platform_audit").HasKey(x => x.Id);
+        model.Entity<PlatformAudit>().HasOne<Company>().WithMany().HasForeignKey(x => x.CompanyId);
         model.Entity<PlatformCommand>().ToTable("platform_commands").HasKey(x => new { x.Actor, x.Operation, x.Key });
         model.Entity<Tenant>().Property(x => x.Revision).IsConcurrencyToken();
     }
 }
 
-public sealed record PlatformAudit(Guid Id, Guid TenantId, string Actor, string Action, string? Reason, DateTimeOffset RecordedAt);
+public sealed record PlatformAudit(Guid Id, Guid? TenantId, string Actor, string Action, string? Reason, DateTimeOffset RecordedAt,
+    Guid? CompanyId = null, Guid? TargetId = null);
 public sealed record PlatformCommand(string Actor, string Operation, Guid Key, byte[] Fingerprint, string Response, int Revision, int Status);

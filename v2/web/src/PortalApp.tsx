@@ -27,6 +27,7 @@ import { slotAvailabilityLabel } from './WorkingAvailability';
 import { PolicyCenter, plans } from './PolicyCenter';
 import { CompanyFeatures } from './CompanyFeatures';
 import { CompanyEdition } from './CompanyEdition';
+import { ErpRegistration } from './ErpRegistration';
 import { CompanyLogoEditor } from './CompanyLogoEditor';
 import { CompanyDomains } from './CompanyDomains';
 import { NativeLogin } from './NativeLogin';
@@ -289,7 +290,7 @@ function Platform({ session }: { session: Session }) {
     if (companyQuery) params.set('q', companyQuery);
     if (companyLifecycle) params.set('lifecycle', companyLifecycle);
   }
-  const overview = useLoad<{ items: PlatformCompany[]; nextCursor?: string }>(session.signedIn
+  const overview = useLoad<{ items: PlatformCompany[]; nextCursor?: string; erpRegistrationEnabled?: boolean }>(session.signedIn
     ? platformApi + '/overview' + (params.size ? '?' + params : '') : undefined, reload);
   const audit = useLoad<{ items: PlatformAuditEntry[]; next?: { id: string; before: string } }>(overview.data && section === 'audit'
     ? platformApi + '/audit' + (auditCursor ? '?' + new URLSearchParams({ cursor: auditCursor.id, before: auditCursor.before }) : '') : undefined, reload);
@@ -326,6 +327,8 @@ function Platform({ session }: { session: Session }) {
       </form>
     </Panel>}
     {section === 'overview' && session.signedIn && <PlatformSystemStatus api={platformApi}/>}
+    {section === 'companies' && session.signedIn && <ErpRegistration api={platformApi}
+      enabled={overview.data?.erpRegistrationEnabled} token={session.csrfToken} revision={reload} refresh={refresh}/>}
     {overview.data && <>
       {section === 'overview' && <><div className="workspace-metrics" aria-label={t("Unternehmen in dieser Ansicht")}>
         <div><Building2 aria-hidden/><span>{t("Unternehmen")}</span><strong>{overview.data.items.length}</strong></div>

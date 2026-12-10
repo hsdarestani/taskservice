@@ -103,6 +103,10 @@ builder.Services.AddSingleton<DomainOwnershipResolver>();
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = 429;
+    foreach (var (policy, limit) in new[] { ("erp-register", 20), ("erp-proof", 60), ("erp-api", 120) })
+        options.AddPolicy(policy, http => RateLimitPartition.GetFixedWindowLimiter(
+            http.Connection.RemoteIpAddress?.ToString() ?? "local", _ => new FixedWindowRateLimiterOptions
+            { PermitLimit = limit, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
     options.AddConcurrencyLimiter("logo-upload", limiter => { limiter.PermitLimit = 1; limiter.QueueLimit = 0; });
     options.AddConcurrencyLimiter("invoice-upload", limiter => { limiter.PermitLimit = 3; limiter.QueueLimit = 0; });
     options.AddConcurrencyLimiter("work-photo-upload", limiter => { limiter.PermitLimit = 2; limiter.QueueLimit = 0; });
@@ -153,7 +157,9 @@ var identityConfigured = !nativeIdentity && new[] { "Authority", "ClientId", "Cl
 var authentication = builder.Services.AddAuthentication(IdentitySessions.Selector)
     .AddPolicyScheme(IdentitySessions.Selector, "TaskService session", options => options.ForwardDefaultSelector = IdentitySessions.CookieFor)
     .AddCookie(CookieAuthenticationDefaults.AuthenticationScheme, options => ConfigureCookie(options, workforce: false))
-    .AddCookie(IdentitySessions.WorkforceCookie, options => ConfigureCookie(options, workforce: true));
+    .AddCookie(IdentitySessions.WorkforceCookie, options => ConfigureCookie(options, workforce: true))
+    .AddScheme<AuthenticationSchemeOptions, ErpManagementHandler>(ErpAuthentication.Management, _ => { })
+    .AddScheme<AuthenticationSchemeOptions, ErpAccessHandler>(ErpAuthentication.Access, _ => { });
 void ConfigureCookie(CookieAuthenticationOptions options, bool workforce)
 {
     IdentitySessions.ConfigureCookie(options, workforce);
@@ -167,7 +173,13 @@ if (identityConfigured)
     authentication.AddOpenIdConnect(IdentitySessions.WorkforceOidc,
         options => IdentitySessions.ConfigureOidc(options, builder.Configuration, workforce: true));
 }
-builder.Services.AddAuthorization();
+builder.Services.AddAuthorization(options =>
+{
+    options.AddPolicy(ErpAuthentication.Management, policy => policy.AddAuthenticationSchemes(ErpAuthentication.Management)
+        .RequireAuthenticatedUser().RequireClaim("management_scope"));
+    options.AddPolicy(ErpAuthentication.Access, policy => policy.AddAuthenticationSchemes(ErpAuthentication.Access)
+        .RequireAuthenticatedUser().RequireClaim("scope", ErpAuthentication.TenantScope));
+});
 
 var app = builder.Build();
 if (ProxyTrust.Options(app.Configuration) is { } proxyOptions)

@@ -45,6 +45,8 @@ The protected demo was verified previously at `ee0c1770b8ef9288b88a7193d965295bf
 
 ## Release and next checkpoint
 
+[The first Publisher cutover](https://github.com/hsdarestani/publisher/actions/runs/48620043272) rolled back after the CDN served an older screenshot at a reused URL. The new product screenshot imports now use Vite content hashes. The four previous public URLs retain their previous bytes for cached clients.
+
 - [TaskService PR #70](https://github.com/hsdarestani/taskservice/pull/70) targets `codex/taskservice-v2-core`.
 - [Publisher PR #214](https://github.com/hsdarestani/publisher/pull/214) prepares hosted evidence and the protected cutover.
 - Run the mandatory GitHub workflow on the PR head. Confirm the green revision is equivalent to the merged integration tree, then pass that exact revision into the Publisher manifest. Use its protected `production` job. Verify the running API and worker, the browser artifact, and served assets before declaring release success.

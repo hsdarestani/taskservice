@@ -3,6 +3,7 @@ import { ArrowDown, ArrowLeft, ArrowRight, Building2, ChevronLeft, ChevronRight,
 import { ApiError, send } from './api';
 import { LanguageControl } from './LanguageControl';
 import { useLocale } from './locale';
+import { productPreviews } from './productPreviews';
 import { ThemeControl } from './ThemeControl';
 import { useLoad } from './useLoad';
 
@@ -194,7 +195,7 @@ export function DemoPage() {
             <header><span className="presentation-icon"><Wrench size={24} aria-hidden/></span>
               <p className="presentation-label">{l("Eigenständiges Servicemanagement", "Independent service management")}</p><h3>Standalone Edition</h3>
               <p>{l("Eine Elektroprüfung vom Kundenwunsch über die Einsatzplanung bis zum veröffentlichten Prüfbericht begleiten.", "Follow an electrical inspection from the first request through dispatch to the published report.")}</p></header>
-            <figure className="presentation-preview"><img src="/assets/product/company.webp" height="450" width="720" loading="lazy"
+            <figure className="presentation-preview"><img src={productPreviews.company} height="450" width="720" loading="lazy"
               alt={l("Serviceübersicht in der Standalone-Verwaltung mit fiktiven Vorgängen", "Standalone administration with fictional service requests")}/></figure>
             {roleRows(standaloneRoles, standalone)}
             {standalone && <a className="presentation-secondary" href={standalone}>{l("Serviceportal ansehen ", "View the service portal ")}<ArrowRight size={17} aria-hidden/></a>}
@@ -203,7 +204,7 @@ export function DemoPage() {
             <header><span className="presentation-icon"><Plug size={24} aria-hidden/></span>
               <p className="presentation-label">{l("Integriertes Kundenportal", "Integrated customer portal")}</p><h3>ZIEMER ERP Edition</h3>
               <p>{l("Eine Wartungsanfrage einreichen, die Antwort aus der simulierten ERP-Installation lesen und ein freigegebenes Dokument abrufen.", "Submit a maintenance request, read the reply from the simulated ERP installation and open a shared document.")}</p></header>
-            <figure className="presentation-preview"><img src="/assets/product/erp.webp" height="450" width="720" loading="lazy"
+            <figure className="presentation-preview"><img src={productPreviews.erp} height="450" width="720" loading="lazy"
               alt={l("ERP-Unternehmensverwaltung mit Synchronisierungsstatus für fiktive Vorgänge", "ERP company administration with synchronization status for fictional requests")}/></figure>
             {roleRows(erpRoles, erp)}
             {erp && <div className="presentation-edition-links">

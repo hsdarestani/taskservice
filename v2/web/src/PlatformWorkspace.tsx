@@ -246,6 +246,11 @@ function CompanyDetail({ slug, query, session }: { slug: string; query: URLSearc
       {query.has('neu') && <p role="status" className="platform-success">{l('Das Portal wurde erstellt. Laden Sie die erste Administration ein.', 'The portal is ready. Invite its first administrator.')}</p>}
       {feedback && <p role="status" className="platform-success">{feedback}</p>}
       <div className="platform-company-workspace">
+        <label className="platform-detail-picker">{l('Unternehmenseinstellungen', 'Company settings')}
+          <select value={section} onChange={event => location.assign(companyLocation(slug, event.currentTarget.value))}>
+            {detailSections.map(([id, name, translation]) => <option key={id} value={id}>{l(name, translation)}</option>)}
+          </select>
+        </label>
         <nav className="platform-detail-nav" aria-label={l('Unternehmenseinstellungen', 'Company settings')}>
           {detailSections.map(([id, name, translation, Icon]) => <a key={id} href={companyLocation(slug, id)}
             aria-current={section === id ? 'page' : undefined}><Icon size={18} aria-hidden/>{l(name, translation)}</a>)}

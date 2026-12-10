@@ -157,8 +157,7 @@ with sync_playwright() as playwright:
     expect(dialog.get_by_text("Schritt 3 von 3")).to_be_visible()
     public.close()
     platform_page.get_by_role("link", name="Benutzer und Berechtigungen", exact=True).click()
-    if company.get_by_role("button", name="Ersteinrichtung anzeigen").is_visible():
-        company.get_by_role("button", name="Ersteinrichtung anzeigen").click()
+    company.get_by_role("button", name="Ersteinrichtung anzeigen").click()
     expect(company.get_by_role("button", name="Ersteinrichtung ausblenden")).to_have_attribute("aria-expanded", "true")
     platform_page.get_by_label("Name der Administration").fill("Test Administration")
     platform_page.get_by_label("E-Mail-Adresse der Administration").fill("browser-initial@example.invalid")

@@ -121,8 +121,9 @@ export function App() {
     }
     catch { location.reload(); }
   }
-  const demoBanner = session.data.demo && <DemoNavigation tenant={slug || session.data.demoTenant} compact={session.data.signedIn}
-    erp={company.data?.edition === 'erp'} mailHeld={session.data.mailEnabled === false}/>;
+  const demoBanner = session.data.demo && <DemoNavigation tenant={slug || session.data.demoTenant} compact={session.data.signedIn || !!session.data.canonicalTenantUrl}
+    erp={company.data?.edition === 'erp'} mailHeld={session.data.mailEnabled === false}
+    demoHref={session.data.canonicalTenantUrl ? new URL('/demo', session.data.canonicalTenantUrl).href : '/demo'}/>;
   if (path[0] === 'anmelden' && session.data.native) return <><SkipToContent label={t('Zum Inhalt')}/>{demoBanner}
     <header className="bar"><Wordmark href="/"/><ThemeControl/><LanguageControl/></header>
     <main id="inhalt" className="account-main" tabIndex={-1}><NativeLogin session={session.data}/></main></>;

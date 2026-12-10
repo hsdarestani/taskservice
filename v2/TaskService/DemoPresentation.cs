@@ -34,7 +34,7 @@ internal static class DemoPresentation
 
     private static string? Email(IConfiguration config, Role role)
     {
-        var email = NativeIdentity.NormalizeEmail(config["Demo:Presentation:Accounts:" + role.Id]);
+        var email = NativeIdentity.NormalizeEmail(config["Demo:Presentation:Accounts:" + role.Id.Replace('-', '_')]);
         return email?.EndsWith("@taskservice-demo.invalid", StringComparison.Ordinal) == true ? email : null;
     }
 

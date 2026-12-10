@@ -46,7 +46,14 @@ export function DemoPage() {
   const presenter = useLoad<Presenter>(overview.data?.presenterAccess ? '/api/v1/platform/demo' : undefined);
   const [busy, setBusy] = useState<RoleId>();
   const [error, setError] = useState('');
-  const [tour, setTour] = useState<'short' | 'full'>(() => new URLSearchParams(location.search).get('tour') === '25' ? 'full' : 'short');
+  const [tour, setTour] = useState<'short' | 'full'>(() => {
+    const requested = new URLSearchParams(location.search).get('tour') ?? sessionStorage.getItem('ts-demo-tour');
+    return requested === '25' ? 'full' : 'short';
+  });
+  function chooseTour(mode: 'short' | 'full') {
+    sessionStorage.setItem('ts-demo-tour', mode === 'full' ? '25' : '10');
+    setTour(mode);
+  }
   const standalone = tenantUrl(overview.data?.standalone);
   const erp = tenantUrl(overview.data?.erp);
   const presenterSignedIn = !!presenter.data;
@@ -89,8 +96,14 @@ export function DemoPage() {
   }
 
   const tourSteps = steps.filter(step => tour === 'full' || step.short);
-  return <div className="presentation">
-    <a className="skip" href="#inhalt">Zum Inhalt</a>
+  return <div className="presentation" lang="de">
+    <a className="skip" href="#inhalt" onClick={event => {
+      const main = document.getElementById('inhalt');
+      if (!main) return;
+      event.preventDefault();
+      main.focus({preventScroll: true});
+      main.scrollIntoView();
+    }}>Zum Inhalt</a>
     <header className="presentation-top"><div className="presentation-frame">
       <a className="wordmark" href="/" aria-label="TaskService">taskservice<span>.</span></a>
       <nav aria-label="Demo-Navigation"><a href="#editionen">Editionen</a><a href="#vorfuehrung">Ablauf</a></nav>
@@ -106,7 +119,7 @@ export function DemoPage() {
             <a href="#vorfuehrung">Geführte Präsentation <ArrowRight size={16} aria-hidden/></a>
           </div>
         </div>
-        <aside className="presentation-access" aria-label="Präsentationszugang">
+        <aside className="presentation-access" id="praesentation" aria-label="Präsentationszugang">
           <ShieldCheck size={26} aria-hidden/>
           <h2>Präsentationszugang</h2>
           <p>{presenterSignedIn ? 'Sie sind als Präsentator angemeldet. Öffnen Sie eine Rolle direkt aus der Editionsübersicht.'
@@ -156,8 +169,8 @@ export function DemoPage() {
       <section id="vorfuehrung" className="presentation-walkthrough" aria-labelledby="walkthrough-title">
         <h2 id="walkthrough-title">Geführte Präsentation</h2>
         <div className="presentation-tour-controls" role="group" aria-label="Präsentationsdauer">
-          <button type="button" aria-pressed={tour === 'short'} onClick={() => setTour('short')}><Clock3 size={17} aria-hidden/> 10 Minuten</button>
-          <button type="button" aria-pressed={tour === 'full'} onClick={() => setTour('full')}><Clock3 size={17} aria-hidden/> 25 Minuten</button>
+          <button type="button" aria-pressed={tour === 'short'} onClick={() => chooseTour('short')}><Clock3 size={17} aria-hidden/> 10 Minuten</button>
+          <button type="button" aria-pressed={tour === 'full'} onClick={() => chooseTour('full')}><Clock3 size={17} aria-hidden/> 25 Minuten</button>
         </div>
         <ol className="presentation-steps">{tourSteps.map((step, index) => <li key={step.title}>
           <div><h3>{step.title}</h3><span>{tour === 'full' ? step.duration : index === 3 ? 2 : 1} Min.</span></div>

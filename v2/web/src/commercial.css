@@ -647,3 +647,15 @@
     display: none;
   }
 }
+.platform-detail-picker {
+  display: none;
+}
+@media (max-width: 650px) {
+  .platform-detail-picker {
+    display: grid;
+    gap: .35rem;
+  }
+  .platform-detail-nav {
+    display: none;
+  }
+}

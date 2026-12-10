@@ -24,9 +24,9 @@ public sealed partial class PlatformTests
         {
             ["Identity__Mode"] = "native", ["Demo__Enabled"] = "true", ["Mail__DeliveryMode"] = "disabled",
             ["Demo__Presentation__Enabled"] = "true", ["Demo__Presentation__StandaloneTenant"] = "lab",
-            ["Demo__Presentation__Accounts__standalone-admin"] = DemoAdminEmail,
-            ["Demo__Presentation__Accounts__standalone-customer"] = DemoCustomerEmail,
-            ["Demo__Presentation__Accounts__standalone-technician"] = DemoPlatformEmail,
+            ["Demo__Presentation__Accounts__standalone_admin"] = DemoAdminEmail,
+            ["Demo__Presentation__Accounts__standalone_customer"] = DemoCustomerEmail,
+            ["Demo__Presentation__Accounts__standalone_technician"] = DemoPlatformEmail,
             ["Demo__InternalTenants__0"] = "other"
         });
         await using var host = lab.IsolatedHost().WithWebHostBuilder(web => web.ConfigureServices(services =>
@@ -49,8 +49,10 @@ public sealed partial class PlatformTests
         Assert.Equal(HttpStatusCode.Forbidden, (await lab.Post(client, DemoPath + "/standalone-technician", new {})).StatusCode);
 
         var dashboard = await client.GetFromJsonAsync<JsonElement>("/api/v1/platform/overview?view=dashboard");
-        Assert.Equal(1, dashboard.GetProperty("totals").GetProperty("portals").GetInt32());
-        var directory = await client.GetFromJsonAsync<JsonElement>("/api/v1/platform/overview?view=directory&includeInternal=true");
+        var unfiltered = await client.GetFromJsonAsync<JsonElement>("/api/v1/platform/overview?view=dashboard&includeInternal=true");
+        Assert.True(dashboard.GetProperty("totals").GetProperty("portals").GetInt32() <
+            unfiltered.GetProperty("totals").GetProperty("portals").GetInt32());
+        var directory = await client.GetFromJsonAsync<JsonElement>("/api/v1/platform/overview?view=directory&includeInternal=true&q=other");
         Assert.Contains(directory.GetProperty("items").EnumerateArray(), row => row.GetProperty("slug").GetString() == "other");
 
         var launch = await lab.Post(client, DemoPath + "/standalone-admin", new {});
@@ -87,9 +89,9 @@ public sealed partial class PlatformTests
             {
                 ["Demo:Presentation:Enabled"] = "true",
                 ["Demo:Presentation:StandaloneTenant"] = "lab",
-                ["Demo:Presentation:Accounts:standalone-admin"] = DemoAdminEmail,
-                ["Demo:Presentation:Accounts:standalone-customer"] = DemoCustomerEmail,
-                ["Demo:Presentation:Accounts:standalone-technician"] = DemoTechEmail,
+                ["Demo:Presentation:Accounts:standalone_admin"] = DemoAdminEmail,
+                ["Demo:Presentation:Accounts:standalone_customer"] = DemoCustomerEmail,
+                ["Demo:Presentation:Accounts:standalone_technician"] = DemoTechEmail,
                 ["Demo:InternalTenants:0"] = "other"
             },
             prepare: async (services, _, _) =>

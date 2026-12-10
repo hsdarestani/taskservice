@@ -25,7 +25,7 @@ export function MarketingHome() {
   const active = roles[selected];
   const demo = session?.demo && session.demoTenant && /^[a-z0-9][a-z0-9-]{0,62}$/.test(session.demoTenant)
     ? '/unternehmen/' + encodeURIComponent(session.demoTenant) : '';
-  const links = ['/demo#rolle-standalone-admin', '/demo#rolle-standalone-technician', '/demo#rolle-standalone-customer', '/demo'];
+  const links = ['/demo#rolle-standalone-admin', '/demo#rolle-standalone-technician', '/demo#rolle-standalone-customer', '/demo#praesentation'];
   const steps = [
     {icon: ClipboardList, title: l('Anfrage', 'Request'), detail: l('Leistung wählen und Vorhaben beschreiben.', 'Choose a service and describe the job.')},
     {icon: CalendarDays, title: l('Disposition', 'Dispatch'), detail: l('Auftrag einplanen und Fachkraft zuweisen.', 'Schedule work and assign a technician.')},

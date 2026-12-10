@@ -65,3 +65,6 @@ The full connector smoke requires a synthetic native customer account in the iso
 Migration `20261209006000_ErpExchange` extends the outbox, customer data and integration receipt flow. Preserve synchronization state before downgrading after an exchange has occurred.
 
 [ERP onboarding and authentication](erp-onboarding-v1.md) adds customer invitations, sign-in links and tenant-bound administrator launches to OpenAPI v1.2.
+
+
+[Stage 2 Relay and visibility](erp-stage-two-v1.md) and [Stage 3 prospect conversion](erp-prospects-v1.md) extend the provisional integration. The Stage 3 coverage table records the current implementation and remaining choices across all 36 feature IDs.

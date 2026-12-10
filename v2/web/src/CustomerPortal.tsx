@@ -95,7 +95,8 @@ export function CustomerHome({ base, api, company, session, categories, catalogE
   const erp = company.edition === 'erp';
   const appearance = company.portalAppearance;
   const name = appearance?.name ?? company.name;
-  const requiresLogin = erp && session.native && !session.signedIn;
+  const prospect = erp && company.erpProspectAccess === true && !company.erpCustomer;
+  const requiresLogin = erp && session.native && !session.signedIn && !prospect;
   const heading = (en ? appearance?.englishHeading : appearance?.heading) ||
     (en ? 'How can we help?' : 'Wie können wir dir helfen?');
   const introduction = (en ? appearance?.englishIntroduction : appearance?.introduction) ||
@@ -184,7 +185,7 @@ export function CustomerHome({ base, api, company, session, categories, catalogE
     <CustomerNav base={base} allowRequest={accepting} onRequest={start}/>
     {accepting && !requiresLogin && request !== null && <RequestWizard categories={categories ?? []}
       initial={categories?.some(service => service.id === request) ? request : ''} api={api} base={base}
-      session={session} privacyNoticeUrl={company.privacyNoticeUrl} erp={erp} onClose={close}/>}
+      session={session} privacyNoticeUrl={company.privacyNoticeUrl} erp={erp} prospect={prospect} onClose={close}/>}
   </div>;
 }
 
@@ -192,8 +193,8 @@ const stepTitles = ['Was muss erledigt werden?', 'Erzähl uns mehr darüber', 'W
 const mimeTypes = ['image/jpeg', 'image/png', 'image/webp'];
 const fileHelp = 'Bis zu 3 Fotos im Format JPG, PNG oder WebP, je maximal 350 KB.';
 
-function RequestWizard({ categories, initial, api, session, base, privacyNoticeUrl, erp, onClose }: {
-  categories: ServiceCategory[]; initial: string; api: string; base: string; session: Session; privacyNoticeUrl?: string; erp: boolean; onClose: () => void;
+function RequestWizard({ categories, initial, api, session, base, privacyNoticeUrl, erp, prospect, onClose }: {
+  categories: ServiceCategory[]; initial: string; api: string; base: string; session: Session; privacyNoticeUrl?: string; erp: boolean; prospect: boolean; onClose: () => void;
 }) {
   const {t, locale} = useOwnerLocale();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -271,7 +272,7 @@ function RequestWizard({ categories, initial, api, session, base, privacyNoticeU
     try {
       const photos = await Promise.all(files.map(photoBody));
       const submitted = await send<{ id: string }>(api + '/requests',
-        { title, category, description, name, phone, email, photos, formVersion: service?.formVersion, answers: Object.fromEntries(fields.filter(f => answers[f.key]).map(f => [f.key, answers[f.key]])) }, session.csrfToken, key.current);
+        { title, category, description, name, phone, email, photos, ...(prospect ? {prospect: true} : {}), formVersion: service?.formVersion, answers: Object.fromEntries(fields.filter(f => answers[f.key]).map(f => [f.key, answers[f.key]])) }, session.csrfToken, key.current);
       setResult(submitted.id);
     } catch (cause) {
       setError(t((cause as Error).message));
@@ -285,17 +286,18 @@ function RequestWizard({ categories, initial, api, session, base, privacyNoticeU
         onClick={() => {setStep(step - 1); setError('');}}>{t("Zurück")}</button>}
       <button type="button" className="icon-button" aria-label={t("Schließen")} onClick={onClose} disabled={busy}><X aria-hidden/></button>
     </div>
-    {session.native && !session.signedIn ? <section className="wizard-success">
+    {session.native && !session.signedIn && !prospect ? <section className="wizard-success">
       <h2 id="wizard-title" ref={heading} tabIndex={-1}>{t("Mit einem Kundenkonto anfragen")}</h2>
       <p>{t("Erstelle ein Konto mit Testdaten, um deine Anfrage später wiederzufinden.")}</p>
       <a className="primary" href={'/api/v1/login?returnTo=' + encodeURIComponent(base)}>{t("Zur Anmeldung")}</a>
     </section> : result ? <section className="wizard-success">
       <span className="success-icon"><Check aria-hidden/></span>
       <h2 id="wizard-title" ref={heading} tabIndex={-1}>{t("Deine Anfrage ist eingegangen.")}</h2>
-      <p>{session.native ? t("Du findest deine Anfrage in deinem Kundenkonto.")
+      <p>{session.native && !prospect ? t("Du findest deine Anfrage in deinem Kundenkonto.")
         : t("Bestätige deine Anfrage über den Link in deiner E-Mail. Danach findest du sie in deinem Kundenkonto.")}</p>
       <a className="primary" href={base + '/konto'}>{t("Zu meinem Konto")}</a>
     </section> : <>
+      {prospect && <p className="wizard-position">{locale === 'en' ? 'Prospect request' : 'Interessentenanfrage'}</p>}
       <p className="wizard-position">{t('Schritt {count} von 3',{count:step+1})}</p>
       <progress className="wizard-progress" value={step + 1} max={3} aria-label={t("Fortschritt der Anfrage")}/>
       <form className="wizard-form" onSubmit={advance} onInput={edit}>
@@ -344,7 +346,7 @@ function RequestWizard({ categories, initial, api, session, base, privacyNoticeU
               onChange={event => setName(event.target.value)}/></label>
             <label>{t("Telefonnummer")}<input autoComplete="tel" type="tel" value={phone} required maxLength={50}
               onChange={event => setPhone(event.target.value)}/></label>
-            <label>{t("E-Mail-Adresse")}<input autoComplete="email" type="email" value={email} required maxLength={254} readOnly={session.native}
+            <label>{t("E-Mail-Adresse")}<input autoComplete="email" type="email" value={email} required maxLength={254} readOnly={session.native && (!prospect || session.signedIn)}
               onChange={event => setEmail(event.target.value)}/></label>
             {privacyNoticeUrl && <p><a href={privacyNoticeUrl} target="_blank" rel="noopener noreferrer">{t("Datenschutzhinweise lesen")}</a></p>}
             <label className="contact-confirmation"><input type="checkbox" required/>

@@ -2,7 +2,7 @@ import { PlatformSystemStatus } from './PlatformSystemStatus';
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { ApiError, send, sessionUrl, uploadInvoice } from './api';
-import type { Company, Detail, InvoiceItem, InvoiceVersion, ReportView, RequestPriority, RequestRow, Session } from './api';
+import type { Company, Detail, InvoiceItem, InvoiceVersion, ProspectState, ReportView, RequestPriority, RequestRow, Session } from './api';
 import { Activity, ArrowLeft, Building2, CalendarDays, ChevronRight, ClipboardList, FileText, History, LayoutDashboard, LockKeyhole, LogOut, MessagesSquare, Plug, Plus, Receipt, ShieldCheck, UploadCloud, UserRound, UsersRound } from 'lucide-react';
 import { CustomerHeader, CustomerHome, CustomerNav, Wordmark } from './CustomerPortal';
 import type { ServiceCategory } from './CustomerPortal';
@@ -26,6 +26,7 @@ import { DispatchCalendar } from './DispatchCalendar';
 import { slotAvailabilityLabel } from './WorkingAvailability';
 import { PolicyCenter, plans } from './PolicyCenter';
 import { CompanyFeatures } from './CompanyFeatures';
+import { ErpProspectPanel, ErpProspectSettings, prospectLabel, prospectStates } from './ErpProspects';
 import { ErpDocuments, ErpSelfRegistration, ErpVisibilitySettings } from './ErpStageTwo';
 import { ErpPortalEditor } from './ErpPortalEditor';
 import { CompanyEdition } from './CompanyEdition';
@@ -638,11 +639,14 @@ function Dashboard({ company, session, portal }: { company: Company; session: Se
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('');
+  const [origin, setOrigin] = useState('');
+  const [prospectState, setProspectState] = useState<ProspectState | ''>('');
   const [priority, setPriority] = useState<RequestPriority | ''>('');
   const [sort, setSort] = useState(isCompany ? 'recent' : 'appointment');
   const list = useLoad<RequestPage>(session.signedIn && allowed && showRequests ? api + '/requests?view=staff'
     + (cursor ? '&cursor=' + encodeURIComponent(cursor) : '') + (query ? '&q=' + encodeURIComponent(query) : '')
     + (activeQueue ? '&queue=' + activeQueue : '')
+    + (erp && origin ? '&origin=' + origin : '') + (erp && prospectState ? '&prospectState=' + prospectState : '')
     + (isCompany && company.dispatchAvailable && priority ? '&priority=' + priority : '') : undefined);
   const technicians = useLoad<{ id: string; name: string }[]>(session.signedIn && allowed && isCompany && section === 'technicians' ? api + '/technicians' : undefined);
   const selectedTech = new URLSearchParams(location.search).get('fachkraft');
@@ -720,6 +724,18 @@ function Dashboard({ company, session, portal }: { company: Company; session: Se
               .map(([value, name]) => <option key={value} value={value}>{t(name)}</option>)}
           </select>
         </label>}
+        {erp && <label>{tr('Herkunft', 'Origin')}<select value={origin} onChange={event => {
+          setOrigin(event.currentTarget.value); setProspectState(''); setCursor('');
+        }}>
+          <option value="">{tr('Alle Anfragen', 'All requests')}</option>
+          <option value="prospect">{tr('Interessenten', 'Prospects')}</option>
+          <option value="customer">{tr('Kunden', 'Customers')}</option>
+        </select></label>}
+        {erp && origin === 'prospect' && <label>{tr('Interessentenstatus', 'Prospect status')}
+          <select value={prospectState} onChange={event => {setProspectState(event.currentTarget.value as ProspectState | ''); setCursor('');}}>
+            <option value="">{tr('Alle Interessentenstatus', 'All prospect statuses')}</option>
+            {prospectStates.map(state => <option key={state} value={state}>{prospectLabel(state, lang === 'en')}</option>)}
+          </select></label>}
         <label>{t("Sortierung")}<select value={sort} onChange={e => setSort(e.target.value)}>
           <option value="recent">{t("Neueste zuerst")}</option>{!erp && <option value="appointment">{t("Termin")}</option>}<option value="title">{t("Titel A–Z")}</option>
         </select></label>
@@ -731,7 +747,8 @@ function Dashboard({ company, session, portal }: { company: Company; session: Se
         <table className="request-table">
         <thead><tr><th scope="col">{t("Anfrage")}</th><th scope="col">{t("Status")}</th><th scope="col">{erp ? tr("Eingegangen", "Received") : t("Termin")}</th></tr></thead>
         <tbody>{visible.map(row => <tr key={row.id} data-priority={row.priority || 'normal'}><th scope="row"><a href={detailPath(row)}>{row.title}</a>
-          <small>{row.serviceCategory ? t(row.serviceLabel ?? row.serviceCategory) : date(row.createdAt)}</small></th>
+          <small>{row.serviceCategory ? t(row.serviceLabel ?? row.serviceCategory) : date(row.createdAt)}</small>
+          {row.prospectState && <small>{tr('Interessent', 'Prospect')} · {prospectLabel(row.prospectState, lang === 'en')}</small>}</th>
           <td><Badge state={row.state}/>{row.priority && row.priority !== 'normal' &&
             <small className={'request-priority priority-' + row.priority}>{t('Priorität')} · {t(priorityLabels[row.priority])}</small>}</td>
           <td>{erp ? date(row.createdAt) : row.appointment ? date(row.appointment.startsAt) : t("Offen")}</td></tr>)}</tbody>
@@ -767,7 +784,10 @@ function Dashboard({ company, session, portal }: { company: Company; session: Se
     {isCompany && company.role === 'admin' && section === 'edition' && <>
       <CompanyEdition path={api}/>
       {erp && <ErpPortalPolicies company={company}/>}
-      {erp && company.erpPortalEditing && <ErpVisibilitySettings api={api} token={session.csrfToken}/>}
+      {erp && company.erpPortalEditing && <>
+        <ErpVisibilitySettings api={api} token={session.csrfToken}/>
+        <ErpProspectSettings api={api} token={session.csrfToken}/>
+      </>}
     </>}
     {section === 'conversations' && company.companyRoomAvailable && <div id="conversations"><Chat session={session} channel="company" title="Unternehmenschat"/></div>}
   </>;
@@ -861,28 +881,45 @@ function OutboundIntegrationStatus({token}: {token: string}) {
 }
 
 function ClaimRequest({ session, id }: { session: Session; id: string }) {
-  const {t} = useOwnerLocale();
+  const {t, locale} = useOwnerLocale();
+  const en = locale === 'en';
+  const prospect = session.native && new URLSearchParams(location.search).get('interessent') === '1';
   const cacheKey = 'claim:' + slug + ':' + id;
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     if (/^#[0-9a-f]{64}$/i.test(location.hash)) {
       sessionStorage.setItem(cacheKey, location.hash.slice(1));
-      history.replaceState(null, '', location.pathname);
+      history.replaceState(null, '', location.pathname + location.search);
     }
   }, [cacheKey]);
-  async function confirm() {
+  async function confirm(password?: FormDataEntryValue | null) {
     setBusy(true); setError('');
     try {
-      await send(api + '/requests/' + id + '/claim', { token: sessionStorage.getItem(cacheKey) || '' }, session.csrfToken);
+      await send(api + '/requests/' + id + (prospect ? '/prospect-claim' : '/claim'), { token: sessionStorage.getItem(cacheKey) || '', password }, session.csrfToken);
       sessionStorage.removeItem(cacheKey);
       location.replace(base + '/anfragen/' + id);
     } catch (x) { setError((x as Error).message); }
     finally { setBusy(false); }
   }
-  return <Panel><h1>{t("Anfrage bestätigen")}</h1><p>{t("Verknüpfen Sie diese Anfrage mit Ihrem Konto.")}</p>
-    {session.signedIn ? <button className="primary" onClick={confirm} disabled={busy}>{t("Anfrage bestätigen")}</button>
-      : <a className="primary" href={login}>{t("Anmelden und bestätigen")}</a>}
+  return <Panel><h1>{prospect ? en ? 'Verify your prospect request' : 'Interessentenanfrage bestätigen'
+    : t("Anfrage bestätigen")}</h1>
+    <p>{prospect ? en ? 'Confirm your email to track the request and view replies.'
+      : 'Bestätige deine E-Mail-Adresse, um die Anfrage und Antworten zu sehen.' : t("Verknüpfen Sie diese Anfrage mit Ihrem Konto.")}</p>
+    {session.signedIn ? <button className="primary" onClick={() => void confirm()} disabled={busy}>{t("Anfrage bestätigen")}</button>
+      : prospect ? <form className="stack" onSubmit={event => {
+        event.preventDefault();
+        void confirm(new FormData(event.currentTarget).get('password'));
+      }}>
+        <label>{en ? 'Password for a new account' : 'Passwort für ein neues Konto'}
+          <input type="password" name="password" minLength={12} maxLength={128} autoComplete="new-password" required/>
+        </label>
+        <div className="company-workspace-links">
+          <button className="primary" disabled={busy}>{t("Anfrage bestätigen")}</button>
+          <a href={'/api/v1/login?returnTo=' + encodeURIComponent(location.pathname + location.search)}>
+            {en ? 'Sign in with an existing account' : 'Mit bestehendem Konto anmelden'}</a>
+        </div>
+      </form> : <a className="primary" href={login}>{t("Anmelden und bestätigen")}</a>}
     <Notice text={error}/>
   </Panel>;
 }
@@ -1002,6 +1039,7 @@ function RequestDetail({ session, id, portal, company, canCheckAvailability }: {
     <div className="request-workspace-content" role="tabpanel" id="ticket-panel" aria-labelledby={'ticket-tab-' + selected} tabIndex={0}>
       {selected === 'overview' && <div className="request-workspace-overview">
         <div className="request-workspace-primary">
+          {row.prospect && <ErpProspectPanel api={api} token={session.csrfToken} request={row} refresh={() => setRevision(value => value + 1)}/>}
           <section className="ticket-surface" aria-labelledby="ticket-description">
             <div className="ticket-surface-heading"><div className="ticket-heading-icon"><ClipboardList size={18} aria-hidden/></div>
               <div><h2 id="ticket-description">{t("Anfrage im Überblick")}</h2><p>{t("Beschreibung und wichtige Angaben")}</p></div></div>

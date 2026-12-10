@@ -10,6 +10,7 @@ public static class Workflow
 {
     public static IReadOnlyList<string> Actions(ServiceRequest request, Actor actor, Appointment? appointment)
     {
+        if (request.ProspectState is not null && request.ProspectForwardedAt is null) return [];
         var owns = actor.Key != Actor.Guest.Key && actor.Key == request.CustomerKey;
         var assigned = actor.IsTechnician && actor.Membership!.Id == request.TechnicianId;
         IReadOnlyList<string> actions = request.State switch
@@ -66,12 +67,13 @@ public static class Workflow
         db.Audit.Add(new(request.TenantId, Guid.NewGuid(), actor.Key, action, request.Id, now));
     }
 
-    public static void QueueMail(ServiceDb db, Guid tenant, IDataProtectionProvider provider, string to,
+    public static Guid QueueMail(ServiceDb db, Guid tenant, IDataProtectionProvider provider, string to,
         string subject, string content, bool hold = false, DocumentNotice? document = null)
     {
         var kind = hold ? "mail_held" : document is null ? "mail" : "mail_document";
-        db.Outbox.Add(new(tenant, Guid.NewGuid(), kind,
-            ProtectMail(provider, to, subject, content, document), DateTimeOffset.UtcNow));
+        var id = Guid.NewGuid();
+        db.Outbox.Add(new(tenant, id, kind, ProtectMail(provider, to, subject, content, document), DateTimeOffset.UtcNow));
+        return id;
     }
 
     internal static string ProtectMail(IDataProtectionProvider provider, string to, string subject, string content,

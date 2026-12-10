@@ -59,7 +59,9 @@ public sealed partial class PlatformTests
     [Fact]
     public async Task ErpStageTwoRelayAndBrowser()
     {
-        var browser = Environment.GetEnvironmentVariable("TASKSERVICE_ERP_STAGE_TWO_BROWSER");
+        var releaseBrowser = Environment.GetEnvironmentVariable("TASKSERVICE_ERP_RELEASE_BROWSER");
+        var release = releaseBrowser is not null;
+        var browser = releaseBrowser ?? Environment.GetEnvironmentVariable("TASKSERVICE_ERP_STAGE_TWO_BROWSER");
         if (browser is null && Environment.GetEnvironmentVariable("TASKSERVICE_ERP_DEMO_BROWSER") is { } demoBrowser)
             browser = Path.Combine(Path.GetDirectoryName(demoBrowser)!, "erp_stage_two_browser.py");
         if (browser is null) return;
@@ -88,11 +90,20 @@ public sealed partial class PlatformTests
                     const string slug = "erp-stage-two";
                     const string foreignSlug = "erp-stage-two-foreign";
                     const string customerNumber = "00042";
+                    const string invitedEmail = "release-invited@taskservice-demo.invalid";
+                    const string prospectEmail = "release-prospect@taskservice-demo.invalid";
+                    const string knownEmail = "release-known@taskservice-demo.invalid";
+                    const string unverifiedEmail = "release-unverified@taskservice-demo.invalid";
+                    const string pendingEmail = "release-pending@taskservice-demo.invalid";
+                    const string prospectAdmin = "release-prospect-admin@taskservice-demo.invalid";
+                    const string platformEmail = "release-platform@taskservice-demo.invalid";
+                    const string standaloneEmail = "release-standalone@taskservice-demo.invalid";
                     var configuration = services.GetRequiredService<IConfiguration>();
                     configuration["PublicBaseUrl"] = origin;
                     using var portalCert = X509Certificate2.CreateFromPem(certificate);
                     using var machine = new HttpClient(PinFixtureCertificate(portalCert.GetCertHashString())) { BaseAddress = new Uri(origin) };
                     using var erp = new HttpClient(PinFixtureCertificate(portalCert.GetCertHashString())) { BaseAddress = new Uri(origin) };
+                    using var foreignErp = new HttpClient(PinFixtureCertificate(portalCert.GetCertHashString())) { BaseAddress = new Uri(origin) };
                     machine.DefaultRequestHeaders.Authorization = new("Bearer", token);
 
                     var (company, tenant) = await ConnectExchangeFixture(machine, erp, "stage-two-primary", slug);
@@ -110,8 +121,9 @@ public sealed partial class PlatformTests
                                 Contact("review", "Lena Beispiel", preview) } }
                     }};
                     Assert.Equal(HttpStatusCode.OK, (await erp.PostAsJsonAsync($"{ErpApi}/tenants/{tenant:D}/customers/sync", batch)).StatusCode);
-                    var (_, foreign) = await ConnectExchangeFixture(machine, erp, "stage-two-secondary", foreignSlug);
-                    Assert.Equal(HttpStatusCode.OK, (await erp.PostAsJsonAsync($"{ErpApi}/tenants/{foreign:D}/customers/sync", batch)).StatusCode);
+                    var loadTenant = release ? await ProvisionExchangeTenant(erp, "erp-release-load", "002") : Guid.Empty;
+                    var (_, foreign) = await ConnectExchangeFixture(machine, foreignErp, "stage-two-secondary", foreignSlug);
+                    Assert.Equal(HttpStatusCode.OK, (await foreignErp.PostAsJsonAsync($"{ErpApi}/tenants/{foreign:D}/customers/sync", batch)).StatusCode);
                     await lab.OperateNativeAccount(services, new
                     {
                         action = "provision", email = admin, password, role = "admin", tenant = slug, name = "Muster Service Admin",
@@ -119,7 +131,27 @@ public sealed partial class PlatformTests
                     });
                     await lab.OperateNativeAccount(services, new { action = "provision", email = additional, password, role = "customer" });
 
+                    var platformTotp = Convert.ToHexString(RandomNumberGenerator.GetBytes(20));
                     await using var db = lab.OpenFixtureDatabase();
+                    if (release)
+                    {
+                        foreach (var address in new[] { invitedEmail, knownEmail })
+                            await lab.OperateNativeAccount(services, new { action = "provision", email = address, password, role = "customer" });
+                        await lab.OperateNativeAccount(services, new
+                            { action = "provision", email = platformEmail, password, role = "platform", totpSecretHex = platformTotp });
+                        foreach (var (address, portal) in new[] { (prospectAdmin, slug), (standaloneEmail, "lab") })
+                            await lab.OperateNativeAccount(services, new { action = "provision", email = address, password,
+                                tenant = portal, name = "Synthetic Release Administrator", role = "admin", totpSecretHex = platformTotp });
+
+                        var owner = Actor.SubjectKey(NativeIdentity.Issuer, "release-load-fixture");
+                        db.Requests.AddRange(Enumerable.Range(1, 12).Select(i => new ServiceRequest
+                        {
+                            TenantId = loadTenant, Id = Guid.NewGuid(), CustomerKey = owner, ContactEmail = invitedEmail,
+                            Title = $"Synthetic queue record {i}", Description = "Bounded release workload.",
+                            CreatedAt = DateTimeOffset.UtcNow, State = "verified"
+                        }));
+                        await db.SaveChangesAsync();
+                    }
                     var installation = await db.Set<ErpTenantLink>().AsNoTracking().Where(x => x.TenantId == tenant)
                         .Select(x => x.InstallationId).SingleAsync();
                     var secret = WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
@@ -131,7 +163,8 @@ public sealed partial class PlatformTests
                             Document(customerNumber, "service-information", "Serviceinformationen zur Anlage", "owner", "primary"),
                             Document(customerNumber, "quote", "Angebot · nicht freigegeben", "owner", "primary"),
                             Document("00999", "invoice", "Fremde Rechnung", "owner", "primary", isolatedDocument),
-                            Document(customerNumber, "invoice", "Beleg für Zusatzkontakt", "existing", "contact")
+                            Document(customerNumber, "invoice", "Beleg für Zusatzkontakt", "existing", "contact"),
+                            Document("00040", "invoice", "Rechnung zur Wartung", "release-owner", "primary")
                         } } } };
                     var certPath = Path.Combine(scratch.FullName, "relay.pem");
                     var keyPath = Path.Combine(scratch.FullName, "relay-key.pem");
@@ -171,7 +204,10 @@ public sealed partial class PlatformTests
                     capture.Prefixes.Add(captureUrl);
                     capture.Start();
                     using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(80));
-                    var serve = ServeDisposableMailbox(capture, services, [email, additional, preview], captureKey, timeout.Token);
+                    string[] recipients = release
+                        ? [email, additional, preview, invitedEmail, prospectEmail, knownEmail, unverifiedEmail, pendingEmail]
+                        : [email, additional, preview];
+                    var serve = ServeDisposableMailbox(capture, services, recipients, captureKey, timeout.Token);
                     var inputs = new Dictionary<string, string>
                     {
                         ["NODE_EXTRA_CA_CERTS"] = caPath, ["TASKSERVICE_ERP_BASE_URL"] = origin,
@@ -182,9 +218,24 @@ public sealed partial class PlatformTests
                         ["TASKSERVICE_STAGE_TWO_EXISTING"] = additional, ["TASKSERVICE_STAGE_TWO_PREVIEW"] = preview,
                         ["TASKSERVICE_ERP_CUSTOMER_PASSWORD"] = password
                     };
+                    if (release)
+                    {
+                        foreach (var (name, value) in new Dictionary<string, string>
+                        {
+                            ["TASKSERVICE_PROSPECT_SLUG"] = slug, ["TASKSERVICE_PROSPECT_FOREIGN_SLUG"] = foreignSlug,
+                            ["TASKSERVICE_PROSPECT_TENANT"] = tenant.ToString("D"), ["TASKSERVICE_PROSPECT_FOREIGN_TENANT"] = foreign.ToString("D"),
+                            ["TASKSERVICE_PROSPECT_TOKEN"] = erp.DefaultRequestHeaders.Authorization!.Parameter!,
+                            ["TASKSERVICE_PROSPECT_FOREIGN_TOKEN"] = foreignErp.DefaultRequestHeaders.Authorization!.Parameter!,
+                            ["TASKSERVICE_PROSPECT_EMAIL"] = prospectEmail, ["TASKSERVICE_PROSPECT_KNOWN"] = knownEmail,
+                            ["TASKSERVICE_PROSPECT_EXPIRED"] = unverifiedEmail, ["TASKSERVICE_PROSPECT_ADMIN"] = prospectAdmin,
+                            ["TASKSERVICE_PROSPECT_PHOTO"] = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(browser)!, "../web/public/services/electric.webp")),
+                            ["TASKSERVICE_RELEASE_LOAD_TENANT"] = loadTenant.ToString("D"),
+                            ["TASKSERVICE_RELEASE_PENDING_EMAIL"] = pendingEmail, ["TASKSERVICE_RELEASE_INVITED"] = invitedEmail,
+                        }) inputs[name] = value;
+                    }
                     try
                     {
-                        using var journey = Process.Start(Connector(connector, "--stage-two", inputs))
+                        using var journey = Process.Start(Connector(connector, release ? "--release-acceptance" : "--stage-two", inputs))
                             ?? throw new InvalidOperationException("Could not start the Stage 2 journey.");
                         var result = journey.StandardOutput.ReadToEndAsync(timeout.Token);
                         var errors = journey.StandardError.ReadToEndAsync(timeout.Token);
@@ -192,7 +243,30 @@ public sealed partial class PlatformTests
                         finally { if (!journey.HasExited) journey.Kill(entireProcessTree: true); }
                         Assert.True(journey.ExitCode == 0, await errors);
                         var report = JsonSerializer.Deserialize<JsonElement>(await result);
-                        Assert.All(report.EnumerateObject(), item => Assert.Equal("passed", item.Value.GetString()));
+                        var stageTwo = release ? report.GetProperty("stageTwo") : report;
+                        Assert.All(stageTwo.EnumerateObject().Where(item => item.Name != "exchange"),
+                            item => Assert.Equal("passed", item.Value.GetString()));
+                        if (release)
+                        {
+                            var prospects = report.GetProperty("prospects");
+                            Assert.Equal("passed", prospects.GetProperty("result").GetString());
+                            Assert.Equal(120, await db.Set<ErpCustomer>().CountAsync(c => c.TenantId == loadTenant));
+                            Assert.Equal(120, await db.Set<ErpContact>().CountAsync(c => c.TenantId == loadTenant));
+                            Assert.Equal(12, await db.Outbox.CountAsync(o => o.TenantId == loadTenant && o.Kind == "erp_request" && o.Attempts == 1));
+                            var releaseOutput = Environment.GetEnvironmentVariable("TASKSERVICE_BROWSER_OUTPUT")!;
+                            Directory.CreateDirectory(releaseOutput);
+                            await File.WriteAllTextAsync(Path.Combine(releaseOutput, "session-9-acceptance.json"), report.GetRawText());
+                            return new()
+                            {
+                                ["TASKSERVICE_RELEASE_COMPANY"] = company.ToString("D"),
+                                ["TASKSERVICE_RELEASE_SLUG"] = slug, ["TASKSERVICE_RELEASE_PENDING_EMAIL"] = pendingEmail,
+                                ["TASKSERVICE_RELEASE_PLATFORM"] = platformEmail, ["TASKSERVICE_RELEASE_TOTP"] = platformTotp,
+                                ["TASKSERVICE_RELEASE_STANDALONE"] = standaloneEmail, ["TASKSERVICE_RELEASE_INVITED"] = invitedEmail,
+                                ["TASKSERVICE_STAGE_TWO_ADMIN"] = admin, ["TASKSERVICE_ERP_CUSTOMER_PASSWORD"] = password,
+                                ["TASKSERVICE_RELEASE_PENDING"] = prospects.GetProperty("pending").GetString()!,
+                                ["TASKSERVICE_RELEASE_REQUEST"] = stageTwo.GetProperty("exchange").GetProperty("requestId").GetString()!
+                            };
+                        }
                     }
                     finally
                     {
@@ -202,7 +276,8 @@ public sealed partial class PlatformTests
                     return inputs;
                 });
             await using var verified = lab.OpenFixtureDatabase();
-            Assert.Equal(2, await verified.Set<ErpCustomerGrant>().CountAsync(grant => grant.TenantId == testedTenant));
+            Assert.Equal(release ? 5 : 2,
+                await verified.Set<ErpCustomerGrant>().CountAsync(grant => grant.TenantId == testedTenant));
             Assert.Equal(2, await verified.Set<ErpSelfRegistration>().CountAsync(r => r.TenantId == testedTenant && r.InvitationId != null));
             Assert.Equal(1, await verified.NativeAccounts.CountAsync(a => a.Email == "stage-two-existing@taskservice-demo.invalid"));
             Assert.Empty(await verified.Set<InvoiceVersion>().Where(row => row.TenantId == testedTenant).ToArrayAsync());

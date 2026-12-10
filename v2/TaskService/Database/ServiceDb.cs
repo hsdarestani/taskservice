@@ -89,6 +89,8 @@ public sealed partial class ServiceDb(DbContextOptions<ServiceDb> options) : DbC
         model.Entity<ErpSelfRegistration>().ToTable("erp_self_registrations").HasKey(x => new { x.TenantId, x.Id });
         model.Entity<ErpSelfRegistration>().HasOne<ErpCustomerInvite>().WithMany()
             .HasForeignKey(x => new { x.TenantId, x.InvitationId });
+        model.Entity<ErpPortalRow>().Property(x => x.ProspectJson).HasColumnType("jsonb");
+        model.Entity<ErpProspectConversion>().ToTable("erp_prospect_conversions").HasKey(x => new { x.TenantId, x.RequestId });
         foreach (var entity in model.Model.GetEntityTypes())
         foreach (var property in entity.GetProperties())
             property.SetColumnName(NameBoundary().Replace(property.Name, "_$1").ToLowerInvariant());
@@ -133,6 +135,11 @@ public sealed class ServiceRequest
     public string? ContactPhone { get; set; }
     public string? CustomerKey { get; set; }
     public Guid? ErpCustomerId { get; init; }
+    public string? ProspectState { get; set; }
+    public DateTimeOffset? ProspectDisposedAt { get; set; }
+    public DateTimeOffset? ProspectForwardedAt { get; set; }
+    public bool ProspectRetentionHold { get; set; }
+    public Guid? ProspectMailId { get; set; }
     public Guid? TechnicianId { get; set; }
     public string State { get; set; } = "received";
     public string Priority { get; set; } = "normal";

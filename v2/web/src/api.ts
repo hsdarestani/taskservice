@@ -14,17 +14,20 @@ export function sessionUrl(url: string): string {
 
 export type Session = { signedIn: boolean; csrfToken: string; native?: boolean; demo?: boolean; canonicalTenantUrl?: string | null;
   mailEnabled?: boolean; customerLinks?: boolean; demoTenant?: string; email?: string };
-export type Company = { erpDocuments?: boolean; erpSelfRegistration?: boolean; erpPortalEditing?: boolean; erpLogoId?: string; portalAppearance?: PortalAppearance; edition?: 'standalone' | 'erp'; erpOnboarding?: boolean; erpManageCustomers?: boolean; erpTenantSwitching?: boolean; technicianAvailable?: boolean; reportsAvailable?: boolean; invoicesAvailable?: boolean; documentQueues?: string[]; inspectionSchedulesAvailable?: boolean; qualificationsAvailable?: boolean; instrumentsAvailable?: boolean; registerAvailable: boolean; integrationsAvailable: boolean; outboundIntegrationsAvailable?: boolean; searchAvailable: boolean; companyRoomAvailable: boolean; dispatchAvailable: boolean; intakeAvailable: boolean; handoverAvailable?: boolean; slug: string; name: string; accent: string; logoVersion?: number | null; role?: string; privacyNoticeUrl?: string };
+export type Company = { erpProspectAccess?: boolean; erpCustomer?: boolean; erpDocuments?: boolean; erpSelfRegistration?: boolean; erpPortalEditing?: boolean; erpLogoId?: string; portalAppearance?: PortalAppearance; edition?: 'standalone' | 'erp'; erpOnboarding?: boolean; erpManageCustomers?: boolean; erpTenantSwitching?: boolean; technicianAvailable?: boolean; reportsAvailable?: boolean; invoicesAvailable?: boolean; documentQueues?: string[]; inspectionSchedulesAvailable?: boolean; qualificationsAvailable?: boolean; instrumentsAvailable?: boolean; registerAvailable: boolean; integrationsAvailable: boolean; outboundIntegrationsAvailable?: boolean; searchAvailable: boolean; companyRoomAvailable: boolean; dispatchAvailable: boolean; intakeAvailable: boolean; handoverAvailable?: boolean; slug: string; name: string; accent: string; logoVersion?: number | null; role?: string; privacyNoticeUrl?: string };
 export type AppointmentView = {
   startsAt: string; endsAt: string; arrivalStatus: string; timeZone: string;
   updatedAt?: string; customerConfirmedAt?: string; customerNote?: string;
 };
 export type RequestPriority = 'normal' | 'high' | 'urgent';
+export type ProspectState = 'review' | 'accepted' | 'rejected' | 'spam' | 'converted';
 export type RequestRow = {
   id: string; title: string; state: string; revision: number; createdAt: string;
-  serviceLabel?: string; serviceCategory?: string; appointment?: AppointmentView; priority?: RequestPriority | null;
+  prospectState?: ProspectState; serviceLabel?: string; serviceCategory?: string; appointment?: AppointmentView; priority?: RequestPriority | null;
 };
 export type Detail = RequestRow & {
+  prospect?: {state: ProspectState; forwarded: boolean; conversionApproved: boolean; canReview: boolean;
+    canApproveConversion: boolean; canSetRetentionHold: boolean; retentionHold: boolean};
   intakeAnswers?: {label: string; value: string}[];
   description: string;
   canReadInternal: boolean;

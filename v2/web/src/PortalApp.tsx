@@ -12,6 +12,7 @@ import { useConversation } from './useConversation';
 import { navigationForRole, resolveWorkspaceAccess } from './workspaceAccess';
 import { SearchableSelect } from './SearchableSelect';
 import { useLocale, textFor, currentLocale } from './locale';
+import { SystemPage } from './SystemPage';
 import { ThemeControl } from './ThemeControl';
 import { DemoNavigation } from './DemoNavigation';
 import { InspectionPanel } from './InspectionPanel';
@@ -109,6 +110,9 @@ export function App() {
     if (accent && /^#[a-f0-9]{6}$/i.test(accent)) document.documentElement.style.setProperty('--tenant-accent', accent);
   }, [company.data?.accent, company.data?.portalAppearance?.accent]);
 
+  if (company.status === 404) return <SystemPage type="not-found"/>;
+  if ((!session.data && session.status === 503) || (slug && !company.data && company.status === 503))
+    return <SystemPage type="unavailable"/>;
   if (!session.data || slug && !company.data) {
     const error = session.error || company.error;
     return <><header className="bar"><Wordmark href="/"/><ThemeControl/><LanguageControl/></header>
@@ -215,6 +219,22 @@ const erpMenu = [
   { id: 'conversations', name: 'Unternehmenschat', english: 'Company chat', icon: MessagesSquare },
 ];
 
+const navigationGroups = {
+  platform: [
+    { de: 'Plattform', en: 'Platform', ids: ['overview', 'companies'] },
+    { de: 'Konfiguration', en: 'Configuration', ids: ['features', 'erp', 'audit'] },
+  ],
+  company: [
+    { de: 'Servicebetrieb', en: 'Operations', ids: ['overview', 'requests', 'dispatch', 'conversations'] },
+    { de: 'Fachbetrieb', en: 'Field operations', ids: ['register', 'inspection-schedules', 'instruments', 'qualifications', 'technicians'] },
+    { de: 'Verwaltung', en: 'Administration', ids: ['team', 'integrations', 'edition'] },
+  ],
+  erp: [
+    { de: 'Kundenportal', en: 'Customer portal', ids: ['overview', 'requests', 'customers'] },
+    { de: 'Portalverwaltung', en: 'Portal administration', ids: ['portal', 'integrations', 'edition', 'team', 'conversations'] },
+  ],
+};
+
 function WorkspaceGate({ portal, access, companyName, accountEmail, native, backToPlatform }: {
   portal: Exclude<Portal, 'customer'>; access: 'sign-in' | 'checking' | 'denied' | 'unavailable'; companyName?: string; accountEmail?: string; native?: boolean; backToPlatform?: string;
 }) {
@@ -286,6 +306,12 @@ function Workspace({ portal, company, session, backToPlatform, logout, children 
     addEventListener('hashchange', listener);
     return () => removeEventListener('hashchange', listener);
   }, [defaultSection]);
+  const renderNavItem = (item: (typeof menu)[number]) =>
+    <a key={item.id} href={root + '#' + item.id}
+      aria-current={contextSection.id === item.id ? requestId ? 'location' : 'page' : undefined}>
+      <item.icon size={19} aria-hidden/><span>{menuLabel(item)}</span>
+    </a>;
+  const groups = portal === 'technician' ? undefined : navigationGroups[erp ? 'erp' : portal];
   return <div className={'workspace workspace-' + portal + (requestId ? ' workspace-detail' : '')}>
     <aside className="workspace-sidebar" aria-label={t(workspaceLabels[portal])}>
       <div className="workspace-brand"><Wordmark href={root} company={company}/></div>
@@ -297,10 +323,13 @@ function Workspace({ portal, company, session, backToPlatform, logout, children 
           {menu.map(item => <option key={item.id} value={item.id}>{menuLabel(item)}</option>)}
         </select>
       </div>
-      <nav aria-label={t("Arbeitsbereiche")}>
-        {menu.map(item => <a key={item.id} href={root + '#' + item.id} aria-current={contextSection.id === item.id ? requestId ? 'location' : 'page' : undefined}>
-          <item.icon size={19} aria-hidden/><span>{menuLabel(item)}</span>
-        </a>)}
+      <nav aria-label={t('Arbeitsbereiche')}>
+        {groups ? groups.map(group => {
+          const links = menu.filter(item => group.ids.includes(item.id));
+          return links.length ? <div className="workspace-nav-group" key={group.de}>
+            <p>{group[lang]}</p>{links.map(renderNavItem)}
+          </div> : null;
+        }) : menu.map(renderNavItem)}
       </nav>
       <div className="workspace-sidebar-bottom"><ShieldCheck size={15} aria-hidden/>{t("Geschützter Arbeitsbereich")}</div>
     </aside>
@@ -597,14 +626,14 @@ function Dashboard({ company, session, portal }: { company: Company; session: Se
       {!list.data && !list.error && <LoadingState label={t('Vorgänge werden geladen …')}/>}
       {list.data && visible.length === 0 && <p className="muted">{query || filter ? t("Keine passenden Vorgänge gefunden.") : t("Hier gibt es noch keine Vorgänge.")}</p>}
       {isCompany ? visible.length > 0 && <div className="request-table-wrap" role="region" aria-label={t('Servicevorgänge')} tabIndex={0}>
-        <table className="request-table">
-        <thead><tr><th scope="col">{t("Anfrage")}</th><th scope="col">{t("Status")}</th><th scope="col">{erp ? tr("Eingegangen", "Received") : t("Termin")}</th></tr></thead>
-        <tbody>{visible.map(row => <tr key={row.id} data-priority={row.priority || 'normal'}><th scope="row"><a href={detailPath(row)}>{row.title}</a>
+        <table className="request-table" role="table">
+        <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">{t("Anfrage")}</th><th scope="col" role="columnheader">{t("Status")}</th><th scope="col" role="columnheader">{erp ? tr("Eingegangen", "Received") : t("Termin")}</th></tr></thead>
+        <tbody role="rowgroup">{visible.map(row => <tr key={row.id} role="row" data-priority={row.priority || 'normal'}><th scope="row" role="rowheader"><a href={detailPath(row)}>{row.title}</a>
           <small>{row.serviceCategory ? t(row.serviceLabel ?? row.serviceCategory) : date(row.createdAt)}</small>
           {row.prospectState && <small>{tr('Interessent', 'Prospect')} · {prospectLabel(row.prospectState, lang === 'en')}</small>}</th>
-          <td data-label={t('Status')}><Badge state={row.state}/>{row.priority && row.priority !== 'normal' &&
+          <td role="cell" data-label={t('Status')}><Badge state={row.state}/>{row.priority && row.priority !== 'normal' &&
             <small className={'request-priority priority-' + row.priority}>{t('Priorität')} · {t(priorityLabels[row.priority])}</small>}</td>
-          <td data-label={erp ? tr('Eingegangen', 'Received') : t('Termin')}>{erp ? date(row.createdAt) : row.appointment ? date(row.appointment.startsAt) : t("Offen")}</td></tr>)}</tbody>
+          <td role="cell" data-label={erp ? tr('Eingegangen', 'Received') : t('Termin')}>{erp ? date(row.createdAt) : row.appointment ? date(row.appointment.startsAt) : t("Offen")}</td></tr>)}</tbody>
       </table></div> : <ul className="request-cards technician-cards">{visible.map(row => <li key={row.id}>
         <a className="request-card" href={detailPath(row)}><div><strong>{row.title}</strong>
           <small>{row.appointment ? date(row.appointment.startsAt) : t("Noch kein Termin")}</small></div><Badge state={row.state}/></a>

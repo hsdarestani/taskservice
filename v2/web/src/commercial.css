@@ -6,15 +6,11 @@
   font-size: clamp(1.75rem, 3vw, 2.45rem);
   line-height: 1.12;
 }
-.platform-experience .workspace-metrics {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-}
 .platform-experience .platform-quick-row {
   color: var(--ui-text);
   text-decoration: none;
 }
-.platform-experience .platform-quick-row:hover,
-.platform-directory a:hover {
+.platform-experience .platform-quick-row:hover {
   background: var(--ui-subtle);
 }
 .platform-create {
@@ -78,35 +74,6 @@
   gap: .55rem;
   min-height: 44px;
   font-weight: 500;
-}
-.platform-directory {
-  padding: 0;
-  margin: 0;
-  list-style: none;
-}
-.platform-directory li {
-  border-top: 1px solid var(--ui-line);
-}
-.platform-directory a {
-  display: grid;
-  align-items: center;
-  grid-template-columns: auto minmax(8rem, 2fr) minmax(7rem, 1fr) max-content auto;
-  gap: .9rem;
-  min-height: 70px;
-  padding: .65rem .5rem;
-  color: var(--ui-text);
-  text-decoration: none;
-}
-.platform-directory .company-record-info {
-  overflow-wrap: anywhere;
-}
-.platform-edition {
-  color: var(--ui-secondary);
-  font-size: .875rem;
-  font-weight: 550;
-}
-.platform-directory svg {
-  color: var(--ui-muted);
 }
 .platform-back {
   width: fit-content;
@@ -247,20 +214,6 @@
   .platform-filters .platform-search,
   .platform-filters .primary {
     grid-column: 1 / -1;
-  }
-  .platform-directory a {
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    gap: .25rem .55rem;
-  }
-  .platform-directory .company-avatar {
-    grid-row: span 2;
-  }
-  .platform-directory .platform-edition {
-    grid-column: 2;
-    grid-row: 2;
-  }
-  .platform-directory a > svg {
-    display: none;
   }
   .platform-detail-nav a {
     font-size: .83rem;
@@ -538,43 +491,6 @@
   color: var(--ui-blue-text);
   border-color: var(--ui-link);
 }
-.presentation-steps {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(19rem, 100%), 1fr));
-  gap: .75rem;
-  counter-reset: presentation-step;
-}
-.presentation-steps li {
-  display: grid;
-  align-content: start;
-  border: 1px solid var(--ui-line);
-  background: var(--ui-surface);
-  border-radius: var(--ts-radius);
-  padding: 1rem;
-  counter-increment: presentation-step;
-}
-.presentation-steps li > div {
-  display: grid;
-  grid-template-columns: auto 1fr auto;
-  align-items: start;
-  gap: .55rem;
-}
-.presentation-steps li > div::before {
-  content: counter(presentation-step) ".";
-  color: var(--ui-link);
-  font-weight: 700;
-}
-.presentation-steps h3 {
-  font-size: 1rem;
-  margin: 0;
-}
-.presentation-steps span {
-  color: var(--ui-muted);
-  font-size: .8rem;
-}
-.presentation-steps a {
-  justify-self: start;
-}
 .presentation-footer {
   border-top: 1px solid var(--ui-line);
 }
@@ -741,12 +657,13 @@
   grid-template-columns: minmax(0, 1fr);
   gap: 3px;
   margin: 0;
+  counter-reset: presentation-step;
   border: 1px solid var(--ui-line);
   background: var(--ui-surface);
   border-radius: var(--ts-radius);
   padding: 7px;
 }
-.presentation-tour .presentation-steps li { padding: 0; border: 0; display: block; background: transparent; }
+.presentation-tour .presentation-steps li { counter-increment: presentation-step; }
 .presentation-steps button {
   display: grid;
   grid-template-columns: auto 1fr auto;
@@ -779,29 +696,44 @@
 .platform-edition-summary dt { color: var(--ui-secondary); }
 .platform-edition-summary dd { margin: 0; font-variant-numeric: tabular-nums; font-weight: 720; }
 .platform-directory-wrap { border: 1px solid var(--ui-line); border-radius: var(--ts-radius); overflow: clip; }
-.platform-directory-heading, .platform-directory a {
-  display: grid;
-  grid-template-columns: 42px minmax(0, 2fr) minmax(0, 1fr) minmax(92px, .7fr) 19px;
-  align-items: center;
-  gap: 12px;
-  padding-inline: 14px;
-}
-.platform-directory-heading {
+.platform-directory { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.platform-directory :is(th,td) { text-align: start; padding: 9px 14px; overflow-wrap: anywhere; }
+.platform-directory thead th {
   min-height: 41px;
   background: var(--ui-raised);
   color: var(--ui-secondary);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 720;
 }
-.platform-directory-heading span:first-child { grid-column: span 2; }
-.platform-directory a:hover { background: var(--ui-raised); }
-.platform-directory a:focus-visible { outline-offset: -3px; }
-.platform-directory .company-status { justify-self: start; }
+.platform-directory thead th:first-child { width: 53%; }
+.platform-directory thead th:last-child { width: 18%; }
+.platform-directory tbody tr { border-top: 1px solid var(--ui-line); }
+.platform-directory tbody tr:hover { background: var(--ui-raised); }
+.platform-directory a {
+  display: flex;
+  align-items: center;
+  gap: var(--ts-space-3);
+  min-height: 52px;
+  color: var(--ui-text);
+  text-decoration: none;
+}
+.platform-directory a:hover strong { color: var(--ui-link); text-decoration: underline; }
+.platform-directory .company-record-info strong { font-size: 14px; }
+.platform-directory .company-record-info small { font-size: 12px; }
+.platform-edition { color: var(--ui-secondary); font-size: 13px; font-weight: 550; }
 @media (max-width: 650px) {
-  .platform-directory-heading { display: none; }
-  .platform-directory a { grid-template-columns: auto minmax(0, 1fr) auto; gap: 5px 10px; }
-  .platform-directory li:first-child { border-top: 0; }
-  .platform-directory a > .platform-edition { grid-column: 2; }
-  .platform-directory a > .company-status { grid-column: 3; grid-row: 1; }
-  .platform-directory a > svg { display: none; }
+  .platform-directory { display: block; }
+  .platform-directory thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  .platform-directory tbody { display: grid; }
+  .platform-directory tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) max-content; padding: 8px 11px; gap: 3px 8px; }
+  .platform-directory tbody tr:first-child { border-top: 0; }
+  .platform-directory :is(th,td) { display: block; padding: 0; }
+  .platform-directory .platform-edition { grid-row: 2; grid-column: 1; padding-inline-start: 50px; }
+  .platform-directory td:last-child { grid-row: 1; grid-column: 2; align-self: center; }
+  .platform-directory .company-avatar { width: 38px; height: 38px; }
+}
+.presentation-top > div { gap: clamp(7px, 1.8vw, 22px); }
+.presentation-top .workspace-language { margin: 0; }
+@media (max-width: 600px) {
+  .presentation-top nav { display: none; }
 }

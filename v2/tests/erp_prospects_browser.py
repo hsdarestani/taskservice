@@ -5,6 +5,8 @@ from urllib.parse import quote, urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 
+from product_design_matrix import capture_matrix
+
 origin = os.environ["TASKSERVICE_BROWSER_BASE"]
 assert urlsplit(origin).hostname == "127.0.0.1" and origin.startswith("https://")
 slug = os.environ["TASKSERVICE_PROSPECT_SLUG"]
@@ -49,6 +51,7 @@ with sync_playwright() as playwright:
     expect(review.get_by_role("button", name="Annehmen", exact=True)).to_be_visible()
     expect(review.get_by_role("button", name="Als Spam markieren", exact=True)).to_be_visible()
     screenshot(company, "company-review")
+    capture_matrix(company, output, "prospect-review")
 
     customer = browser.new_page(**desktop)
     destination = site + "/anfragen/" + os.environ["TASKSERVICE_PROSPECT_CONVERTED"]
@@ -56,5 +59,6 @@ with sync_playwright() as playwright:
     expect(customer.get_by_text("Als ERP-Kunde verknüpft", exact=True)).to_be_visible()
     expect(customer.get_by_role("heading", name="Wartung am neuen Standort")).to_be_visible()
     screenshot(customer, "converted")
+    capture_matrix(customer, output, "prospect-converted")
 
 print("ERP prospect browser passed (three screenshots)")

@@ -198,20 +198,22 @@ function CompanyDirectory({ session }: { session: Session }) {
       {!results.data && !results.error && <p role="status">{t('Unternehmen werden geladen …')}</p>}
       {results.data?.items.length === 0 && <p role="status">{t(filtered ? 'Keine passenden Unternehmen gefunden.' : 'Es wurden noch keine Unternehmen angelegt.')}</p>}
       {!!results.data?.items.length && <div className="platform-directory-wrap">
-        <div className="platform-directory-heading" aria-hidden="true">
-          <span>{t('Unternehmen')}</span><span>Edition</span><span>{t('Portalstatus')}</span>
-        </div>
-        <ul className="platform-directory" aria-label={t('Unternehmen')}>
-        {results.data.items.map(item => <li key={item.slug}>
-          <a href={companyLocation(item.slug)}>
-            <span className="company-avatar" aria-hidden>{item.name.slice(0, 1).toUpperCase()}</span>
-            <span className="company-record-info"><strong>{item.name}</strong><small>{item.slug}</small></span>
-            <span className="platform-edition">{editionLabel(item)}</span>
-            <CompanyStatus company={item}/>
-            <ChevronRight size={19} aria-hidden/>
-          </a>
-        </li>)}
-      </ul></div>}
+        <table className="platform-directory" aria-label={t('Unternehmen')} role="table">
+          <thead role="rowgroup"><tr role="row">
+            <th scope="col" role="columnheader">{t('Unternehmen')}</th>
+            <th scope="col" role="columnheader">Edition</th>
+            <th scope="col" role="columnheader">{t('Portalstatus')}</th>
+          </tr></thead>
+          <tbody role="rowgroup">{results.data.items.map(item => <tr key={item.slug} role="row">
+            <th scope="row" role="rowheader"><a href={companyLocation(item.slug)}>
+              <span className="company-avatar" aria-hidden>{item.name.slice(0, 1).toUpperCase()}</span>
+              <span className="company-record-info"><strong>{item.name}</strong><small>{item.slug}</small></span>
+            </a></th>
+            <td role="cell" className="platform-edition">{editionLabel(item)}</td>
+            <td role="cell"><CompanyStatus company={item}/></td>
+          </tr>)}</tbody>
+        </table>
+      </div>}
       <div className="platform-pagination">
         {pages.length > 1 && <button type="button" onClick={() => setPages(previous => previous.slice(0, -1))}>{en ? 'Previous page' : 'Vorherige Seite'}</button>}
         {results.data?.nextCursor && <button type="button" onClick={() => setPages(previous => [...previous, results.data!.nextCursor!])}>{t('Weitere Unternehmen')}</button>}

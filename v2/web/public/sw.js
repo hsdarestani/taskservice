@@ -1,4 +1,4 @@
-const staticCache = 'taskservice-static-v2';
+const staticCache = 'taskservice-static-v3';
 const offlineFiles = ['/offline.html', '/offline.css'];
 const portalPath = /^\/(?:unternehmen\/[a-z0-9-]+(?:\/.*)?|plattform\/?|service\/?|)$/;
 const assetPath = /^\/assets\/[A-Za-z0-9_.-]+-[A-Za-z0-9_-]{6,}\.(?:js|css)$/;

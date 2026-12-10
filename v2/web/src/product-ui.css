@@ -1,4 +1,11 @@
 /* TaskService product foundations. Semantic colors are shared with the existing portals. */
+@font-face {
+  font-family: "Inter";
+  src: url("/assets/fonts/inter-latin.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+}
 :root {
   --ui-canvas: #f3f5f9;
   --ui-surface: #fff;
@@ -195,7 +202,12 @@
   .workspace.workspace-technician .workspace-sidebar nav {
     display: flex;
   }
-  .workspace.workspace-technician .workspace-sidebar nav a { color: var(--ui-secondary); min-height: 52px; }
+  .workspace.workspace-technician .workspace-sidebar nav a {
+    flex: 1 1 0;
+    width: auto;
+    color: var(--ui-secondary);
+    min-height: 52px;
+  }
   .workspace.workspace-technician .workspace-sidebar nav a:is(:hover,[aria-current]) {
     background: var(--ui-blue-bg);
     color: var(--ui-blue-text);
@@ -357,4 +369,28 @@
   .erp-document-list li { display: grid; align-items: start; }
   .account-masthead-actions .primary { min-height: 48px; }
   .workspace-technician .request-workspace :is(.ticket-quick-action, .primary) { min-height: 48px; }
+}
+
+.workspace-nav-group {
+  display: grid;
+  align-content: start;
+  gap: 2px;
+  min-width: 0;
+}
+.workspace-nav-group + .workspace-nav-group { margin-top: 9px; }
+.workspace-nav-group > p {
+  margin: 0;
+  padding: 3px 11px;
+  color: var(--ts-sidebar-muted);
+  font-size: 11px;
+  line-height: 1.45;
+  font-weight: 680;
+}
+.workspace .workspace-sidebar nav { align-content: start; overflow-y: auto; scrollbar-width: thin; }
+.workspace-nav-group a > svg { flex: none; }
+.workspace-nav-group a > span { min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 800px) {
+  .workspace .workspace-sidebar nav { overflow-y: hidden; }
+  .workspace-nav-group { display: contents; }
+  .workspace-nav-group > p { display: none; }
 }

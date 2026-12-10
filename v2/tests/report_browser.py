@@ -79,7 +79,7 @@ with sync_playwright() as playwright:
     company_search = platform_page.get_by_role("searchbox", name="Unternehmen suchen")
     company_search.fill(slug)
     company_search.press("Enter")
-    expect(platform_page.locator(".platform-directory li")).to_have_count(1)
+    expect(platform_page.locator(".platform-directory tbody tr")).to_have_count(1)
     platform_page.get_by_label("Portalstatus").select_option("suspended")
     expect(platform_page.get_by_text("Keine passenden Unternehmen gefunden.")).to_be_visible()
     platform_page.get_by_role("button", name="Suche zurücksetzen").click()
@@ -539,7 +539,7 @@ with sync_playwright() as playwright:
     manifest_url = page.locator('link[rel="manifest"]').get_attribute("href")
     manifest = context.request.get(origin + manifest_url)
     assert manifest.ok and manifest.json()["start_url"] == "/unternehmen/lab"
-    worker = context.request.get(origin + "/sw.js?version=4")
+    worker = context.request.get(origin + "/sw.js?version=5")
     assert worker.ok and worker.headers["cache-control"] == "no-store"
     assert b"taskservice-account-update" in worker.body()
     deadline = monotonic() + 8

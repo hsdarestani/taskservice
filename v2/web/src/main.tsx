@@ -31,10 +31,13 @@ if (path.length === 0) {
 } else if (path[0] === 'demo' && path.length === 1) {
   document.title = 'TaskService · Produktdemo';
   void import('./DemoPage').then(({DemoPage}) => root.render(<DemoPage/>)).catch(showLoadError);
-} else {
+} else if (['unternehmen', 'plattform', 'anmelden', 'demo-datenschutz'].includes(path[0])) {
   document.title = 'TaskService · Serviceportal';
   void import('./PortalApp').then(({App}) => root.render(<App/>)).catch(showLoadError);
+} else {
+  document.title = 'TaskService';
+  void import('./SystemPage').then(({SystemPage}) => root.render(<SystemPage type="not-found"/>)).catch(showLoadError);
 }
 if ('serviceWorker' in navigator)
-  void navigator.serviceWorker.register('/sw.js?version=4', { updateViaCache: 'none' })
+  void navigator.serviceWorker.register('/sw.js?version=5', { updateViaCache: 'none' })
     .catch(() => { /* Online access remains available. */ });

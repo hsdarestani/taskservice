@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-import { generateKeyPairSync, randomBytes, randomUUID, sign } from 'node:crypto';
-import { writeFile } from 'node:fs/promises';
+import { createPrivateKey, generateKeyPairSync, randomBytes, randomUUID, sign } from 'node:crypto';
+import { lstat, readFile, writeFile } from 'node:fs/promises';
+import { dirname, isAbsolute } from 'node:path';
 
 const origin = process.env.TASKSERVICE_ERP_BASE_URL;
 const issuer = process.env.TASKSERVICE_ERP_ISSUER ?? origin;
@@ -9,9 +10,12 @@ const companyReference = process.env.TASKSERVICE_ERP_COMPANY_REFERENCE ?? `synth
 const installationReference = 'synthetic-erp';
 const slug = `erp-smoke-${randomUUID().slice(0, 12)}`;
 const onboarding = process.env.TASKSERVICE_ERP_ONBOARDING === '1';
+const demo = onboarding && process.env.TASKSERVICE_ERP_DEMO === '1';
+const stateFile = process.env.TASKSERVICE_ERP_DEMO_STATE;
 const registrationOnly = process.env.TASKSERVICE_ERP_REGISTRATION_ONLY === '1';
 const email = process.env.TASKSERVICE_ERP_CUSTOMER_EMAIL;
 const password = process.env.TASKSERVICE_ERP_CUSTOMER_PASSWORD;
+const demoReply = 'Vielen Dank für Ihre Anfrage. Wir prüfen den Vorgang und melden uns hier mit dem nächsten Schritt.';
 
 function httpsOrigin(value) {
   try { return value === new URL(value).origin && value.startsWith('https://'); }
@@ -42,6 +46,66 @@ async function json(method, path, body, token, accepted, { cookies, headers = {}
   return data;
 }
 
+async function connect(erp, installationId, privateKey, checkReplay = false) {
+  const timestamp = Math.floor(Date.now() / 1000);
+  const nonce = randomBytes(32).toString('base64url');
+  const message = ['taskservice-erp-proof-v1', issuer + erp + '/token', installationId, timestamp, nonce].join('\n');
+  const signature = sign('sha256', Buffer.from(message), { key: privateKey, dsaEncoding: 'ieee-p1363' }).toString('base64url');
+  const proof = { installationId: installationId, timestamp, nonce, signature };
+  const token = await json('POST', erp + '/token', proof, undefined, [200]);
+  const scopes = token.scope.split(' ');
+  if (token.tokenType !== 'Bearer' || token.expiresIn !== 300 ||
+      !['tenants:manage', 'customers:sync', 'requests:exchange'].every(scope => scopes.includes(scope))) {
+    throw new Error('Authentication returned an unexpected token policy.');
+  }
+  if (checkReplay) await json('POST', erp + '/token', proof, undefined, [401]);
+  return token.accessToken;
+}
+
+async function readDemoState() {
+  if (!stateFile) return null;
+  if (!demo || registrationOnly || !isAbsolute(stateFile) ||
+      !process.env.TASKSERVICE_ERP_COMPANY_REFERENCE?.startsWith('synthetic-') ||
+      !['127.0.0.1', 'taskservice.smarbiz.sbs'].includes(new URL(origin).hostname)) {
+    throw new Error('Persistent demo setup requires an authorized synthetic origin, reference and absolute private state path.');
+  }
+  const folder = await lstat(dirname(stateFile));
+  if (!folder.isDirectory() || folder.uid !== process.getuid() || (folder.mode & 0o077)) {
+    throw new Error('The demo state directory must be private and owned by the connector user.');
+  }
+  const file = await lstat(stateFile).catch(error => {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  });
+  if (!file) return null;
+  if (!file.isFile() || file.uid !== process.getuid() || (file.mode & 0o077)) {
+    throw new Error('The demo state must be a private regular file owned by the connector user.');
+  }
+  const state = JSON.parse(await readFile(stateFile, 'utf8'));
+  if (state.origin !== origin || state.issuer !== issuer || state.result.companyReference !== companyReference) {
+    throw new Error('The saved demo identity belongs to a different origin, issuer or company reference.');
+  }
+  return state;
+}
+
+async function verifyDemo(erp, state) {
+  const {result} = state;
+  const key = createPrivateKey({key: Buffer.from(state.privateKey, 'base64'), format: 'der', type: 'pkcs8'});
+  const accessToken = await connect(erp, result.installationId, key);
+  await json('GET', `${erp}/tenants/${result.tenantId}`, undefined, accessToken, [200]);
+  const cookies = new Map();
+  const session = await json('GET', '/api/v1/session', undefined, undefined, [200], {cookies});
+  if (!session.demo || session.mailEnabled !== false) throw new Error('Persistent demo requires synthetic mode and held mail.');
+  await json('POST', '/api/v1/auth/login', {email, password}, undefined, [204],
+    {cookies, headers: {Origin: origin, 'X-CSRF-Token': session.csrfToken}});
+  const path = `/api/v1/tenants/${result.slug}`;
+  const detail = await json('GET', `${path}/requests/${result.requestId}`, undefined, undefined, [200], {cookies});
+  const room = await json('GET', `${path}/rooms/customer?requestId=${result.requestId}`, undefined, undefined, [200], {cookies});
+  if (detail.state !== 'in_progress' || !room.items.some(message => message.body === demoReply))
+    throw new Error('The persisted synthetic request and ERP response could not be verified.');
+  return result;
+}
+
 async function run() {
   if (!httpsOrigin(origin) || !httpsOrigin(issuer) || !managementToken) {
     throw new Error('Supply TASKSERVICE_ERP_BASE_URL (HTTPS origin) and TASKSERVICE_ERP_MANAGEMENT_TOKEN. Set TASKSERVICE_ERP_ISSUER if it differs from the base URL.');
@@ -51,6 +115,15 @@ async function run() {
   }
   const management = '/api/management/v1/companies';
   const erp = '/api/erp/v1';
+  const persisted = await readDemoState();
+  if (persisted) {
+    console.log(JSON.stringify(await verifyDemo(erp, persisted)));
+    return;
+  }
+  if (stateFile) {
+    const session = await json('GET', '/api/v1/session', undefined, undefined, [200]);
+    if (!session.demo || session.mailEnabled !== false) throw new Error('Persistent demo requires synthetic mode and held mail.');
+  }
   const company = await json('POST', management, { externalReference: companyReference }, managementToken, [201]);
   const companyPath = `${management}/${company.id}`;
   await json('POST', `${companyPath}/state`, { active: true, revision: company.revision, reason: 'Synthetic connector smoke test' }, managementToken, [200]);
@@ -65,23 +138,8 @@ async function run() {
     throw new Error('Registration returned an unexpected binding.');
   }
 
-  async function connect(checkReplay = false) {
-    const timestamp = Math.floor(Date.now() / 1000);
-    const nonce = randomBytes(32).toString('base64url');
-    const message = ['taskservice-erp-proof-v1', issuer + erp + '/token', registration.installationId, timestamp, nonce].join('\n');
-    const signature = sign('sha256', Buffer.from(message), { key: privateKey, dsaEncoding: 'ieee-p1363' }).toString('base64url');
-    const proof = { installationId: registration.installationId, timestamp, nonce, signature };
-    const token = await json('POST', erp + '/token', proof, undefined, [200]);
-    const scopes = token.scope.split(' ');
-    if (token.tokenType !== 'Bearer' || token.expiresIn !== 300 ||
-        !['tenants:manage', 'customers:sync', 'requests:exchange'].every(scope => scopes.includes(scope))) {
-      throw new Error('Authentication returned an unexpected token policy.');
-    }
-    if (checkReplay) await json('POST', erp + '/token', proof, undefined, [401]);
-    return token.accessToken;
-  }
-  let accessToken = await connect(true);
-  const tenantPayload = { externalReference: '001', slug, name: 'Synthetic ERP Portal', accent: '#075aca' };
+  let accessToken = await connect(erp, registration.installationId, privateKey, true);
+  const tenantPayload = { externalReference: '001', slug, name: demo ? 'Muster Service · ERP-Demo' : 'Synthetic ERP Portal', accent: '#075aca' };
   const tenant = await json('POST', erp + '/tenants', tenantPayload, accessToken, [201]);
   const replay = await json('POST', erp + '/tenants', tenantPayload, accessToken, [200]);
   if (tenant.id !== replay.id || tenant.externalReference !== tenantPayload.externalReference) {
@@ -119,7 +177,7 @@ async function run() {
     const repeatedIntake = await json('POST', portal + '/requests', intake, undefined, [201], { cookies, headers: intakeHeaders });
     if (request.id !== repeatedIntake.id) throw new Error('The portal created a duplicate request.');
 
-    accessToken = await connect();
+    accessToken = await connect(erp, registration.installationId, privateKey);
     const pulled = await json('POST', exchange + '/requests/pull', { limit: 10 }, accessToken, [200]);
     const delivery = pulled.items[0];
     if (pulled.items.length !== 1 || delivery.id !== request.id || delivery.title !== title || delivery.attempt !== 1) {
@@ -153,6 +211,10 @@ async function run() {
     const replies = await json('GET', exchangeRequest + '/replies', undefined, accessToken, [200]);
     if (replies.items.length !== 1 || replies.items[0].body !== reply) throw new Error('Customer reply was not scoped to the ERP conversation.');
     Object.assign(result, { requestId: request.id, externalReference, customerResponse: message });
+  }
+  if (stateFile) {
+    const state = {origin, issuer, result, privateKey: privateKey.export({format: 'der', type: 'pkcs8'}).toString('base64')};
+    await writeFile(stateFile, JSON.stringify(state), {mode: 0o600, flag: 'wx'});
   }
   console.log(JSON.stringify(result));
 }
@@ -211,6 +273,20 @@ async function onboard(erp, tenant, accessToken, installationId, privateKey) {
     title: 'Synthetische Kundenanfrage', description: 'Diese Anfrage gehört zum freigegebenen ERP-Kundenkonto.', email,
   }, primary, [201]);
   await portal('GET', `${nativePath}/requests/${request.id}`, undefined, primary, [200]);
+  if (demo) {
+    const pending = await json('POST', tenantPath + '/requests/pull', { limit: 10 }, accessToken, [200]);
+    const delivery = pending.items.find(item => item.id === request.id);
+    if (!delivery) throw new Error('The offline demo request did not reach the ERP queue.');
+    const path = `${tenantPath}/requests/${request.id}`;
+    const externalReference = 'ERP-DEMO-0001';
+    await json('POST', path + '/acknowledge', {leaseId: delivery.leaseId, externalReference}, accessToken, [200]);
+    const update = { eventId: randomUUID(), externalReference, revision: 1, status: 'in_progress', customerResponse: demoReply };
+    await json('POST', path + '/updates', update, accessToken, [200]);
+    const detail = await portal('GET', `${nativePath}/requests/${request.id}`, undefined, primary, [200]);
+    const room = await portal('GET', `${nativePath}/rooms/customer?requestId=${request.id}`, undefined, primary, [200]);
+    if (detail.state !== 'in_progress' || room.items.filter(message => message.body === demoReply).length !== 1)
+      throw new Error('The ERP response was missing from the customer portal.');
+  }
   await portal('POST', nativePath + '/erp-customers/invitations', {...invite, contactReference: 'additional', isPrimary: false}, primary, [201]);
   await redeemInvite(await capturedLink(additionalEmail, 'invite'), slug, additional);
   await portal('GET', `${nativePath}/requests/${request.id}`, undefined, additional, [404]);
@@ -268,9 +344,9 @@ async function onboard(erp, tenant, accessToken, installationId, privateKey) {
     await portal('POST', nativePath + '/erp-customers/invitations', {...invite, contactReference: 'preview', isPrimary: false}, primary, [201]);
     const preview = await capturedLink(previewEmail, 'invite');
     const browserLaunch = await json('POST', tenantPath + '/staff-launches', prove({externalId: staffExternal + '-browser'}), accessToken, [201]);
-    await writeFile(browserOutput, JSON.stringify({invite: preview.href, launch: browserLaunch.url}), {mode: 0o600});
+    await writeFile(browserOutput, JSON.stringify({invite: preview.href, launch: browserLaunch.url, ...(demo ? {accessToken} : {})}), {mode: 0o600});
   }
-  return {requestId: request.id, siblingSlug: sibling.slug, onboarding: 'passed'};
+  return {requestId: request.id, siblingSlug: sibling.slug, onboarding: 'passed', ...(demo ? {customerToErp: 'passed'} : {})};
 }
 
 run().catch(error => { console.error(error.message); process.exitCode = 1; });

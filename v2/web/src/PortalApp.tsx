@@ -26,6 +26,7 @@ import { DispatchCalendar } from './DispatchCalendar';
 import { slotAvailabilityLabel } from './WorkingAvailability';
 import { PolicyCenter, plans } from './PolicyCenter';
 import { CompanyFeatures } from './CompanyFeatures';
+import { ErpPortalEditor } from './ErpPortalEditor';
 import { CompanyEdition } from './CompanyEdition';
 import { ErpRegistration } from './ErpRegistration';
 import { CompanyLogoEditor } from './CompanyLogoEditor';
@@ -100,9 +101,9 @@ export function App() {
     { ready: !!platformProbe.data, error: platformProbe.error, status: platformProbe.status });
   const catalog = useLoad<ServiceCategory[]>(atCustomerHome ? api + '/catalog' : undefined);
   useEffect(() => {
-    const accent = company.data?.accent;
+    const accent = company.data?.portalAppearance?.accent ?? company.data?.accent;
     if (accent && /^#[a-f0-9]{6}$/i.test(accent)) document.documentElement.style.setProperty('--tenant-accent', accent);
-  }, [company.data?.accent]);
+  }, [company.data?.accent, company.data?.portalAppearance?.accent]);
 
   if (!session.data || slug && !company.data) return <main id="inhalt"><Notice text={session.error || company.error}/>
     {!session.error && !company.error && <p role="status">{t("TaskService wird geladen …")}</p>}</main>;
@@ -119,7 +120,7 @@ export function App() {
   const demoBanner = session.data.demo && <><aside className="demo-bar" aria-label={t("Demoversion")}>
     <strong>DEMO</strong><span>{t('Nur Testdaten verwenden.')}{session.data.mailEnabled === false && ' '+t('E-Mail-Versand ist deaktiviert.')}</span>
     {atCustomerHome && <a className="demo-product-link" href={session.data.canonicalTenantUrl ? new URL('/#demo', session.data.canonicalTenantUrl).href : '/#demo'}>TaskService · Demo</a>}
-  </aside>{!atCustomerHome && <DemoNavigation tenant={slug || session.data.demoTenant} compact={session.data.signedIn}/>}</>;
+  </aside>{!atCustomerHome && <DemoNavigation tenant={slug || session.data.demoTenant} compact={session.data.signedIn} erp={company.data?.edition === 'erp'}/>}</>;
   if (path[0] === 'anmelden' && session.data.native) return <><SkipToContent label={t('Zum Inhalt')}/>{demoBanner}
     <header className="bar"><Wordmark href="/"/><ThemeControl/><LanguageControl/></header>
     <main id="inhalt" className="account-main" tabIndex={-1}><NativeLogin session={session.data}/></main></>;
@@ -187,6 +188,17 @@ const workspaceMenus = {
     { name: 'Chat', id: 'conversations', icon: MessagesSquare }]
 };
 
+const erpMenu = [
+  { id: 'overview', name: 'Portalübersicht', english: 'Portal overview', icon: LayoutDashboard },
+  { id: 'requests', name: 'Anfragen', english: 'Requests', icon: ClipboardList },
+  { id: 'portal', name: 'Portalgestaltung', english: 'Portal appearance', icon: Building2 },
+  { id: 'customers', name: 'Kunden und Kontakte', english: 'Customers and contacts', icon: UsersRound },
+  { id: 'integrations', name: 'ERP-Verbindung', english: 'ERP connection', icon: Plug },
+  { id: 'edition', name: 'Funktionsrichtlinien', english: 'Feature policies', icon: ShieldCheck },
+  { id: 'team', name: 'Team und Rechte', english: 'Team and permissions', icon: UserRound },
+  { id: 'conversations', name: 'Unternehmenschat', english: 'Company chat', icon: MessagesSquare },
+];
+
 function WorkspaceGate({ portal, access, companyName, accountEmail }: {
   portal: Exclude<Portal, 'customer'>; access: 'sign-in' | 'checking' | 'denied' | 'unavailable'; companyName?: string; accountEmail?: string;
 }) {
@@ -221,10 +233,23 @@ function Workspace({ portal, company, signedIn, logout, children }: {
   const t = (de: string) => textFor(lang,de);
   const root = portal === 'platform' ? '/plattform' : base + (portal === 'technician' ? '/technik' : '/betrieb');
   const permitted = navigationForRole(portal, company?.role);
-  const menu = workspaceMenus[portal].filter(item => permitted.includes(item.id) && (item.id !== 'register' || company?.registerAvailable) && (item.id !== 'inspection-schedules' || company?.inspectionSchedulesAvailable) && (item.id !== 'instruments' || company?.instrumentsAvailable) && (item.id !== 'qualifications' || company?.qualificationsAvailable) && (item.id !== 'integrations' || company?.integrationsAvailable || company?.outboundIntegrationsAvailable) &&
+  const erp = portal === 'company' && company?.edition === 'erp';
+  const menu = erp ? erpMenu.filter(item => {
+    switch (item.id) {
+      case 'portal': return company.erpPortalEditing;
+      case 'customers': return company.erpManageCustomers;
+      case 'integrations': return company.integrationsAvailable || company.outboundIntegrationsAvailable;
+      case 'conversations': return company.companyRoomAvailable;
+      case 'team':
+      case 'edition': return company.role === 'admin';
+      default: return true;
+    }
+  }) : workspaceMenus[portal].filter(item => permitted.includes(item.id) && (item.id !== 'register' || company?.registerAvailable) && (item.id !== 'inspection-schedules' || company?.inspectionSchedulesAvailable) && (item.id !== 'instruments' || company?.instrumentsAvailable) && (item.id !== 'qualifications' || company?.qualificationsAvailable) && (item.id !== 'integrations' || company?.integrationsAvailable || company?.outboundIntegrationsAvailable) &&
     (item.id !== 'conversations' || company?.companyRoomAvailable) &&
     (item.id !== 'technicians' || company?.technicianAvailable !== false) &&
     (!['dispatch', 'schedule'].includes(item.id) || company?.dispatchAvailable));
+  const menuLabel = (item: (typeof menu)[number]) =>
+    lang === 'en' && 'english' in item ? String(item.english) : t(item.name);
   const defaultSection = menu[0].id;
   const [hash, setHash] = useState(location.hash.slice(1) || defaultSection);
   const activeSection = menu.some(item => item.id === hash) ? hash : defaultSection;
@@ -236,17 +261,17 @@ function Workspace({ portal, company, signedIn, logout, children }: {
   return <div className={'workspace workspace-' + portal + (requestId ? ' workspace-detail' : '')}>
     <aside className="workspace-sidebar" aria-label={t(workspaceLabels[portal])}>
       <div className="workspace-brand"><Wordmark href={root} company={company}/><span className="workspace-brand-mark">ONE</span></div>
-      <p className="workspace-label">{t(workspaceLabels[portal])}</p>
+      <p className="workspace-label">{erp ? lang === 'en' ? 'Company administration' : 'Unternehmensverwaltung' : t(workspaceLabels[portal])}</p>
       <div className="workspace-mobile-choose">
         <label htmlFor="workspace-section">{t('Bereich auswählen')}</label>
         <select id="workspace-section" value={activeSection}
           onChange={event => location.assign(root + '#' + event.currentTarget.value)}>
-          {menu.map(item => <option key={item.id} value={item.id}>{t(item.name)}</option>)}
+          {menu.map(item => <option key={item.id} value={item.id}>{menuLabel(item)}</option>)}
         </select>
       </div>
       <nav aria-label={t("Arbeitsbereiche")}>
         {menu.map(item => <a key={item.id} href={root + '#' + item.id} aria-current={!requestId && activeSection === item.id ? 'page' : undefined}>
-          <item.icon size={19} aria-hidden/><span>{t(item.name)}</span>
+          <item.icon size={19} aria-hidden/><span>{menuLabel(item)}</span>
         </a>)}
       </nav>
       <div className="workspace-sidebar-bottom"><ShieldCheck size={15} aria-hidden/>{t("Geschützter Arbeitsbereich")}</div>
@@ -254,7 +279,7 @@ function Workspace({ portal, company, signedIn, logout, children }: {
     <div className="workspace-content">
       <header className="workspace-top">
         <div className="workspace-breadcrumb"><span>TaskService</span><ChevronRight size={14} aria-hidden/>
-          <strong>{company?.name || t(workspaceLabels[portal])}</strong></div>
+          <strong>{company?.portalAppearance?.name ?? company?.name ?? t(workspaceLabels[portal])}</strong></div>
         <div className="workspace-top-actions"><ThemeControl/>{portal !== 'platform' && company?.searchAvailable && <WorkspaceSearch api={api} root={root}/>}<LanguageControl/><span className="workspace-role-tag">{t(portal === 'platform' ? 'Plattformadmin' : company?.role === 'dispatcher' ? 'Disposition' : portal === 'technician' ? 'Technik' : 'Administration')}</span>
           {signedIn && <button className="workspace-signout" onClick={logout}><LogOut size={16} aria-hidden/><span>{t('Abmelden')}</span></button>}
         </div>
@@ -529,13 +554,14 @@ function RequestContactEditor({row, token, saved}: {row: Detail; token: string; 
 }
 
 function Account({ company, session, loginLink, logout, intakeAvailable }: { company: Company; intakeAvailable: boolean; session: Session; loginLink: string; logout: () => Promise<void> }) {
-  const {t} = useOwnerLocale();
+  const {t, locale} = useOwnerLocale();
   const [cursor, setCursor] = useState('');
   const requests = useLoad<RequestPage>(session.signedIn
     ? api + '/requests?view=mine' + (cursor ? '&cursor=' + encodeURIComponent(cursor) : '') : undefined);
   return <>
     <div className="account-heading"><div><p className="eyebrow">{t("Kundenkonto")}</p><h1>{t("Meine Anfragen")}</h1>
-      <p>{t("Verfolge den Stand deiner Anfragen, Termine und Dokumente.")}</p></div>
+      <p>{company.edition === 'erp' ? locale === 'en' ? 'Track the status and replies to your requests.' :
+        'Hier findest du den Status deiner Anfragen und die Antworten des Serviceteams.' : t("Verfolge den Stand deiner Anfragen, Termine und Dokumente.")}</p></div>
       {session.signedIn && <button className="text-button" onClick={logout}>{t("Abmelden")}</button>}
     </div>
     {!session.signedIn ? <Panel><div className="account-empty"><UserRound aria-hidden/><h2>{t("In dein Kundenkonto einloggen")}</h2>
@@ -588,6 +614,9 @@ function Dashboard({ company, session, portal }: { company: Company; session: Se
   const lang = useLocale();
   const section = useContext(WorkspaceSectionContext);
   const isCompany = portal === 'company';
+  const erp = isCompany && company.edition === 'erp';
+  const tr = (de: string, en: string) => lang === 'en' ? en : de;
+  const erpSection = erpMenu.find(item => item.id === section);
   const showRequests = section === 'requests' || (isCompany && section === 'overview');
   const showSchedule = company.dispatchAvailable && (section === 'schedule' || section === 'dispatch');
   const companyOverview = isCompany && section === 'overview';
@@ -624,25 +653,38 @@ function Dashboard({ company, session, portal }: { company: Company; session: Se
     <a href={login + '&mode=workforce'} className="primary">{t("Anmelden")}</a></Panel>;
   if (!allowed) return <Panel><h1>{t("Zugang zum Arbeitsbereich")}</h1><Notice text={t("Ihr Konto hat keinen Zugriff auf diesen Bereich.")}/></Panel>;
   return <>
-    <div className="workspace-heading"><p className="eyebrow">{company.name}</p>
-      <h1>{textFor(lang, isCompany ? ({
+    <div className="workspace-heading"><p className="eyebrow">{company.portalAppearance?.name ?? company.name}</p>
+      <h1>{erp && erpSection ? tr(erpSection.name, erpSection.english) : textFor(lang, isCompany ? ({
         overview: 'Serviceübersicht', dispatch: 'Disposition', requests: 'Servicevorgänge', technicians: 'Techniker',
         register: 'Kunden und Anlagen', team: 'Team und Rechte', integrations: 'Integrationen', conversations: 'Unternehmenschat',
       } as Record<string,string>)[section] || t("Servicebetrieb")
         : ({ requests: 'Meine Einsätze', schedule: 'Tagesplan', conversations: 'Teamchat' } as Record<string,string>)[section] || t("Technik"))}</h1>
 
     </div>
+    {erp && companyOverview && <section className="panel erp-overview" aria-label={tr('Kundenportal', 'Customer portal')}>
+      <div><h2>{tr('Kundenportal', 'Customer portal')}</h2>
+        <p>{tr('Anfragen entgegennehmen, Kontakte verwalten und den ERP-Abgleich prüfen.',
+          'Receive requests, manage contacts and review ERP synchronization.')}</p></div>
+      <div className="company-workspace-links">
+        <a className="primary" href={base}>{tr('Kundenportal öffnen', 'Open customer portal')}</a>
+        {company.erpPortalEditing && <a href={base + '/betrieb#portal'}>{tr('Portal gestalten', 'Edit portal appearance')}</a>}
+        {company.erpManageCustomers && <a href={base + '/betrieb#customers'}>{tr('Kontakte verwalten', 'Manage contacts')}</a>}
+        {company.integrationsAvailable && <a href={base + '/betrieb#integrations'}>{tr('ERP-Status prüfen', 'Review ERP status')}</a>}
+      </div>
+    </section>}
+    {erp && section === 'portal' && company.erpPortalEditing && <ErpPortalEditor api={api} token={session.csrfToken} slug={company.slug}/>}
+    {erp && section === 'customers' && company.erpManageCustomers && <ErpCustomerManagement api={api} session={session}/>}
     {showToday && <DispatchCalendar api={api} csrfToken={session.csrfToken} technician todayOnly
       detailBase={base + '/technik/anfragen/'}/>}
     {showSchedule && <DispatchCalendar api={api} csrfToken={session.csrfToken} technician={!isCompany}
       detailBase={base + (isCompany ? '/betrieb' : '/technik') + '/anfragen/'}/>}
     {showRequests && <section id="requests" className="panel operations-list">
-      <div className="section-line"><h2>{isCompany ? t("Servicevorgänge") : t("Zugewiesene Aufträge")}</h2></div>
-      {companyOverview && <div className="overview-queue-actions" aria-label={t('Vorgangsliste')}>
+      <div className="section-line"><h2>{erp ? tr("Anfrageeingang", "Request inbox") : isCompany ? t("Servicevorgänge") : t("Zugewiesene Aufträge")}</h2></div>
+      {companyOverview && !erp && <div className="overview-queue-actions" aria-label={t('Vorgangsliste')}>
         {([{key:'', label:'Alle Vorgänge', icon:ClipboardList}, {key:'triage', label:'Eingang prüfen', icon:Activity}, ...(company.dispatchAvailable ? [{key:'dispatch', label:'Zuweisen oder terminieren', icon:CalendarDays}, {key:'priority', label:'Priorisierte offene Vorgänge', icon:ShieldCheck}] : [])]).map(item =>
           <button type="button" key={item.key} aria-pressed={activeQueue === item.key} onClick={() => {setQueue(item.key);setCursor('');setFilter('');setPriority('');}}><item.icon size={19} aria-hidden/><span>{t(item.label)}</span></button>)}
       </div>}
-      {companyOverview && <label className="work-queue-picker">{t('Vorgangsliste')}
+      {companyOverview && !erp && <label className="work-queue-picker">{t('Vorgangsliste')}
         <select value={activeQueue} onChange={event => {
           setQueue(event.currentTarget.value); setCursor(''); setFilter(''); setPriority('');
         }}>
@@ -673,7 +715,7 @@ function Dashboard({ company, session, portal }: { company: Company; session: Se
           </select>
         </label>}
         <label>{t("Sortierung")}<select value={sort} onChange={e => setSort(e.target.value)}>
-          <option value="recent">{t("Neueste zuerst")}</option><option value="appointment">{t("Termin")}</option><option value="title">{t("Titel A–Z")}</option>
+          <option value="recent">{t("Neueste zuerst")}</option>{!erp && <option value="appointment">{t("Termin")}</option>}<option value="title">{t("Titel A–Z")}</option>
         </select></label>
       </form>
       <Notice text={list.error}/>
@@ -681,12 +723,12 @@ function Dashboard({ company, session, portal }: { company: Company; session: Se
       {list.data && visible.length === 0 && <p className="muted">{query || filter ? t("Keine passenden Vorgänge gefunden.") : t("Hier gibt es noch keine Vorgänge.")}</p>}
       {isCompany ? visible.length > 0 && <div className="request-table-wrap" role="region" aria-label={t('Servicevorgänge')} tabIndex={0}>
         <table className="request-table">
-        <thead><tr><th scope="col">{t("Anfrage")}</th><th scope="col">{t("Status")}</th><th scope="col">{t("Termin")}</th></tr></thead>
+        <thead><tr><th scope="col">{t("Anfrage")}</th><th scope="col">{t("Status")}</th><th scope="col">{erp ? tr("Eingegangen", "Received") : t("Termin")}</th></tr></thead>
         <tbody>{visible.map(row => <tr key={row.id} data-priority={row.priority || 'normal'}><th scope="row"><a href={detailPath(row)}>{row.title}</a>
           <small>{row.serviceCategory ? t(row.serviceLabel ?? row.serviceCategory) : date(row.createdAt)}</small></th>
           <td><Badge state={row.state}/>{row.priority && row.priority !== 'normal' &&
             <small className={'request-priority priority-' + row.priority}>{t('Priorität')} · {t(priorityLabels[row.priority])}</small>}</td>
-          <td>{row.appointment ? date(row.appointment.startsAt) : t("Offen")}</td></tr>)}</tbody>
+          <td>{erp ? date(row.createdAt) : row.appointment ? date(row.appointment.startsAt) : t("Offen")}</td></tr>)}</tbody>
       </table></div> : <ul className="request-cards technician-cards">{visible.map(row => <li key={row.id}>
         <a className="request-card" href={detailPath(row)}><div><strong>{row.title}</strong>
           <small>{row.appointment ? date(row.appointment.startsAt) : t("Noch kein Termin")}</small></div><Badge state={row.state}/></a>
@@ -705,7 +747,6 @@ function Dashboard({ company, session, portal }: { company: Company; session: Se
     {isCompany && company.instrumentsAvailable && section === 'instruments' && <InstrumentRegister api={api} token={session.csrfToken}/>}
     {isCompany && company.registerAvailable && section === 'register' && <AssetRegister api={api} base={base} token={session.csrfToken}/>}
     {isCompany && company.role === 'admin' && section === 'team' && <>
-      {company.erpManageCustomers && <ErpCustomerManagement api={api} session={session}/>}
       <Team api={api} session={session}/><MailRecovery api={api} token={session.csrfToken}/>
       {company.handoverAvailable && <Panel><h2>{t('Übergabeverzeichnis')}</h2>
         <a className="text-link" href={sessionUrl(api + '/handover/inventory')} download>{t('Übergabeverzeichnis herunterladen')}</a>
@@ -717,9 +758,28 @@ function Dashboard({ company, session, portal }: { company: Company; session: Se
     {isCompany && company.integrationsAvailable && section === 'integrations' && <IntegrationInbox/>}
     {isCompany && company.integrationsAvailable && company.role === 'admin' && section === 'integrations' && <IntegrationMappings api={api} token={session.csrfToken} requestPath={base + '/betrieb/anfragen'}/>}
     {isCompany && company.outboundIntegrationsAvailable && section === 'integrations' && <OutboundIntegrationStatus token={session.csrfToken}/>}
-    {isCompany && company.role === 'admin' && section === 'edition' && <CompanyEdition path={api}/>}
+    {isCompany && company.role === 'admin' && section === 'edition' && <>
+      <CompanyEdition path={api}/>
+      {erp && <ErpPortalPolicies company={company}/>}
+    </>}
     {section === 'conversations' && company.companyRoomAvailable && <div id="conversations"><Chat session={session} channel="company" title="Unternehmenschat"/></div>}
   </>;
+}
+
+function ErpPortalPolicies({ company }: { company: Company }) {
+  const { locale } = useOwnerLocale();
+  const en = locale === 'en';
+  const features: [string, boolean | undefined][] = [
+    [en ? 'Customer request intake' : 'Kundenanfragen', company.intakeAvailable],
+    [en ? 'Customer onboarding' : 'Kundeneinladungen', company.erpOnboarding],
+    [en ? 'Portal appearance editing' : 'Portalgestaltung', company.erpPortalEditing],
+    [en ? 'ERP synchronization' : 'ERP-Synchronisierung', company.integrationsAvailable],
+    [en ? 'Company chat' : 'Unternehmenschat', company.companyRoomAvailable],
+  ];
+  return <section className="panel"><h2>{en ? 'Available portal features' : 'Verfügbare Portalfunktionen'}</h2>
+    <dl className="erp-policy-list">{features.map(([label, enabled]) =>
+      <div key={label}><dt>{label}</dt><dd>{enabled ? en ? 'Enabled' : 'Aktiv' : en ? 'Disabled' : 'Inaktiv'}</dd></div>)}</dl>
+  </section>;
 }
 
 function ErpSyncStatus() {

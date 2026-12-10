@@ -42,29 +42,37 @@ public static partial class Endpoints
     private static async Task<IResult?> PublishCompanyLogo(ServiceDb db, Tenant tenant, string encoded, InvoiceScanner scanner,
         CancellationToken ct)
     {
+        var (content, error) = await CheckCompanyLogo(encoded, scanner, ct);
+        if (error is not null) return error;
+        await ScopePlatformTenant(db, tenant.Id, ct);
+        var version = tenant.Revision + 1;
+        db.Add(new CompanyLogo(tenant.Id, version, SHA256.HashData(content!), content!));
+        await db.SaveChangesAsync(ct);
+        tenant.LogoVersion = version;
+        return null;
+    }
+
+    private static async Task<(byte[]? Content, IResult? Error)> CheckCompanyLogo(string encoded, InvoiceScanner scanner,
+        CancellationToken ct)
+    {
         if (encoded.Length is < 60 or > 174764)
-            return InvalidLogo();
+            return (null, InvalidLogo());
         var bytes = new byte[131072];
         if (!Convert.TryFromBase64String(encoded, bytes, out var length) ||
             !ValidLogo(bytes.AsSpan(0, length)))
-            return InvalidLogo();
+            return (null, InvalidLogo());
         var content = bytes[..length];
         try
         {
             if (!await scanner.IsClean(content, ct))
-                return InvalidLogo();
+                return (null, InvalidLogo());
         }
         catch (Exception ex) when (ex is IOException or SocketException or InvalidOperationException ||
             ex is OperationCanceledException && !ct.IsCancellationRequested)
         {
-            return ApiProblem.Error(503, "logo_scan_unavailable", "Die Dateiprüfung ist vorübergehend nicht verfügbar.");
+            return (null, ApiProblem.Error(503, "logo_scan_unavailable", "Die Dateiprüfung ist vorübergehend nicht verfügbar."));
         }
-        await ScopePlatformTenant(db, tenant.Id, ct);
-        var version = tenant.Revision + 1;
-        db.Add(new CompanyLogo(tenant.Id, version, SHA256.HashData(content), content));
-        await db.SaveChangesAsync(ct);
-        tenant.LogoVersion = version;
-        return null;
+        return (content, null);
     }
 
     private static IResult InvalidLogo() =>

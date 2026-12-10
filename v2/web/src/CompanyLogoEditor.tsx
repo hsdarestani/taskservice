@@ -6,16 +6,16 @@ export function companyLogoUrl(slug: string, version: number) {
   return '/api/v1/tenants/' + encodeURIComponent(slug) + '/brand/logo/' + version;
 }
 
-export function CompanyLogoEditor({ slug, name, revision, version, suspended, token, onSaved }: {
+export function CompanyLogoEditor({ slug, name, revision, version, suspended, token, onSaved, endpoint, customSource }: {
   slug: string; name: string; revision: number; version?: number | null;
-  suspended: boolean; token: string; onSaved: (message: string) => void;
+  endpoint?: string; customSource?: string; suspended: boolean; token: string; onSaved: (message: string) => void;
 }) {
   const { t } = useOwnerLocale();
   const [preview, setPreview] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const pendingFile = useRef<FileReader | undefined>(undefined);
-  const source = preview || (version && !suspended ? companyLogoUrl(slug, version) : '');
+  const source = preview || customSource || (version && !suspended ? companyLogoUrl(slug, version) : '');
   const invalid = t('Wähle ein gültiges PNG-Logo mit höchstens 512 × 512 Pixeln und 128 KiB.');
 
   function choose(file?: File) {
@@ -40,7 +40,7 @@ export function CompanyLogoEditor({ slug, name, revision, version, suspended, to
     setBusy(true);
     setError('');
     try {
-      await send('/api/v1/platform/companies/' + encodeURIComponent(slug) + '/logo',
+      await send(endpoint ?? '/api/v1/platform/companies/' + encodeURIComponent(slug) + '/logo',
         { action, content: action === 'publish' ? preview.split(',', 2)[1] : null },
         token, crypto.randomUUID(), revision);
       setPreview('');
@@ -65,7 +65,7 @@ export function CompanyLogoEditor({ slug, name, revision, version, suspended, to
       <button type="button" className="primary" disabled={!preview || busy} onClick={() => void change('publish')}>
         {t('Logo veröffentlichen')}
       </button>
-      {version && <button type="button" disabled={busy} onClick={() => void change('remove')}>{t('Logo entfernen')}</button>}
+      {(version || customSource) && <button type="button" disabled={busy} onClick={() => void change('remove')}>{t('Logo entfernen')}</button>}
     </div>
     {error && <p role="alert" className="notice">{error}</p>}
   </section>;

@@ -116,9 +116,16 @@ public sealed partial class PlatformTests
     }
 
     [Fact]
-    public async Task ErpOnboardingConnectorAndBrowser()
+    public Task ErpOnboardingConnectorAndBrowser() =>
+        RunOnboardingBrowser("TASKSERVICE_ERP_ONBOARDING_BROWSER", demo: false);
+
+    [Fact]
+    public Task ErpPortalDemoJourneys() =>
+        RunOnboardingBrowser("TASKSERVICE_ERP_DEMO_BROWSER", demo: true);
+
+    private async Task RunOnboardingBrowser(string browserVariable, bool demo)
     {
-        if (Environment.GetEnvironmentVariable("TASKSERVICE_ERP_ONBOARDING_BROWSER") is not { } browser) return;
+        if (Environment.GetEnvironmentVariable(browserVariable) is not { } browser) return;
         var (settings, managementToken) = OnboardingFixture();
         settings["Identity:CustomerLinksEnabled"] = "true";
         await lab.RunBrowser(browser, invoice: false, appSettings: settings, nativeSessions: true,
@@ -131,6 +138,13 @@ public sealed partial class PlatformTests
                 var preview = $"onboarding-preview-{suffix}@taskservice-demo.invalid";
                 var password = Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
                 var captureKey = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+                var operatorEmail = $"demo-operator-{suffix}@taskservice-demo.invalid";
+                var totp = Convert.ToHexString(RandomNumberGenerator.GetBytes(20));
+                if (demo)
+                    await lab.OperateNativeAccount(services, new
+                    {
+                        action = "provision", email = operatorEmail, role = "platform", password, totpSecretHex = totp
+                    });
                 using var capture = new HttpListener();
                 var socket = new TcpListener(IPAddress.Loopback, 0);
                 socket.Start();
@@ -157,9 +171,15 @@ public sealed partial class PlatformTests
                         ["TASKSERVICE_ERP_CUSTOMER_PASSWORD"] = password, ["TASKSERVICE_ERP_ADDITIONAL_EMAIL"] = additional,
                         ["TASKSERVICE_ERP_PREVIEW_EMAIL"] = preview, ["TASKSERVICE_ERP_CAPTURE_URL"] = captureUrl,
                         ["TASKSERVICE_ERP_CAPTURE_KEY"] = captureKey, ["TASKSERVICE_ERP_BROWSER_OUTPUT"] = browserInputs,
-                        ["TASKSERVICE_ERP_ONBOARDING"] = "1"
+                        ["TASKSERVICE_ERP_ONBOARDING"] = "1", ["TASKSERVICE_ERP_DEMO"] = demo ? "1" : "0"
                     }) start.Environment[name] = value;
                     start.Environment.Remove("TASKSERVICE_ERP_REGISTRATION_ONLY");
+                    start.Environment.Remove("TASKSERVICE_ERP_DEMO_STATE");
+                    if (demo)
+                    {
+                        start.Environment["TASKSERVICE_ERP_COMPANY_REFERENCE"] = "synthetic-browser-" + suffix;
+                        start.Environment["TASKSERVICE_ERP_DEMO_STATE"] = Path.Combine(local.FullName, "private-state.json");
+                    }
                     using var connector = Process.Start(start) ?? throw new InvalidOperationException("Could not start the synthetic connector.");
                     var output = connector.StandardOutput.ReadToEndAsync(timeout.Token);
                     var errors = connector.StandardError.ReadToEndAsync(timeout.Token);
@@ -169,13 +189,30 @@ public sealed partial class PlatformTests
                     var result = JsonSerializer.Deserialize<JsonElement>(await output);
                     Assert.Equal("passed", result.GetProperty("onboarding").GetString());
                     var links = JsonSerializer.Deserialize<JsonElement>(await File.ReadAllTextAsync(browserInputs));
-                    return new Dictionary<string, string>
+                    var inputs = new Dictionary<string, string>
                     {
                         ["ERP_ONBOARDING_TENANT"] = result.GetProperty("slug").GetString()!,
                         ["ERP_ONBOARDING_SIBLING"] = result.GetProperty("siblingSlug").GetString()!,
                         ["ERP_ONBOARDING_INVITE"] = links.GetProperty("invite").GetString()!, ["ERP_ONBOARDING_LAUNCH"] = links.GetProperty("launch").GetString()!,
                         ["ERP_ONBOARDING_EMAIL"] = email, ["ERP_ONBOARDING_PASSWORD"] = password
                     };
+                    if (demo)
+                    {
+                        Assert.Equal("passed", result.GetProperty("customerToErp").GetString());
+                        using var replay = Process.Start(start) ?? throw new InvalidOperationException("Could not verify the persistent demo.");
+                        var replayOutput = replay.StandardOutput.ReadToEndAsync(timeout.Token);
+                        var replayErrors = replay.StandardError.ReadToEndAsync(timeout.Token);
+                        try { await replay.WaitForExitAsync(timeout.Token); }
+                        finally { if (!replay.HasExited) replay.Kill(entireProcessTree: true); }
+                        Assert.True(replay.ExitCode == 0, await replayErrors);
+                        Assert.Equal(result.GetRawText(), JsonSerializer.Deserialize<JsonElement>(await replayOutput).GetRawText());
+                        inputs["ERP_DEMO_COMPANY"] = result.GetProperty("companyId").GetString()!;
+                        inputs["ERP_DEMO_TENANT_ID"] = result.GetProperty("tenantId").GetString()!;
+                        inputs["ERP_DEMO_ACCESS_TOKEN"] = links.GetProperty("accessToken").GetString()!;
+                        inputs["ERP_DEMO_PLATFORM_EMAIL"] = operatorEmail;
+                        inputs["ERP_DEMO_PLATFORM_TOTP"] = totp;
+                    }
+                    return inputs;
                 }
                 finally
                 {

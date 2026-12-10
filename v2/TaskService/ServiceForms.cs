@@ -45,12 +45,12 @@ public static class ServiceForms
         tenant.ServiceFormsJson = JsonSerializer.Serialize(forms, Json);
     }
 
-    public static bool TryRecord(FeaturePolicy policy, NewRequest request, out RecordedAnswer[] recorded)
+    public static bool TryRecord(Tenant tenant, IReadOnlyList<ElectricalService> offered, NewRequest request, out RecordedAnswer[] recorded)
     {
         recorded = [];
-        var forms = Read(policy.Tenant);
+        var forms = Read(tenant);
         // A legacy client cannot bypass a newly configured intake contract by omitting its category.
-        if (request.Category is null && ElectricalFeatures.Services.Where(policy.Offered).Any(s =>
+        if (request.Category is null && offered.Any(s =>
             forms.TryGetValue(s.Id, out var f) && (f.MinimumPhotos > 0 || f.Fields.Any(field => field.Required))))
             return false;
         var form = request.Category is { } id ? forms.GetValueOrDefault(id, Empty) : Empty;

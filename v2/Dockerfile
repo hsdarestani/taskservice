@@ -5,7 +5,7 @@ RUN npm ci
 COPY v2/web/ ./
 RUN npm run build
 
-FROM mcr.microsoft.com/dotnet/sdk:10.0.404 AS build
+FROM mcr.microsoft.com/dotnet/sdk:10.0.405 AS build
 WORKDIR /src
 COPY v2/TaskService/TaskService.csproj ./
 RUN dotnet restore
@@ -13,7 +13,7 @@ COPY v2/TaskService/ ./
 COPY --from=web /src/dist/ ./wwwroot/
 RUN dotnet publish --no-restore -c Release -o /out
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0.15
+FROM mcr.microsoft.com/dotnet/aspnet:10.0.16
 WORKDIR /app
 RUN apt-get update \
     && apt-get install -y --no-install-recommends fonts-dejavu-core curl \

@@ -1,3 +1,4 @@
+import type { PortalAppearance } from './ErpPortalEditor';
 import { currentLocale } from './locale';
 import { ownerText } from './ownerLocale';
 const route = location.pathname.split('/').filter(Boolean);
@@ -13,7 +14,7 @@ export function sessionUrl(url: string): string {
 
 export type Session = { signedIn: boolean; csrfToken: string; native?: boolean; demo?: boolean; canonicalTenantUrl?: string | null;
   mailEnabled?: boolean; customerLinks?: boolean; demoTenant?: string; email?: string };
-export type Company = { edition?: 'standalone' | 'erp'; erpOnboarding?: boolean; erpManageCustomers?: boolean; erpTenantSwitching?: boolean; technicianAvailable?: boolean; reportsAvailable?: boolean; invoicesAvailable?: boolean; documentQueues?: string[]; inspectionSchedulesAvailable?: boolean; qualificationsAvailable?: boolean; instrumentsAvailable?: boolean; registerAvailable: boolean; integrationsAvailable: boolean; outboundIntegrationsAvailable?: boolean; searchAvailable: boolean; companyRoomAvailable: boolean; dispatchAvailable: boolean; intakeAvailable: boolean; handoverAvailable?: boolean; slug: string; name: string; accent: string; logoVersion?: number | null; role?: string; privacyNoticeUrl?: string };
+export type Company = { erpPortalEditing?: boolean; erpLogoId?: string; portalAppearance?: PortalAppearance; edition?: 'standalone' | 'erp'; erpOnboarding?: boolean; erpManageCustomers?: boolean; erpTenantSwitching?: boolean; technicianAvailable?: boolean; reportsAvailable?: boolean; invoicesAvailable?: boolean; documentQueues?: string[]; inspectionSchedulesAvailable?: boolean; qualificationsAvailable?: boolean; instrumentsAvailable?: boolean; registerAvailable: boolean; integrationsAvailable: boolean; outboundIntegrationsAvailable?: boolean; searchAvailable: boolean; companyRoomAvailable: boolean; dispatchAvailable: boolean; intakeAvailable: boolean; handoverAvailable?: boolean; slug: string; name: string; accent: string; logoVersion?: number | null; role?: string; privacyNoticeUrl?: string };
 export type AppointmentView = {
   startsAt: string; endsAt: string; arrivalStatus: string; timeZone: string;
   updatedAt?: string; customerConfirmedAt?: string; customerNote?: string;

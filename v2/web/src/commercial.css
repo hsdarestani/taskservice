@@ -737,3 +737,38 @@
 @media (max-width: 600px) {
   .presentation-top nav { display: none; }
 }
+
+/* The authenticated showroom can expose both editions and longer localized
+   action labels. Allow those controls to reflow rather than clipping the page. */
+@media (max-width: 760px) {
+  .presentation-frame { width: 100%; box-sizing: border-box; }
+  .presentation-top > div { flex-wrap: wrap; padding-block: 8px; }
+  .presentation-hero > *,
+  .presentation-access > *,
+  .presentation-integration > *,
+  .presentation-tour > *,
+  .presentation-steps button > *,
+  .presentation-roles li > * { min-width: 0; max-width: 100%; }
+  .presentation-access a,
+  .presentation-actions a,
+  .presentation-secondary,
+  .presentation-role-action,
+  .presentation-tour-action,
+  .presentation-footer a {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .presentation-roles li > div,
+  .presentation-tour-detail,
+  .presentation-steps button span,
+  .presentation-integration li > span { overflow-wrap: anywhere; }
+  .presentation-tour-nav,
+  .presentation-tour-controls { flex-wrap: wrap; }
+  .presentation-steps button { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .presentation-access a > svg,
+  .presentation-actions a > svg,
+  .presentation-secondary > svg,
+  .presentation-role-action > svg,
+  .presentation-tour-action > svg { flex: none; }
+}

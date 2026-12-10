@@ -20,7 +20,8 @@ public static partial class Endpoints
             return ApiProblem.Error(422, "invalid_search", "Bitte verwenden Sie 2 bis 100 Zeichen.");
 
         var term = q.Trim().ToLowerInvariant().Replace("ä", "ae").Replace("ö", "oe").Replace("ü", "ue").Replace("ß", "ss");
-        var requests = db.Requests.AsNoTracking().Where(r => r.TenantId == tenant.Id);
+        var requests = db.Requests.AsNoTracking().Where(r => r.TenantId == tenant.Id &&
+            (r.ProspectState == null || r.ProspectState != "unverified" && r.ProspectState != "anonymized"));
         if (!actor.IsCompany)
             requests = requests.Where(r => r.TechnicianId == actor.Membership!.Id);
         // Search only fields visible to the current role in the corresponding detail view.

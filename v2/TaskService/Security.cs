@@ -31,9 +31,11 @@ public sealed record Actor(string Key, Member? Membership, Guid? BranchId = null
 
     public Guid[] CustomerOrganizations { get; init; } = [];
     public Guid? PrimaryCustomer { get; init; }
-    public bool CanRead(ServiceRequest request) => IsCompany || IsTechnician && request.TechnicianId == Membership!.Id ||
-        Key != Guest.Key && (request.ErpCustomerId is { } organization && PrimaryCustomer == organization ||
-            request.CustomerKey == Key && (request.ErpCustomerId is null || CustomerOrganizations.Contains(request.ErpCustomerId.Value)));
+    public bool CanRead(ServiceRequest request) =>
+        request.ProspectState is not ("unverified" or "anonymized") &&
+        (IsCompany || IsTechnician && request.TechnicianId == Membership!.Id ||
+         Key != Guest.Key && (request.ErpCustomerId is { } organization && PrimaryCustomer == organization ||
+             request.CustomerKey == Key && (request.ErpCustomerId is null || CustomerOrganizations.Contains(request.ErpCustomerId.Value))));
 
     public static Actor Guest { get; } = new("guest", null);
 

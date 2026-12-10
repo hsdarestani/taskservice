@@ -20,6 +20,7 @@ public static partial class Endpoints
         requests.MapPost("/{requestId:guid}/acknowledge", AcknowledgeErpRequest);
         requests.MapPost("/{requestId:guid}/updates", ApplyErpRequestUpdate);
         requests.MapGet("/{requestId:guid}/replies", ReadErpCustomerReplies);
+        MapErpProspectConversions(requests);
     }
 
     private static void QueueErpRequest(ServiceDb db, Tenant tenant, ServiceRequest request)
@@ -100,10 +101,10 @@ public static partial class Endpoints
         var ids = byRequest.Keys.ToArray();
         var requests = await db.Requests.AsNoTracking().Where(r => r.TenantId == tenantId && ids.Contains(r.Id))
             .OrderBy(r => r.CreatedAt).ThenBy(r => r.Id)
-            .Select(r => new { r.Id, r.Title, r.Description, r.CreatedAt, r.ServiceCategory, r.IntakeAnswersJson,
+            .Select(r => new { r.Id, r.Title, r.Description, r.CreatedAt, r.ServiceCategory, r.IntakeAnswersJson, r.ProspectState,
                 Contact = new { r.ContactName, r.ContactEmail, r.ContactPhone } }).ToArrayAsync(ct);
         return Results.Ok(new { items = requests.Select(r => new { r.Id, r.Title, r.Description, r.CreatedAt, r.ServiceCategory, r.IntakeAnswersJson,
-            r.Contact, intakeAnswers = JsonSerializer.Deserialize<RecordedAnswer[]>(r.IntakeAnswersJson, Json) ?? [],
+            r.Contact, origin = r.ProspectState == null ? null : "prospect", intakeAnswers = JsonSerializer.Deserialize<RecordedAnswer[]>(r.IntakeAnswersJson, Json) ?? [],
             leaseId = lease, byRequest[r.Id].Attempt, byRequest[r.Id].LeaseUntil }) });
     });
 

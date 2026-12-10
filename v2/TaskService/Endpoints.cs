@@ -63,6 +63,7 @@ public static partial class Endpoints
         MapErpCustomerOnboarding(group);
         MapErpPortal(group);
         MapErpStageTwo(group);
+        MapErpProspects(group);
         MapIntegrationInbox(app, group);
         group.MapGet("/integrations/erp", ReadErpSyncStatus);
     }
@@ -106,7 +107,7 @@ public static partial class Endpoints
         var policy = await ElectricalFeatures.LoadPolicy(db, tenant, ct);
         var documentQueues = await ReadDocumentQueues(db, tenant, actor, policy, ct);
         var portal = tenant.Company.Edition == Editions.Erp ? await ErpPortals(db, tenant).AsNoTracking()
-            .Select(row => new { row.AppearanceJson, row.LogoId, row.HideDefaultLogo, row.StageTwoJson }).SingleOrDefaultAsync(ct) : null;
+            .Select(row => new { row.AppearanceJson, row.LogoId, row.HideDefaultLogo, row.StageTwoJson, row.ProspectJson }).SingleOrDefaultAsync(ct) : null;
         var appearance = DecodePortal(portal?.AppearanceJson);
         var visibility = ErpVisibility.Read(portal?.StageTwoJson);
         return Results.Ok(new { tenant.Slug, tenant.Name, tenant.Accent, tenant.Company.Edition,
@@ -116,6 +117,8 @@ public static partial class Endpoints
             ErpDocuments = ErpRelay.Enabled(config, tenant.CompanyId) && actor.CustomerOrganizations.Length == 1 &&
                 visibility.Allows(actor.PrimaryCustomer.HasValue ? "primary" : "contact"),
             ErpSelfRegistration = RegistrationAvailable(config, tenant) && visibility.SelfRegistration,
+            ErpProspectAccess = SupportsProspects(tenant, config) && ErpProspectPolicy.Read(portal?.ProspectJson, Json).Enabled,
+            ErpCustomer = tenant.Company.Edition == Editions.Erp && actor.CustomerOrganizations.Length == 1,
             TechnicianAvailable = ElectricalFeatures.SupportsEdition(tenant, ElectricalFeatures.Dispatch),
             ReportsAvailable = ElectricalFeatures.SupportsEdition(tenant, ElectricalFeatures.ReportProcessing),
             InvoicesAvailable = ElectricalFeatures.SupportsEdition(tenant, ElectricalFeatures.InvoiceProcessing),
@@ -145,7 +148,7 @@ public static partial class Endpoints
         request.State is "verified" or "triage" or "assigned" or "scheduled" or "in_progress" or "awaiting_customer";
 
     private static async Task<IResult> Requests(ServiceDb db, string slug, Guid? cursor, string? view, string? q,
-        string? queue, string? priority, HttpContext http, CancellationToken ct)
+        string? queue, string? priority, string? origin, string? prospectState, HttpContext http, CancellationToken ct)
     {
         if (await FindTenant(db, slug, ct) is not { } tenant)
             return ApiProblem.NotFound();
@@ -153,7 +156,8 @@ public static partial class Endpoints
         var actor = await Actor.Read(db, tenant, http, ct);
         if (actor == Actor.Guest)
             return ApiProblem.Denied();
-        var query = db.Requests.AsNoTracking().Where(x => x.TenantId == tenant.Id);
+        var query = db.Requests.AsNoTracking().Where(x => x.TenantId == tenant.Id &&
+            (x.ProspectState == null || x.ProspectState != "unverified" && x.ProspectState != "anonymized"));
         var organizations = actor.CustomerOrganizations;
         var primary = actor.PrimaryCustomer;
         if (view == "mine")
@@ -168,6 +172,16 @@ public static partial class Endpoints
                     primary != null && x.ErpCustomerId == primary || technician != null && x.TechnicianId == technician);
         }
         var companyView = view == "staff" && actor.IsCompany;
+        if (origin is not null || prospectState is not null)
+        {
+            if (!companyView) return ApiProblem.Denied();
+            if (tenant.Company.Edition != Editions.Erp || origin is not (null or "prospect" or "customer") ||
+                prospectState is not (null or "review" or "accepted" or "rejected" or "spam" or "converted"))
+                return ApiProblem.Error(422, "invalid_prospect_filter", "Wähle einen gültigen Interessentenfilter.");
+            if (origin == "prospect") query = query.Where(r => r.ProspectState != null);
+            if (origin == "customer") query = query.Where(r => r.ProspectState == null);
+            if (prospectState is not null) query = query.Where(r => r.ProspectState == prospectState);
+        }
         var operational = ElectricalFeatures.SupportsEdition(tenant, ElectricalFeatures.Dispatch);
         var staffPolicy = companyView ? await ElectricalFeatures.LoadPolicy(db, tenant, ct) : null;
         var canUsePriority = staffPolicy?.AvailableFor(actor, ElectricalFeatures.Dispatch, true) == true;
@@ -223,7 +237,7 @@ public static partial class Endpoints
         var rows = await query.OrderBy(x => x.Id).Take(51)
             .Select(x => new
             {
-                x.Id, x.Title, x.State, x.Priority, x.Revision, x.CreatedAt, x.TechnicianId, x.ServiceCategory,
+                x.Id, x.Title, x.State, x.Priority, x.Revision, x.CreatedAt, x.TechnicianId, x.ServiceCategory, x.ProspectState,
                 Appointment = db.Appointments.Where(a => operational && a.TenantId == x.TenantId && a.RequestId == x.Id && !a.Cancelled)
                     .Select(a => new { a.StartsAt, a.EndsAt, a.ArrivalStatus, a.TimeZone }).FirstOrDefault()
             }).ToListAsync(ct);
@@ -235,7 +249,7 @@ public static partial class Endpoints
                 State = view != "mine" && (actor.IsCompany || actor.IsTechnician && actor.Membership!.Id == x.TechnicianId)
                     ? x.State : Workflow.CustomerState(x.State),
                 Priority = canUsePriority ? x.Priority : null,
-                x.Revision, x.CreatedAt, x.ServiceCategory, ServiceLabel = PortalCategoryLabel(appearance, x.ServiceCategory), x.Appointment
+                x.Revision, x.CreatedAt, x.ServiceCategory, x.ProspectState, ServiceLabel = PortalCategoryLabel(appearance, x.ServiceCategory), x.Appointment
             }),
             nextCursor = rows.Count > 50 ? rows[49].Id : (Guid?)null
         });
@@ -261,9 +275,20 @@ public static partial class Endpoints
         http.Response.Headers.ETag = Tag(request.Revision);
         var ownContact = OwnsRequestContact(http, request);
         var erpOwned = await ErpOwnsRequest(db, tenant, request.Id, ct);
+        var prospect = request.ProspectState is null ? null : new
+        {
+            state = request.ProspectState,
+            forwarded = request.ProspectForwardedAt != null,
+            conversionApproved = staff && await db.Set<ErpProspectConversion>()
+                .AnyAsync(c => c.TenantId == tenant.Id && c.RequestId == id && c.CompletedAt == null, ct),
+            canReview = staff && CanReviewProspect(actor, await ReadProspectPolicy(db, tenant, ct)),
+            canApproveConversion = CanEditErpPortal(http.RequestServices.GetRequiredService<IConfiguration>(), tenant, actor) && erpOwned,
+            canSetRetentionHold = CanEditErpPortal(http.RequestServices.GetRequiredService<IConfiguration>(), tenant, actor),
+            retentionHold = staff && request.ProspectRetentionHold
+        };
         return Results.Ok(new
         {
-            request.Id, request.Title, request.Description, request.CreatedAt, request.Revision,
+            request.Id, request.Title, request.Description, request.CreatedAt, request.Revision, prospect,
             State = staff ? request.State : Workflow.CustomerState(request.State),
             Priority = priorityVisible ? request.Priority : null,
             CanChangePriority = priorityVisible && CanPrioritize(request),
@@ -324,9 +349,11 @@ public static partial class Endpoints
             return ApiProblem.Error(503, "verification_unavailable", "Die Bestätigung per E-Mail ist derzeit nicht verfügbar.");
         await using var tx = await db.ForTenant(tenant.Id, ct);
         var actor = await Actor.Read(db, tenant, http, ct);
-        if (native && (actor == Actor.Guest || IdentitySessions.IsWorkforce(http.User)))
+        if (body.Prospect && (!http.Request.IsHttps || !SupportsProspects(tenant, config) || IdentitySessions.IsWorkforce(http.User)))
+            return ApiProblem.NotFound();
+        if (!body.Prospect && native && (actor == Actor.Guest || IdentitySessions.IsWorkforce(http.User)))
             return ApiProblem.Error(401, "account_required", "Melden Sie sich mit Ihrem Kundenkonto an, um eine Demo-Anfrage zu erstellen.");
-        if (native && !string.Equals(mail.Address, http.User.FindFirstValue("email"), StringComparison.OrdinalIgnoreCase))
+        if (!body.Prospect && native && !string.Equals(mail.Address, http.User.FindFirstValue("email"), StringComparison.OrdinalIgnoreCase))
             return ApiProblem.Error(422, "account_email_required", "Verwenden Sie die E-Mail-Adresse Ihres Kundenkontos.");
         var key = http.Request.Headers["Idempotency-Key"].ToString();
         if (!Guid.TryParseExact(key, "D", out _))
@@ -350,7 +377,23 @@ public static partial class Endpoints
         if (!ServiceForms.TryRecord(current, offered, body, out var answers))
             return ApiProblem.Error(422, "invalid_service_form", "Bitte prüfen Sie die Zusatzangaben und Pflichtfotos für den gewählten Service.");
         Guid? organization = null;
-        if (current.Company.Edition == Editions.Erp && ErpOnboarding.Enabled(config))
+        var prospectEmail = body.Prospect ? NativeIdentity.NormalizeEmail(mail.Address) : null;
+        if (body.Prospect)
+        {
+            await LockCompanyForOperation(db, current.CompanyId, ct);
+            if (await FindTenant(db, slug, ct) is not { Company.Edition: Editions.Erp } live || live.Id != current.Id ||
+                !SupportsProspects(live, config) || !(await ReadProspectPolicy(db, live, ct)).Enabled ||
+                !await ProspectMapped(db, live, ct) || prospectEmail is null)
+                return ApiProblem.NotFound();
+
+            await Lock(db, $"{live.Id}:prospect-intake", ct);
+            var recent = DateTimeOffset.UtcNow.AddDays(-1);
+            var submissions = db.Requests.Where(r => r.TenantId == live.Id && r.ProspectState != null && r.CreatedAt > recent);
+            if (await submissions.CountAsync(r => r.ContactEmail == prospectEmail, ct) >= 3 ||
+                await submissions.CountAsync(r => r.CreatedAt > recent.AddHours(23), ct) >= 100)
+                return Results.StatusCode(429);
+        }
+        else if (current.Company.Edition == Editions.Erp && ErpOnboarding.Enabled(config))
         {
             await LockCompanyForOperation(db, current.CompanyId, ct);
             await Lock(db, $"{current.Id}:erp-exchange", ct);
@@ -365,16 +408,17 @@ public static partial class Endpoints
         var request = new ServiceRequest
         {
             TenantId = tenant.Id, Id = id, Title = body.Title.Trim(), Description = body.Description.Trim(),
-            ContactEmail = mail.Address, CreatedAt = DateTimeOffset.UtcNow, ServiceCategory = body.Category,
+            ContactEmail = prospectEmail ?? mail.Address, CreatedAt = DateTimeOffset.UtcNow, ServiceCategory = body.Category,
             IntakeAnswersJson = JsonSerializer.Serialize(answers, Json),
             ContactName = body.Name?.Trim(), ContactPhone = body.Phone?.Trim(),
-            ErpCustomerId = organization, CustomerKey = native ? actor.Key : null, State = native ? "verified" : "received"
+            ErpCustomerId = organization, CustomerKey = native && !body.Prospect ? actor.Key : null,
+            State = native && !body.Prospect ? "verified" : "received", ProspectState = body.Prospect ? "unverified" : null
         };
         db.Requests.Add(request);
         await db.SaveChangesAsync(ct);
         QueuePhotos(db, request, body.Photos);
         Workflow.Record(db, request, actor, "request.created");
-        if (native)
+        if (native && !body.Prospect)
         {
             QueueErpRequest(db, current, request);
             var detail = new Uri(publicBase, $"/unternehmen/{tenant.Slug}/anfragen/{id}");
@@ -385,9 +429,11 @@ public static partial class Endpoints
         {
             var token = RandomNumberGenerator.GetBytes(32);
             db.Claims.Add(new(tenant.Id, id, SHA256.HashData(token), request.CreatedAt.AddHours(24)));
-            var claim = new Uri(publicBase, $"/unternehmen/{tenant.Slug}/anfragen/{id}/bestaetigen#{Convert.ToHexStringLower(token)}");
-            Workflow.QueueMail(db, tenant.Id, protection, mail.Address, "Bitte bestätigen Sie Ihre Serviceanfrage",
+            var mode = body.Prospect ? "?interessent=1" : "";
+            var claim = new Uri(publicBase, $"/unternehmen/{tenant.Slug}/anfragen/{id}/bestaetigen{mode}#{Convert.ToHexStringLower(token)}");
+            var mailId = Workflow.QueueMail(db, tenant.Id, protection, request.ContactEmail, "Bitte bestätigen Sie Ihre Serviceanfrage",
                 $"Melden Sie sich über diesen Link an, um Ihre Anfrage zu bestätigen: {claim}", holdMail);
+            if (body.Prospect) request.ProspectMailId = mailId;
         }
         var command = new Command(tenant.Id, actor.Key, operation, key, fingerprint, id,
             JsonSerializer.Serialize(new { id, status = request.State }, Json),
@@ -401,16 +447,17 @@ public static partial class Endpoints
     private static async Task<IResult> ClaimRequest(ServiceDb db, string slug, Guid id, ClaimBody body,
         HttpContext http, CancellationToken ct)
     {
-        if (NativeIdentity.Enabled(http.RequestServices.GetRequiredService<IConfiguration>()) ||
-            await FindTenant(db, slug, ct) is not { } tenant || Actor.Subject(http.User) is not { } key ||
-            body.Token is not { Length: 64 } || !body.Token.All(Uri.IsHexDigit))
+        if (await FindTenant(db, slug, ct) is not { } tenant) return ApiProblem.NotFound();
+        var config = http.RequestServices.GetRequiredService<IConfiguration>();
+        if (NativeIdentity.Enabled(config)) return await ClaimErpProspect(db, slug, tenant, id, body, http, config, ct);
+        if (Actor.Subject(http.User) is not { } key || body.Token is not { Length: 64 } || !body.Token.All(Uri.IsHexDigit))
             return ApiProblem.NotFound();
         await using var tx = await db.ForTenant(tenant.Id, ct);
         await Lock(db, $"{tenant.Id}:request:{id}", ct);
         var claim = await db.Claims.FindAsync([tenant.Id, id], ct);
         if (claim is null || claim.ConsumedAt is not null || claim.ExpiresAt <= DateTimeOffset.UtcNow ||
             !CryptographicOperations.FixedTimeEquals(claim.Digest, SHA256.HashData(Convert.FromHexString(body.Token))) ||
-            await FindRequest(db, tenant, id, ct) is not { State: "received", CustomerKey: null } request)
+            await FindRequest(db, tenant, id, ct) is not { State: "received", CustomerKey: null, ProspectState: null } request)
             return ApiProblem.NotFound();
         claim.ConsumedAt = DateTimeOffset.UtcNow;
         request.CustomerKey = key;
@@ -645,6 +692,8 @@ public static partial class Endpoints
         if (!Valid(body.Body, 2000))
             return ApiProblem.Error(422, "invalid_message", "Bitte geben Sie eine Nachricht ein.");
         await using var tx = await db.ForTenant(tenant.Id, ct);
+        if (tenant.Company.Edition == Editions.Erp && requestId is { } id && channel is "customer" or "internal")
+            await Lock(db, $"{tenant.Id}:request:{id}", ct);
         if (channel == "company")
         {
             await LockFeaturePolicy(db, slug, ct);
@@ -655,6 +704,9 @@ public static partial class Endpoints
         var actor = await Actor.Read(db, tenant, http, ct);
         if (!await CanReadRoom(db, tenant, actor, channel, requestId, ct))
             return ApiProblem.NotFound();
+        if (tenant.Company.Edition == Editions.Erp && !actor.IsCompany && requestId is { } prospectId &&
+            await FindRequest(db, tenant, prospectId, ct) is { ProspectState: "rejected" or "spam" })
+            return ErpExchangeConflict("prospect_closed", "Die Kommunikation zu dieser Anfrage wurde beendet.");
         var key = http.Request.Headers["Idempotency-Key"].ToString();
         if (!Guid.TryParseExact(key, "D", out _))
             return ApiProblem.Error(400, "invalid_idempotency_key", "Ein gültiger Idempotenzschlüssel ist erforderlich.");
@@ -726,8 +778,10 @@ public sealed record NewRequest(string Title, string Description, string Email, 
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     Dictionary<string, string>? Answers = null,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    string? FormVersion = null);
-public sealed record ClaimBody(string Token);
+    string? FormVersion = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    bool Prospect = false);
+public sealed record ClaimBody(string Token, string? Password = null);
 public sealed record RequestCommand(string Action, Guid? TechnicianId, DateTimeOffset? StartsAt,
     DateTimeOffset? EndsAt, string? ArrivalStatus, string? StartsAtLocal, string? EndsAtLocal, string? StartsAtFold,
     string? EndsAtFold, string? Note,

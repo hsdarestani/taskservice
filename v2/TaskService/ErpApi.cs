@@ -24,6 +24,7 @@ public static partial class Endpoints
         tenants.MapGet("", ListErpTenants);
         tenants.MapGet("/{id:guid}", ReadErpTenant);
         tenants.MapPatch("/{id:guid}", UpdateErpTenant);
+        MapErpExchange(erp);
     }
 
     private static async Task<IResult> RegisterErpInstallation(ErpRegistration body, IConfiguration config, CancellationToken ct)
@@ -99,7 +100,7 @@ public static partial class Endpoints
             """, ct);
         var token = ErpAuthentication.Issue(settings, installation.Id, company.Id, credential.KeyVersion, company.Revision, now);
         await tx.CommitAsync(ct);
-        return Results.Ok(new { accessToken = token, tokenType = "Bearer", expiresIn = ErpAuthentication.AccessLifetime, scope = ErpAuthentication.TenantScope });
+        return Results.Ok(new { accessToken = token, tokenType = "Bearer", expiresIn = ErpAuthentication.AccessLifetime, scope = ErpAuthentication.AccessScopes });
     }
 
     private static bool FreshErpProof(long timestamp, DateTimeOffset now) =>
@@ -188,16 +189,11 @@ public static partial class Endpoints
     private static async Task<IResult> UseErpTenants(HttpContext http, IConfiguration config, CancellationToken ct,
         Func<ServiceDb, ErpTenantCaller, Task<IResult>> operation, Func<ServiceDb, ErpTenantCaller, Task<string?>>? writableSlug = null)
     {
-        var principal = http.User;
-        if (!Guid.TryParseExact(principal.FindFirst("sub")?.Value, "D", out var installationId) ||
-            !Guid.TryParseExact(principal.FindFirst("company_id")?.Value, "D", out var companyId) ||
-            !int.TryParse(principal.FindFirst("key_version")?.Value, out var keyVersion) ||
-            !int.TryParse(principal.FindFirst("company_revision")?.Value, out var revision) ||
-            !long.TryParse(principal.FindFirst("exp")?.Value, out var expiresAt)) return ApiProblem.Denied();
+        if (ReadErpTenantCaller(http) is not { } caller) return ApiProblem.Denied();
+        var (installationId, companyId, keyVersion, revision, expiresAt) = caller;
         await using var db = OpenPlatform(config);
         if (db is null) return PlatformUnavailable();
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        var caller = new ErpTenantCaller(installationId, companyId);
         string? slug = null;
         if (writableSlug is not null)
         {
@@ -227,7 +223,18 @@ public static partial class Endpoints
 
     private sealed record ErpRegistration(Guid CompanyId, string? InstallationReference, string? Code, string? PublicKey);
     private sealed record ErpProof(Guid InstallationId, long Timestamp, string? Nonce, string? Signature);
-    private sealed record ErpTenantCaller(Guid InstallationId, Guid CompanyId);
+    private static ErpTenantCaller? ReadErpTenantCaller(HttpContext http)
+    {
+        var principal = http.User;
+        return Guid.TryParseExact(principal.FindFirst("sub")?.Value, "D", out var installationId) &&
+            Guid.TryParseExact(principal.FindFirst("company_id")?.Value, "D", out var companyId) &&
+            int.TryParse(principal.FindFirst("key_version")?.Value, out var keyVersion) &&
+            int.TryParse(principal.FindFirst("company_revision")?.Value, out var revision) &&
+            long.TryParse(principal.FindFirst("exp")?.Value, out var expiresAt)
+            ? new(installationId, companyId, keyVersion, revision, expiresAt) : null;
+    }
+
+    private sealed record ErpTenantCaller(Guid InstallationId, Guid CompanyId, int KeyVersion, int CompanyRevision, long ExpiresAt);
     private sealed record ErpTenantCreation(string? ExternalReference, string? Slug, string? Name, string? Accent);
     private sealed record ErpTenantUpdate(string? Name, string? Accent, int Revision);
     private sealed record ErpTenantView(Guid Id, string ExternalReference, string Slug, string Name, string Accent, bool Active, int Revision);

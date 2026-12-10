@@ -17,7 +17,8 @@ with tempfile.TemporaryDirectory() as directory:
     certificate = Path(directory) / "fixture.pem"
     certificate.write_text(os.environ["TASKSERVICE_BROWSER_CERTIFICATE"], encoding="ascii")
     smoke = subprocess.run(["node", str(sample)], check=False, capture_output=True, text=True, timeout=30,
-                           env={**os.environ, "NODE_EXTRA_CA_CERTS": str(certificate), "TASKSERVICE_ERP_BASE_URL": origin})
+                           env={**os.environ, "NODE_EXTRA_CA_CERTS": str(certificate), "TASKSERVICE_ERP_BASE_URL": origin,
+                                "TASKSERVICE_ERP_REGISTRATION_ONLY": "1"})
     if smoke.returncode:
         raise AssertionError(smoke.stderr)
     connector = json.loads(smoke.stdout)

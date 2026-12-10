@@ -3570,7 +3570,8 @@ public sealed class Lab : IAsyncLifetime
 
     public async Task RunBrowser(string script, bool invoice, bool nativeInspection = false,
         Dictionary<string, string?>? appSettings = null, Dictionary<string, string>? browserInputs = null,
-        bool exposeTestCertificate = false)
+        bool exposeTestCertificate = false, bool nativeSessions = false,
+        Func<IServiceProvider, string, string, Task<Dictionary<string, string>>>? prepare = null)
     {
         var webRoot = Environment.GetEnvironmentVariable("TASKSERVICE_BROWSER_WEBROOT")
             ?? throw new InvalidOperationException("Provide the absolute path to the built web application.");
@@ -3580,7 +3581,7 @@ public sealed class Lab : IAsyncLifetime
         names.AddIpAddress(IPAddress.Loopback);
         certificateRequest.CertificateExtensions.Add(names.Build());
         using var certificate = certificateRequest.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-1), DateTimeOffset.UtcNow.AddHours(1));
-        using var nativeEnvironment = nativeInspection ? new TestEnvironment(new()
+        using var nativeEnvironment = nativeInspection || nativeSessions ? new TestEnvironment(new()
         {
             ["Identity__Mode"] = "native", ["Demo__Enabled"] = "true", ["Identity__DemoPasswordOnly"] = "true",
             ["Mail__DeliveryMode"] = "disabled", ["TenantDomains__RegistryEnabled"] = "true"
@@ -3593,7 +3594,7 @@ public sealed class Lab : IAsyncLifetime
                 builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(appSettings));
             builder.ConfigureServices(services =>
                 services.AddSingleton<InvoiceScanner>(LocalClamAv() ?? new FixtureInvoiceScanner(clean: true)));
-            if (nativeInspection)
+            if (nativeInspection || nativeSessions)
                 builder.ConfigureServices(services =>
                     services.PostConfigure<AuthenticationOptions>(o => o.DefaultAuthenticateScheme = IdentitySessions.Selector));
         });
@@ -3611,6 +3612,7 @@ public sealed class Lab : IAsyncLifetime
                 action = "provision", email = "inspection-platform@taskservice-demo.invalid", role = "platform",
                 password, totpSecretHex = platformTotp
             });
+        var preparedInputs = prepare is null ? null : await prepare(browserHost.Services, origin, certificate.ExportCertificatePem());
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
         var scanner = LocalClamAv() ?? new FixtureInvoiceScanner(clean: true);
         var dispatch = Task.Run(async () =>
@@ -3634,6 +3636,8 @@ public sealed class Lab : IAsyncLifetime
         args.Environment["TASKSERVICE_BROWSER_REQUEST"] = id.ToString();
         if (browserInputs is not null)
             foreach (var (name, value) in browserInputs) args.Environment[name] = value;
+        if (preparedInputs is not null)
+            foreach (var (name, value) in preparedInputs) args.Environment[name] = value;
         if (password is not null)
         {
             args.Environment["TASKSERVICE_BROWSER_PASSWORD"] = password;

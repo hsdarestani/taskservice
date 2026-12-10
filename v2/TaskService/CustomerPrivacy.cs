@@ -34,7 +34,7 @@ public static partial class Endpoints
             return Replay(http, prior, fingerprint);
         if (tag != Tag(request.Revision))
             return ApiProblem.Error(412, "stale_revision", "Der Vorgang wurde inzwischen geändert.");
-        if (!ContactCorrectionOpen(request))
+        if (!ContactCorrectionOpen(request) || await ErpOwnsRequest(db, tenant, request.Id, ct))
             return ApiProblem.Error(409, "request_contact_locked", "Bitte stimmen Sie spätere Kontaktänderungen mit dem Betrieb ab.");
         var name = body.Name?.Trim();
         var phone = body.Phone?.Trim();

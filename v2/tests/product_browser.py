@@ -1,5 +1,6 @@
 """Responsive product-site acceptance; local-only visual fixture mode is not server acceptance."""
 import os
+import re
 from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
 from contrast_checks import assert_contrast
@@ -36,7 +37,7 @@ def verify_product_home(browser, origin, tenant, output, visual_fixture=False):
         page.keyboard.press("Enter")
         expect(page.locator("#inhalt")).to_be_focused()
         page.get_by_role("button", name="Technik", exact=True).click()
-        expect(page.locator(".product-screen img")).to_have_attribute("src", "/assets/product/technician.webp")
+        expect(page.locator(".product-screen img")).to_have_attribute("src", re.compile(r"^/assets/technician-[\w-]+\.webp$"))
         expect(page.get_by_role("button", name="Technik", exact=True)).to_have_attribute("aria-pressed", "true")
         if width in (390, 1440):
             page.get_by_role("combobox", name="Sprache").select_option("en")

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { ArrowDown, ArrowRight, ArrowUpRight, Building2, CalendarDays, ClipboardList, FileCheck2, Gauge, LockKeyhole, Network, Plug, ShieldCheck, UserRound, Wrench } from 'lucide-react';
+import { productPreviews } from './productPreviews';
 import { ThemeControl } from './ThemeControl';
 import { LanguageControl } from './LanguageControl';
 import { useLocale } from './locale';
@@ -58,7 +59,7 @@ export function MarketingHome() {
           <div className="product-showcase-label"><span><span className="product-live-dot"/>{l('Einblick in die Anwendung', 'Inside the application')}</span><span>{l('Testdaten · DE', 'Sample data · DE')}</span></div>
           <div className="product-screen" aria-live="polite">
             <div className="product-screen-top"><active.icon size={16} aria-hidden/><strong>{active[lang][0]}</strong></div>
-            <img key={active.id} src={'/assets/product/' + active.id + '.webp'} width="720" height="450" alt={l('Originalansicht: ', 'Actual application view: ') + active[lang][0]} fetchPriority="high"/>
+            <img key={active.id} src={productPreviews[active.id]} width="720" height="450" alt={l('Originalansicht: ', 'Actual application view: ') + active[lang][0]} fetchPriority="high"/>
           </div>
           <div className="product-screen-picker" aria-label={l('Anwendungsansicht auswählen', 'Select application view')}>{roles.map((role, i) => <button key={role.id} type="button" aria-pressed={selected === i} onClick={() => setSelected(i)}><role.icon size={17} aria-hidden/><span>{role[lang][0]}</span></button>)}</div>
           <div className="product-screen-detail"><span>{active[lang][1]}</span></div>
@@ -96,7 +97,7 @@ export function MarketingHome() {
       </div></section>
       <section className="product-workspaces" id="arbeitsbereiche" aria-labelledby="workspace-title"><div className="product-frame">
         <div className="product-section-heading"><div><p className="product-kicker">{l('Rollen und Verantwortung', 'Roles and ownership')}</p><h2 id="workspace-title">{l('Für jeden die passende Oberfläche.', 'The right workspace for every role.')}</h2></div><p>{l('Ein System für den Betrieb – vier spezialisierte Arbeitsbereiche für den Alltag.', 'One system for the company, four specialized workspaces for daily work.')}</p></div>
-        <div className="product-role-grid">{roles.map((role) => <article key={role.id} className="product-role"><div><role.icon aria-hidden size={24}/><h3>{role[lang][0]}</h3><p>{role[lang][1]}</p></div><img loading="lazy" src={'/assets/product/' + role.id + '.webp'} width="720" height="450" alt={l('Testansicht: ', 'Test view: ') + role[lang][0]}/></article>)}</div>
+        <div className="product-role-grid">{roles.map((role) => <article key={role.id} className="product-role"><div><role.icon aria-hidden size={24}/><h3>{role[lang][0]}</h3><p>{role[lang][1]}</p></div><img loading="lazy" src={productPreviews[role.id]} width="720" height="450" alt={l('Testansicht: ', 'Test view: ') + role[lang][0]}/></article>)}</div>
       </div></section>
       <section className="product-detail" id="technik" aria-labelledby="technology-title"><div className="product-frame">
         <div className="product-section-heading"><div><p className="product-kicker">{l('Für Elektrofachbetriebe', 'For electrical contractors')}</p><h2 id="technology-title">{l('Technik, die den Arbeitsalltag versteht.', 'Technology designed for the working day.')}</h2></div><p>{l('Von der Anlage bis zum Dokument: die fachliche Arbeit bleibt nachvollziehbar, und der Betrieb behält die Kontrolle.', 'From asset to document: technical work remains traceable, while the company retains control.')}</p></div>

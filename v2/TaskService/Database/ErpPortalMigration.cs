@@ -49,6 +49,7 @@ public sealed record ErpPortalRow(Guid TenantId)
 {
     public int Revision { get; set; }
     public string AppearanceJson { get; set; } = "{}";
+    public string StageTwoJson { get; set; } = "{}";
     public Guid? LogoId { get; set; }
     public byte[]? Logo { get; set; }
     public byte[]? LogoChecksum { get; set; }

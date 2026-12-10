@@ -62,6 +62,7 @@ public static partial class Endpoints
         MapTeam(group);
         MapErpCustomerOnboarding(group);
         MapErpPortal(group);
+        MapErpStageTwo(group);
         MapIntegrationInbox(app, group);
         group.MapGet("/integrations/erp", ReadErpSyncStatus);
     }
@@ -105,12 +106,16 @@ public static partial class Endpoints
         var policy = await ElectricalFeatures.LoadPolicy(db, tenant, ct);
         var documentQueues = await ReadDocumentQueues(db, tenant, actor, policy, ct);
         var portal = tenant.Company.Edition == Editions.Erp ? await ErpPortals(db, tenant).AsNoTracking()
-            .Select(row => new { row.AppearanceJson, row.LogoId, row.HideDefaultLogo }).SingleOrDefaultAsync(ct) : null;
+            .Select(row => new { row.AppearanceJson, row.LogoId, row.HideDefaultLogo, row.StageTwoJson }).SingleOrDefaultAsync(ct) : null;
         var appearance = DecodePortal(portal?.AppearanceJson);
+        var visibility = ErpVisibility.Read(portal?.StageTwoJson);
         return Results.Ok(new { tenant.Slug, tenant.Name, tenant.Accent, tenant.Company.Edition,
             LogoVersion = portal?.HideDefaultLogo == true ? null : tenant.LogoVersion, ErpLogoId = portal?.LogoId,
             PortalAppearance = appearance is null ? null : appearance with { Topics = null },
             ErpPortalEditing = CanEditErpPortal(config, tenant, actor),
+            ErpDocuments = ErpRelay.Enabled(config, tenant.CompanyId) && actor.CustomerOrganizations.Length == 1 &&
+                visibility.Allows(actor.PrimaryCustomer.HasValue ? "primary" : "contact"),
+            ErpSelfRegistration = RegistrationAvailable(config, tenant) && visibility.SelfRegistration,
             TechnicianAvailable = ElectricalFeatures.SupportsEdition(tenant, ElectricalFeatures.Dispatch),
             ReportsAvailable = ElectricalFeatures.SupportsEdition(tenant, ElectricalFeatures.ReportProcessing),
             InvoicesAvailable = ElectricalFeatures.SupportsEdition(tenant, ElectricalFeatures.InvoiceProcessing),

@@ -85,6 +85,10 @@ public sealed partial class ServiceDb(DbContextOptions<ServiceDb> options) : DbC
         ConfigureErpEdition(model);
         model.Entity<ErpPortalRow>().ToTable("erp_portals").HasKey(x => x.TenantId);
         model.Entity<ErpPortalRow>().Property(x => x.AppearanceJson).HasColumnType("jsonb");
+        model.Entity<ErpPortalRow>().Property(x => x.StageTwoJson).HasColumnType("jsonb");
+        model.Entity<ErpSelfRegistration>().ToTable("erp_self_registrations").HasKey(x => new { x.TenantId, x.Id });
+        model.Entity<ErpSelfRegistration>().HasOne<ErpCustomerInvite>().WithMany()
+            .HasForeignKey(x => new { x.TenantId, x.InvitationId });
         foreach (var entity in model.Model.GetEntityTypes())
         foreach (var property in entity.GetProperties())
             property.SetColumnName(NameBoundary().Replace(property.Name, "_$1").ToLowerInvariant());

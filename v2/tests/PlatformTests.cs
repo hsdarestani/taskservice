@@ -3571,7 +3571,8 @@ public sealed class Lab : IAsyncLifetime
     public async Task RunBrowser(string script, bool invoice, bool nativeInspection = false,
         Dictionary<string, string?>? appSettings = null, Dictionary<string, string>? browserInputs = null,
         bool exposeTestCertificate = false, bool nativeSessions = false,
-        Func<IServiceProvider, string, string, Task<Dictionary<string, string>>>? prepare = null)
+        Func<IServiceProvider, string, string, Task<Dictionary<string, string>>>? prepare = null,
+        Action<IServiceCollection>? configureServices = null)
     {
         var webRoot = Environment.GetEnvironmentVariable("TASKSERVICE_BROWSER_WEBROOT")
             ?? throw new InvalidOperationException("Provide the absolute path to the built web application.");
@@ -3594,6 +3595,7 @@ public sealed class Lab : IAsyncLifetime
                 builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(appSettings));
             builder.ConfigureServices(services =>
                 services.AddSingleton<InvoiceScanner>(LocalClamAv() ?? new FixtureInvoiceScanner(clean: true)));
+            if (configureServices is not null) builder.ConfigureServices(configureServices);
             if (nativeInspection || nativeSessions)
                 builder.ConfigureServices(services =>
                     services.PostConfigure<AuthenticationOptions>(o => o.DefaultAuthenticateScheme = IdentitySessions.Selector));

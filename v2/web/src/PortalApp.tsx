@@ -26,6 +26,7 @@ import { DispatchCalendar } from './DispatchCalendar';
 import { slotAvailabilityLabel } from './WorkingAvailability';
 import { PolicyCenter, plans } from './PolicyCenter';
 import { CompanyFeatures } from './CompanyFeatures';
+import { ErpDocuments, ErpSelfRegistration, ErpVisibilitySettings } from './ErpStageTwo';
 import { ErpPortalEditor } from './ErpPortalEditor';
 import { CompanyEdition } from './CompanyEdition';
 import { ErpRegistration } from './ErpRegistration';
@@ -138,7 +139,9 @@ export function App() {
     <CustomerHome base={base} api={api} company={company.data} session={session.data}
       categories={catalog.data} catalogError={catalog.error}/>
   </>;
-  const body = (path[2] === 'kundeneinladung' || path[2] === 'erp-start') && path[3] && company.data?.erpOnboarding
+  const body = path[2] === 'kundenregistrierung' && company.data?.erpSelfRegistration
+    ? <ErpSelfRegistration api={api} base={base} token={session.data.csrfToken} requestId={path[3]}/>
+    : (path[2] === 'kundeneinladung' || path[2] === 'erp-start') && path[3] && company.data?.erpOnboarding
     ? <ErpAccessLanding api={api} base={base} session={session.data} id={path[3]} staff={path[2] === 'erp-start'}/>
     : path[2] === 'einladungen' && path[3]
     ? <AcceptInvitation endpoint={api} base={base} login={loginLink + '&mode=workforce'} session={session.data} id={path[3]}/>
@@ -566,7 +569,9 @@ function Account({ company, session, loginLink, logout, intakeAvailable }: { com
     </div>
     {!session.signedIn ? <Panel><div className="account-empty"><UserRound aria-hidden/><h2>{t("In dein Kundenkonto einloggen")}</h2>
       <p>{t("Nach der Anmeldung siehst du deine bestätigten Anfragen und Nachrichten.")}</p>
-      <a className="primary" href={loginLink}>{t("Anmelden")}</a></div></Panel>
+      <a className="primary" href={loginLink}>{t("Anmelden")}</a>
+      {company.erpSelfRegistration && <a href={base + '/kundenregistrierung'}>{locale === 'en'
+        ? 'Request access as an existing customer' : 'Zugang als Bestandskunde beantragen'}</a>}</div></Panel>
       : <Panel>
         <div className="section-line"><h2>{t("Deine Servicevorgänge")}</h2>{intakeAvailable && <a href={base + '?anfrage=neu'}>{t("Neue Anfrage")}</a>}</div>
         <Notice text={requests.error}/>
@@ -584,6 +589,7 @@ function Account({ company, session, loginLink, logout, intakeAvailable }: { com
         {cursor && <button onClick={() => setCursor('')}>{t("Zur ersten Seite")}</button>}
       </Panel>}
     {session.signedIn && <>
+      {company.erpDocuments && <ErpDocuments api={api}/>}
       {company.erpTenantSwitching && <ErpTenantSwitcher api={api} slug={company.slug}/>}
       {company.erpManageCustomers && <ErpCustomerManagement api={api} session={session}/>}
       {session.customerLinks && <CustomerSessions session={session}/>}
@@ -761,6 +767,7 @@ function Dashboard({ company, session, portal }: { company: Company; session: Se
     {isCompany && company.role === 'admin' && section === 'edition' && <>
       <CompanyEdition path={api}/>
       {erp && <ErpPortalPolicies company={company}/>}
+      {erp && company.erpPortalEditing && <ErpVisibilitySettings api={api} token={session.csrfToken}/>}
     </>}
     {section === 'conversations' && company.companyRoomAvailable && <div id="conversations"><Chat session={session} channel="company" title="Unternehmenschat"/></div>}
   </>;

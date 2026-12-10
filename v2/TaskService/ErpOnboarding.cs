@@ -101,7 +101,7 @@ public static partial class Endpoints
     }
 
     private static async Task<IResult> CreateErpCustomerInvite(ServiceDb db, Tenant tenant, CustomerInvitation body, string actor,
-        Guid? primary, IConfiguration config, IDataProtectionProvider protection, CancellationToken ct)
+        Guid? primary, IConfiguration config, IDataProtectionProvider protection, CancellationToken ct, ErpSelfRegistration? registration = null)
     {
         if (body.IsPrimary is not { } invitePrimary || body.CustomerNumber is not { } number || !ValidExternalId(number) ||
             body.ContactReference is not { } reference || !ValidExternalId(reference)) return InvalidErpInput("Supply a customer, contact and explicit access level.");
@@ -133,6 +133,7 @@ public static partial class Endpoints
         var invite = new ErpCustomerInvite(tenant.Id, Guid.NewGuid(), tenant.CompanyId, customer.Id, contact.Id, email,
             invitePrimary, primary is null ? null : actor, SHA256.HashData(secret), now, now.AddHours(48));
         invites.Add(invite);
+        if (registration is not null) registration.InvitationId = invite.Id;
         var url = new Uri(publicBase, $"/unternehmen/{tenant.Slug}/kundeneinladung/{invite.Id:D}#{Convert.ToHexStringLower(secret)}");
         Workflow.QueueMail(db, tenant.Id, protection, email, "Einladung zum TaskService-Kundenportal",
             $"Öffnen Sie diesen einmaligen Link: {url}", NativeIdentity.MailHeld(config));
@@ -170,6 +171,8 @@ public static partial class Endpoints
         if (invite is not { UsedAt: null, RevokedAt: null } || invite.ExpiresAt <= now || invite.CompanyId != current.CompanyId ||
             !CryptographicOperations.FixedTimeEquals(invite.Digest, digest) ||
             !invite.IsPrimary && !ErpOnboarding.CompanyOption(config, tenant.CompanyId, "AllowAdditionalContacts")) return ApiProblem.NotFound();
+        if (await db.Set<ErpSelfRegistration>().AnyAsync(r => r.TenantId == tenant.Id && r.InvitationId == id, ct) &&
+            !await RegistrationIsOpen(db, current, config, ct)) return ApiProblem.NotFound();
         if (invite.DelegatedBy is { } delegator && (!ErpOnboarding.CompanyOption(config, tenant.CompanyId, "AllowDelegation") ||
             !await ErpCustomerAccess.ActiveGrants(db, current, delegator).AnyAsync(x => x.CustomerId == invite.CustomerId && x.IsPrimary, ct)))
             return ApiProblem.NotFound();

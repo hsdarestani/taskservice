@@ -3,6 +3,7 @@ import type { FormEvent } from 'react';
 import { send } from './api';
 import type { Session } from './api';
 import { useLoad } from './useLoad';
+import { useOwnerLocale } from './ownerLocale';
 
 type Contacts = {
   customers: {id: string; externalNumber: string; name: string}[];
@@ -64,6 +65,8 @@ export function ErpCustomerManagement({ api, session }: { api: string; session: 
 }
 
 export function ErpAccessLanding({ api, base, id, session, staff }: {api: string; base: string; id: string; session: Session; staff: boolean}) {
+  const { locale } = useOwnerLocale();
+  const en = locale === 'en';
   const cacheKey = `ts:customer-invite:${id}`;
   const [token] = useState(() => {
     const fragment = location.hash.slice(1);
@@ -72,7 +75,8 @@ export function ErpAccessLanding({ api, base, id, session, staff }: {api: string
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [destination, setDestination] = useState('');
-  const title = staff ? 'ERP-Arbeitsbereich öffnen' : 'Kundeneinladung annehmen';
+  const title = staff ? en ? 'Open ERP workspace' : 'ERP-Arbeitsbereich öffnen'
+    : en ? 'Accept customer invitation' : 'Kundeneinladung annehmen';
   async function redeem(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const fields = new FormData(event.currentTarget);
@@ -89,18 +93,19 @@ export function ErpAccessLanding({ api, base, id, session, staff }: {api: string
   return <section className="panel native-login" aria-labelledby="erp-access-title">
     <h1 id="erp-access-title">{title}</h1>
     {error && <p className="notice" role="alert">{error}</p>}
-    {destination ? <><p role="status">{staff ? 'ERP-Zugang bestätigt.' : 'Einladung angenommen.'}</p>
-      <a className="primary" href={destination}>{staff ? 'Zum Arbeitsbereich' : 'Zum Kundenkonto'}</a></>
-      : !token ? <p>Der Link fehlt oder ist ungültig.</p>
-      : <><p>{staff ? 'Bestätige den einmaligen Start aus dem ERP.' : 'Die Einladung verknüpft dein Konto mit dem freigegebenen Kundenkontakt.'}</p>
+    {destination ? <><p role="status">{staff ? en ? 'ERP access confirmed.' : 'ERP-Zugang bestätigt.' : en ? 'Invitation accepted.' : 'Einladung angenommen.'}</p>
+      <a className="primary" href={destination}>{staff ? en ? 'Open workspace' : 'Zum Arbeitsbereich' : en ? 'Open customer account' : 'Zum Kundenkonto'}</a></>
+      : !token ? <p>{en ? 'The link is missing or invalid.' : 'Der Link fehlt oder ist ungültig.'}</p>
+      : <><p>{staff ? en ? 'Confirm the single-use launch from your ERP.' : 'Bestätige den einmaligen Start aus dem ERP.'
+        : en ? 'This invitation links your account to the approved customer contact.' : 'Die Einladung verknüpft dein Konto mit dem freigegebenen Kundenkontakt.'}</p>
         <form className="stack" onSubmit={redeem}>
-          {!staff && !session.signedIn && <label>Passwort für ein neues Kundenkonto
+          {!staff && !session.signedIn && <label>{en ? 'Password for a new customer account' : 'Passwort für ein neues Kundenkonto'}
             <input name="password" type="password" minLength={12} maxLength={128} autoComplete="new-password" required/>
           </label>}
-          <button type="submit" className="primary" disabled={busy}>{staff ? 'ERP-Zugang bestätigen' : 'Einladung annehmen'}</button>
+          <button type="submit" className="primary" disabled={busy}>{staff ? en ? 'Confirm ERP access' : 'ERP-Zugang bestätigen' : en ? 'Accept invitation' : 'Einladung annehmen'}</button>
         </form>
         {!staff && !session.signedIn && <p><a href={'/api/v1/login?returnTo=' + encodeURIComponent(location.pathname)}
-          onClick={() => sessionStorage.setItem(cacheKey, token)}>Mit bestehendem Kundenkonto anmelden</a></p>}
+          onClick={() => sessionStorage.setItem(cacheKey, token)}>{en ? 'Sign in with an existing customer account' : 'Mit bestehendem Kundenkonto anmelden'}</a></p>}
       </>}
   </section>;
 }

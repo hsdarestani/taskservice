@@ -100,13 +100,19 @@ builder.Services.AddSingleton<ReleaseGate>();
 builder.Services.AddHttpClient("domain-ownership", client => client.Timeout = TimeSpan.FromSeconds(6))
     .ConfigurePrimaryHttpMessageHandler(PushTransport.CreateHandler).RemoveAllLoggers();
 builder.Services.AddSingleton<DomainOwnershipResolver>();
+builder.Services.AddHttpClient(ErpRelay.ClientName, client => client.Timeout = Timeout.InfiniteTimeSpan)
+    .ConfigurePrimaryHttpMessageHandler(PushTransport.CreateHandler).RemoveAllLoggers();
+builder.Services.AddSingleton<ErpRelay>();
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = 429;
-    foreach (var (policy, limit) in new[] { ("erp-register", 20), ("erp-proof", 60), ("erp-api", 120) })
+    foreach (var (policy, limit) in new[] { ("erp-register", 20), ("erp-proof", 60), ("erp-api", 120), ("erp-self-registration", 10) })
         options.AddPolicy(policy, http => RateLimitPartition.GetFixedWindowLimiter(
             http.Connection.RemoteIpAddress?.ToString() ?? "local", _ => new FixedWindowRateLimiterOptions
             { PermitLimit = limit, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+    options.AddPolicy("erp-documents", http => RateLimitPartition.GetFixedWindowLimiter(
+        Actor.Subject(http.User) ?? http.Connection.RemoteIpAddress?.ToString() ?? "local", _ => new FixedWindowRateLimiterOptions
+        { PermitLimit = 40, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
     options.AddConcurrencyLimiter("logo-upload", limiter => { limiter.PermitLimit = 1; limiter.QueueLimit = 0; });
     options.AddConcurrencyLimiter("invoice-upload", limiter => { limiter.PermitLimit = 3; limiter.QueueLimit = 0; });
     options.AddConcurrencyLimiter("work-photo-upload", limiter => { limiter.PermitLimit = 2; limiter.QueueLimit = 0; });

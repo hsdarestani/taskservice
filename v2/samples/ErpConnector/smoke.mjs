@@ -2,6 +2,8 @@
 import { createPrivateKey, generateKeyPairSync, randomBytes, randomUUID, sign } from 'node:crypto';
 import { lstat, readFile, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute } from 'node:path';
+import { serveRelay } from './relay.mjs';
+import { verifyStageTwo } from './stage-two.mjs';
 
 const origin = process.env.TASKSERVICE_ERP_BASE_URL;
 const issuer = process.env.TASKSERVICE_ERP_ISSUER ?? origin;
@@ -349,4 +351,7 @@ async function onboard(erp, tenant, accessToken, installationId, privateKey) {
   return {requestId: request.id, siblingSlug: sibling.slug, onboarding: 'passed', ...(demo ? {customerToErp: 'passed'} : {})};
 }
 
-run().catch(error => { console.error(error.message); process.exitCode = 1; });
+const command = process.argv[2];
+const work = command === '--relay-simulator' ? serveRelay()
+  : command === '--stage-two' ? verifyStageTwo(origin, json) : run();
+work.catch(error => { console.error(error.message); process.exitCode = 1; });

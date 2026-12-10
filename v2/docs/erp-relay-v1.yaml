@@ -1,0 +1,239 @@
+openapi: 3.1.0
+info:
+  title: TaskService Stage 2 Synthetic Relay and Portal API
+  version: 1.0.0-provisional
+  description: Executable synthetic contract pending ZIEMER approval. Portal operations use existing native sessions and CSRF protection.
+externalDocs:
+  description: Configuration, signing and coverage
+  url: ./erp-stage-two-v1.md
+servers:
+  - url: https://portal.example.invalid
+paths:
+  /synthetic-relay/v1/installations/{installation}/tenants/{tenant}/documents/list:
+    servers: [{url: 'https://relay.example.invalid'}]
+    parameters:
+      - {$ref: '#/components/parameters/Installation'}
+      - {$ref: '#/components/parameters/Tenant'}
+    post:
+      operationId: listSyntheticErpDocuments
+      description: Read-only operation. The proof carries the authorized identity and categories. Every result must pass the ERP ACL.
+      security: [{RelayProof: []}]
+      responses:
+        '200':
+          description: Documents allowed by ERP ownership, customer contact, role and category.
+          content:
+            application/json:
+              schema:
+                type: array
+                maxItems: 50
+                items:
+                  allOf:
+                    - {$ref: '#/components/schemas/Metadata'}
+                    - {type: object, required: [id], properties: {id: {type: string, format: uuid}}}
+        '404': {description: Binding or proof rejected.}
+        '503': {description: ERP temporarily unavailable.}
+  /synthetic-relay/v1/installations/{installation}/tenants/{tenant}/documents/download:
+    servers: [{url: 'https://relay.example.invalid'}]
+    parameters:
+      - {$ref: '#/components/parameters/Installation'}
+      - {$ref: '#/components/parameters/Tenant'}
+    post:
+      operationId: readSyntheticErpDocument
+      description: Read-only operation. The proof contains the exact document UUID and category. ERP checks permissions again.
+      security: [{RelayProof: []}]
+      responses:
+        '200': {$ref: '#/components/responses/Pdf'}
+        '404': {description: 'Binding, proof or document rejected.'}
+        '503': {description: ERP temporarily unavailable.}
+  /api/v1/tenants/{slug}/erp-documents:
+    parameters: [{$ref: '#/components/parameters/Slug'}]
+    get:
+      operationId: listLiveErpDocuments
+      security: [{CustomerSession: []}]
+      responses:
+        '200':
+          description: Private document list with a short-lived reference for each result.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    maxItems: 50
+                    items:
+                      allOf:
+                        - {$ref: '#/components/schemas/Metadata'}
+                        - {type: object, required: [reference], properties: {reference: {type: string, maxLength: 2048}}}
+        '404': {description: 'Portal, policy or customer access unavailable.'}
+        '503': {description: ERP temporarily unavailable.}
+  /api/v1/tenants/{slug}/erp-documents/{reference}:
+    parameters:
+      - {$ref: '#/components/parameters/Slug'}
+      - {name: reference, in: path, required: true, schema: {type: string, maxLength: 2048}}
+      - {name: download, in: query, schema: {type: boolean, default: false}}
+    get:
+      operationId: streamLiveErpDocument
+      security: [{CustomerSession: []}]
+      responses:
+        '200': {$ref: '#/components/responses/Pdf'}
+        '404': {description: 'Reference invalid, expired or outside the current customer grant.'}
+        '503': {description: ERP temporarily unavailable.}
+  /api/v1/tenants/{slug}/erp-visibility:
+    parameters: [{$ref: '#/components/parameters/Slug'}]
+    get:
+      operationId: getErpVisibilityPolicy
+      security: [{WorkforceSession: []}]
+      responses:
+        '200':
+          description: Current visibility policy and platform gates.
+          headers:
+            ETag: {schema: {type: string}}
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [revision, policy, documentsAllowed, registrationAllowed, additionalContactsAllowed]
+                properties:
+                  revision: {type: integer}
+                  policy: {$ref: '#/components/schemas/Visibility'}
+                  documentsAllowed: {type: boolean}
+                  registrationAllowed: {type: boolean}
+                  additionalContactsAllowed: {type: boolean}
+        '403': {description: Tenant-wide administrator permission required.}
+    post:
+      operationId: saveErpVisibilityPolicy
+      security: [{WorkforceSession: [], Csrf: []}]
+      parameters:
+        - {name: If-Match, in: header, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Visibility'}
+      responses:
+        '204': {description: Policy updated.}
+        '403': {description: Permission or platform gate denied.}
+        '412': {description: Reload the current revision.}
+        '422': {description: Invalid categories or roles.}
+  /api/v1/tenants/{slug}/erp-self-registration:
+    parameters: [{$ref: '#/components/parameters/Slug'}]
+    post:
+      operationId: requestExistingCustomerAccess
+      security: [{Csrf: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [customerNumber, email]
+              properties:
+                customerNumber: {type: string, minLength: 1, maxLength: 160}
+                email: {type: string, format: email, maxLength: 254}
+      responses:
+        '202': {description: Generic acknowledgement regardless of any matching record.}
+        '404': {description: Registration unavailable for this portal.}
+        '422': {description: Invalid input format.}
+        '429': {description: Rate limit reached.}
+  /api/v1/tenants/{slug}/erp-self-registration/{request}/verify:
+    parameters: [{$ref: '#/components/parameters/Slug'}, {$ref: '#/components/parameters/Request'}]
+    post:
+      operationId: verifyExistingCustomerEmail
+      security: [{Csrf: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token: {type: string, pattern: '^[0-9a-fA-F]{64}$'}
+      responses:
+        '204': {description: Verified email ownership. Company review is pending.}
+        '404': {description: 'Policy unavailable or proof invalid, expired or used.'}
+        '429': {description: Rate limit reached.}
+  /api/v1/tenants/{slug}/erp-self-registration/pending:
+    parameters: [{$ref: '#/components/parameters/Slug'}]
+    get:
+      operationId: listVerifiedRegistrationRequests
+      security: [{WorkforceSession: []}]
+      responses:
+        '200':
+          description: Verified pending requests within the administrator's tenant.
+          content:
+            application/json:
+              schema:
+                type: array
+                maxItems: 100
+                items:
+                  type: object
+                  required: [id, email, verifiedAt, externalNumber, customerName, contactName]
+                  properties:
+                    id: {type: string, format: uuid}
+                    email: {type: string, format: email}
+                    verifiedAt: {type: string, format: date-time}
+                    externalNumber: {type: string}
+                    customerName: {type: string}
+                    contactName: {type: string}
+        '403': {description: Tenant-wide administrator permission required.}
+        '404': {description: Registration unavailable for this portal.}
+  /api/v1/tenants/{slug}/erp-self-registration/{request}/decision:
+    parameters: [{$ref: '#/components/parameters/Slug'}, {$ref: '#/components/parameters/Request'}]
+    post:
+      operationId: reviewVerifiedRegistrationRequest
+      security: [{WorkforceSession: [], Csrf: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [decision]
+              properties:
+                decision: {type: string, enum: [primary, contact, decline]}
+      responses:
+        '204': {description: Decision recorded. Approval queues a single-use customer invitation.}
+        '403': {description: Administrator or role policy denied.}
+        '404': {description: 'Request unavailable, decided or expired.'}
+        '409': {description: A conflicting invitation or customer grant exists.}
+components:
+  securitySchemes:
+    RelayProof: {type: http, scheme: bearer, bearerFormat: 'Synthetic v1 HMAC proof'}
+    CustomerSession: {type: apiKey, in: cookie, name: __Host-taskservice}
+    WorkforceSession: {type: apiKey, in: cookie, name: __Host-taskservice-workforce}
+    Csrf: {type: apiKey, in: header, name: X-CSRF-Token}
+  parameters:
+    Slug: {name: slug, in: path, required: true, schema: {type: string, maxLength: 63}}
+    Installation: {name: installation, in: path, required: true, schema: {type: string, format: uuid}}
+    Tenant: {name: tenant, in: path, required: true, schema: {type: string, format: uuid}}
+    Request: {name: request, in: path, required: true, schema: {type: string, format: uuid}}
+  schemas:
+    Category: {type: string, enum: [invoice, quote, report, service-information]}
+    Role: {type: string, enum: [primary, contact]}
+    Metadata:
+      type: object
+      required: [category, title, issuedOn]
+      properties:
+        category: {$ref: '#/components/schemas/Category'}
+        title: {type: string, minLength: 1, maxLength: 160}
+        issuedOn: {type: string, format: date}
+    Visibility:
+      type: object
+      required: [documents, categories, roles, selfRegistration]
+      properties:
+        documents: {type: boolean, default: false}
+        categories: {type: array, uniqueItems: true, maxItems: 4, items: {$ref: '#/components/schemas/Category'}}
+        roles: {type: array, uniqueItems: true, maxItems: 2, items: {$ref: '#/components/schemas/Role'}}
+        selfRegistration: {type: boolean, default: false}
+  responses:
+    Pdf:
+      description: Original ERP PDF. The Relay provides a Content-Length of up to 16 MiB. Neither side caches the response.
+      headers:
+        Content-Length: {schema: {type: integer, minimum: 5, maximum: 16777216}}
+        Cache-Control: {schema: {type: string, example: 'private, no-store'}}
+      content:
+        application/pdf:
+          schema: {type: string, format: binary}

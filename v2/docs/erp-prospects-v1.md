@@ -32,41 +32,66 @@ The existing connector runs the prospect journey with `smoke.mjs --prospects` ag
 
 ## Coverage of all 36 feature IDs
 
-| ID | Coverage through Session 8 | Open decision or gap |
+Draft classification records the partner sketch's maturity. Release status describes this synthetic release candidate. Any partner-dependent feature remains subject to rollout approval.
+
+| ID | Draft classification | Release status | Coverage | Open decision or gap |
+| --- | --- | --- | --- | --- |
+| E-01 | Proposed | Implemented but awaiting partner approval | Native email and password sign-in. | Production identity and account recovery policy. |
+| E-02 | Proposed | Implemented but awaiting partner approval | Optional verified Magic Link and session revocation. | Delivery and enablement policy. |
+| E-03 | Open | Deferred | Deferred. | Passkey scope and timing. |
+| E-04 | Confirmed | Implemented and verified | Company service catalog, verified portal intake, protected photos and tenant inbox. | Pilot intake categories and fields. |
+| E-05 | Open | Implemented but awaiting partner approval | Customer request status, replies and history. ERP status and response synchronization is provisional. | Public status map and editorial rules. |
+| E-06 | Exploratory | Implemented but awaiting partner approval | Synthetic live PDF access with ownership, role and category checks. | Production Relay and ERP document mappings. |
+| E-07 | Open | Partially implemented | Company-controlled categories and roles for released ERP PDF information. | Partner fields and any non-PDF information model. |
+| E-08 | Proposed | Implemented but awaiting partner approval | Explicit tenant-scoped grants and a scoped primary contact. | Confirm contact and account cardinality. |
+| E-09 | Proposed | Implemented but awaiting partner approval | Invited additional contacts and revocable grants. | Company additional-contact policy. |
+| E-10 | Proposed | Implemented but awaiting partner approval | Optional primary-contact delegation. | Delegation scope and approval. |
+| E-11 | Open | Implemented but awaiting partner approval | Switching among explicitly granted tenants within the same company. | Multi-tenant rollout and identity ownership. |
+| E-12 | Proposed | Implemented but awaiting partner approval | Verified email, company approval and invitation for an existing synchronized contact. | Production review and matching policy. |
+| E-13 | Proposed | Implemented but awaiting partner approval | Optional verified prospect intake, own history, and controlled conversion or reconciliation. | Pilot admission and identity review policy. |
+| H-01 | Confirmed | Implemented and verified | Tenant-specific name, copy, colors and logo. | Brand assets and copy approval. |
+| H-02 | Confirmed | Implemented and verified | Tenant-specific configurable request topics. | Company catalog and publication process. |
+| H-03 | Open | Deferred | Deferred. | ERP service-area sync and ownership rules. |
+| H-04 | Open | Implemented but awaiting partner approval | Tenant-admin visibility settings and enforced customer categories and roles. | Production data and role mapping. |
+| H-05 | Open | Implemented but awaiting partner approval | Scoped invitations from ERP and from authorized portal staff. | Mail delivery and invitation policy. |
+| H-06 | Open | Implemented but awaiting partner approval | Expiring signed, tenant-bound ERP admin launch. | Production signature and assurance contract. |
+| H-07 | Open | Partially implemented | Scoped native workforce invitation path. | First-time native workforce MFA provisioning workflow. |
+| H-08 | Open | Implemented but awaiting partner approval | Configurable signed ERP launch can provision and update authorized workforce memberships. | Role mapping and lifecycle. |
+| H-09 | Open | Implemented but awaiting partner approval | Scoped administrator and service-staff roles. | Final role definitions and delegation. |
+| H-10 | Open | Implemented and verified | Tenant inbox with search, filtering, details, and protected attachments. | Operational triage policy. |
+| H-11 | Open | Implemented but awaiting partner approval | Customer conversation and ERP-visible authorized replies. | Responsibility for replies after ERP handoff. |
+| H-12 | Open | Partially implemented | Portal review and supported transitions, with ERP status authority after acknowledgement. | Partner state and action map. |
+| H-13 | Open | Implemented but awaiting partner approval | Prospect review, acceptance, rejection and spam, controlled forwarding, and conversion approval. | Forwarding, review and retention policies. |
+| B-01 | Confirmed | Implemented but awaiting partner approval | Scoped company creation, activation, suspension, installation enrollment and revocation. | Production platform operator responsibility. |
+| B-02 | Open | Implemented and verified | Platform administration view and synchronization status. | Operator workflow and privileges. |
+| B-03 | Open | Deferred | Deferred. | Licensing API and activation rules. |
+| S-01 | Exploratory | Implemented but awaiting partner approval | Scoped management API, revocable enrollment and audit. | Production management authentication and scope control. |
+| S-02 | Exploratory | Implemented but awaiting partner approval | Installation registration with a one-time company-bound code and P-256 public key. | Partner key and installation ID lifecycle. |
+| S-03 | Exploratory | Implemented but awaiting partner approval | Short-lived scoped ERP tokens, replay protection and live authorization checks. | Production token claims and signing agreement. |
+| S-04 | Exploratory | Implemented but awaiting partner approval | Idempotent ERP tenant provisioning and scoped branding management. | Production tenant references and field ownership. |
+| S-05 | Exploratory | Implemented but awaiting partner approval | Versioned customer and contact synchronization, replays and deactivation. Prospect conversion consumes synchronized records. | ERP field mappings and source revision semantics. |
+| S-06 | Exploratory | Implemented but awaiting partner approval | Leased request delivery, acknowledgement, status updates, replies and prospect conversion acknowledgement. | Import deduplication and operational workflow. |
+| S-07 | Exploratory | Implemented but awaiting partner approval | Synthetic Relay contract and guarded read-only live access. | Production endpoints, per-tenant token binding and authorization. |
+
+## Partner decisions F-01–F-08
+
+| ID | Release behavior | Remaining decision |
 | --- | --- | --- |
-| E-01 | Native email and password sign-in. | Production identity and account recovery policy. |
-| E-02 | Optional verified Magic Link and session revocation. | Delivery and enablement policy. |
-| E-03 | Deferred. | Passkey scope and timing. |
-| E-04 | Company service catalog, verified portal intake, protected photos and tenant inbox. | Pilot intake categories and fields. |
-| E-05 | Customer request status, replies and history. ERP status and response synchronization is provisional. | Public status map and editorial rules. |
-| E-06 | Synthetic live PDF access with ownership, role and category checks. | Production Relay and ERP document mappings. |
-| E-07 | Company-controlled categories and roles for released ERP PDF information. | Partner fields and any non-PDF information model. |
-| E-08 | Explicit tenant-scoped grants and a scoped primary contact. | Confirm contact and account cardinality. |
-| E-09 | Invited additional contacts and revocable grants. | Company additional-contact policy. |
-| E-10 | Optional primary-contact delegation. | Delegation scope and approval. |
-| E-11 | Switching among explicitly granted tenants within the same company. | Multi-tenant rollout and identity ownership. |
-| E-12 | Verified email, company approval and invitation for an existing synchronized contact. | Production review and matching policy. |
-| E-13 | Optional verified prospect intake, own history, and controlled conversion or reconciliation. | Pilot admission and identity review policy. |
-| H-01 | Tenant-specific name, copy, colors and logo. | Brand assets and copy approval. |
-| H-02 | Tenant-specific configurable request topics. | Company catalog and publication process. |
-| H-03 | Deferred. | ERP service-area sync and ownership rules. |
-| H-04 | Tenant-admin visibility settings and enforced customer categories and roles. | Production data and role mapping. |
-| H-05 | Scoped invitations from ERP and from authorized portal staff. | Mail delivery and invitation policy. |
-| H-06 | Expiring signed, tenant-bound ERP admin launch. | Production signature and assurance contract. |
-| H-07 | Scoped native workforce invitation path. | First-time native workforce MFA provisioning workflow. |
-| H-08 | Configurable signed ERP launch can provision and update authorized workforce memberships. | Role mapping and lifecycle. |
-| H-09 | Scoped administrator and service-staff roles. | Final role definitions and delegation. |
-| H-10 | Tenant inbox with search, filtering, details, and protected attachments. | Operational triage policy. |
-| H-11 | Customer conversation and ERP-visible authorized replies. | Responsibility for replies after ERP handoff. |
-| H-12 | Portal review and supported transitions, with ERP status authority after acknowledgement. | Partner state and action map. |
-| H-13 | Prospect review, acceptance, rejection and spam, controlled forwarding, and conversion approval. | Forwarding, review and retention policies. |
-| B-01 | Scoped company creation, activation, suspension, installation enrollment and revocation. | Production platform operator responsibility. |
-| B-02 | Platform administration view and synchronization status. | Operator workflow and privileges. |
-| B-03 | Deferred. | Licensing API and activation rules. |
-| S-01 | Scoped management API, revocable enrollment and audit. | Production management authentication and scope control. |
-| S-02 | Installation registration with a one-time company-bound code and P-256 public key. | Partner key and installation ID lifecycle. |
-| S-03 | Short-lived scoped ERP tokens, replay protection and live authorization checks. | Production token claims and signing agreement. |
-| S-04 | Idempotent ERP tenant provisioning and scoped branding management. | Production tenant references and field ownership. |
-| S-05 | Versioned customer and contact synchronization, replays and deactivation. Prospect conversion consumes synchronized records. | ERP field mappings and source revision semantics. |
-| S-06 | Leased request delivery, acknowledgement, status updates, replies and prospect conversion acknowledgement. | Import deduplication and operational workflow. |
-| S-07 | Synthetic Relay contract and guarded read-only live access. | Production endpoints, per-tenant token binding and authorization. |
+| F-01 | Customer and contact records synchronize. Documents are read live. | Approve the authoritative field list and live-versus-synchronized data classes. |
+| F-02 | Explicit tenant grants allow switching within a company. | Confirm identity resolution, rollout scope and ownership across ERP tenants. |
+| F-03 | Acknowledged request delivery supports revisioned ERP status and reply exchange. | Approve the status map and authoritative response behavior. |
+| F-04 | ERP ingress 1.4 and Relay 1.0 are versioned provisional contracts. | Agree supported partner versions, upgrade windows and compatibility policy. |
+| F-05 | Portal grants and synthetic ERP ACL checks both apply to documents. | Agree responsibility, role and contact mappings, and evidence for the real ERP checks. |
+| F-06 | Native sessions, scoped invitations, signed ERP staff launch, verified self-registration and prospect approval are available. | Approve allowed onboarding paths, delegated authority and staff MFA provisioning. |
+| F-07 | The platform supports tenant branding and domain verification. The synthetic fixture holds outbound email. | Confirm domain ownership, addresses, real mail provider and deliverability policy. |
+| F-08 | The validated candidate contains the implemented Stage 1–3 portal workflows. | Agree initial pilot scope, launch criteria, review and forwarding defaults, and retention. |
+
+## ZIEMER dependencies Z-01–Z-05
+
+| ID | Dependency |
+| --- | --- |
+| Z-01 | Confirm the production operator, hosting and support responsibilities, data tenancy, and operating agreements. |
+| Z-02 | Approve token claims, audiences, key binding, signing and revocation for ERP and Relay. |
+| Z-03 | Approve the production Management API authorization, operator scopes and credential lifecycle. |
+| Z-04 | Supply the production ERP structure, Relay routes, and customer, contact, document and status mappings. |
+| Z-05 | Validate the company requirements for branding, catalog, access roles, and the prospect and retention pilot. |

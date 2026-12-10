@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { unlink, writeFile } from 'node:fs/promises';
 
-export async function verifyStageTwo(origin, json) {
+export async function verifyStageTwo(origin, json, {afterEnable} = {}) {
   const {
     TASKSERVICE_STAGE_TWO_SLUG: slug, TASKSERVICE_STAGE_TWO_FOREIGN_SLUG: foreign,
     TASKSERVICE_STAGE_TWO_STANDALONE_SLUG: standalone, TASKSERVICE_STAGE_TWO_OFFLINE: offline,
@@ -20,7 +21,7 @@ export async function verifyStageTwo(origin, json) {
     const headers = workforce ? { 'X-TaskService-Session': 'workforce' } : {};
     if (method !== 'GET') {
       const session = await json('GET', '/api/v1/session', undefined, undefined, [200], {cookies: jar, headers});
-      Object.assign(headers, { Origin: origin, 'X-CSRF-Token': session.csrfToken });
+      Object.assign(headers, { Origin: origin, 'X-CSRF-Token': session.csrfToken, 'Idempotency-Key': randomUUID() });
     }
     if (revision !== undefined) headers['If-Match'] = `"r${revision}"`;
     return json(method, path, body, undefined, [status], {cookies: jar, headers});
@@ -61,6 +62,7 @@ export async function verifyStageTwo(origin, json) {
   await call('POST', portal + '/erp-visibility', policy, admin, 412, true, initial.revision);
   await call('GET', '/api/v1/tenants/' + standalone + '/erp-documents', undefined, anonymous, 404);
   assert.equal((await call('GET', '/api/v1/tenants/' + standalone, undefined, anonymous, 200)).edition, 'standalone');
+  const exchange = afterEnable ? await afterEnable({portal, docs, offline, call, mail, login}) : undefined;
 
   await start(email, 'missing-record');
   await start(email);
@@ -98,12 +100,14 @@ export async function verifyStageTwo(origin, json) {
   await setVisibility({...policy, categories: ['service-information']});
   await call('GET', document, undefined, customer, 404);
   await setVisibility(policy);
-  await writeFile(offline, '', {mode: 0o600});
-  try {
-    await call('GET', docs, undefined, customer, 503);
-    await call('GET', portal + '/requests?view=mine', undefined, customer, 200);
-  } finally { await unlink(offline); }
-  assert.equal((await call('GET', docs, undefined, customer, 200)).items.length, 2);
+  if (!afterEnable) {
+    await writeFile(offline, '', {mode: 0o600});
+    try {
+      await call('GET', docs, undefined, customer, 503);
+      await call('GET', portal + '/requests?view=mine', undefined, customer, 200);
+    } finally { await unlink(offline); }
+    assert.equal((await call('GET', docs, undefined, customer, 200)).items.length, 2);
+  }
 
   await start(existingEmail);
   const existingProof = await mail(existingEmail, 'self-registration');
@@ -122,5 +126,5 @@ export async function verifyStageTwo(origin, json) {
   const review = await mail(preview, 'self-registration');
   await call('POST', registration + '/' + review.id + '/verify', {token: review.token}, anonymous, 204);
   assert.equal((await call('GET', registration + '/pending', undefined, admin, 200, true)).length, 1);
-  console.log(JSON.stringify({relay: 'passed', customerIsolation: 'passed', downtimeRecovery: 'passed', selfRegistration: 'passed'}));
+  return {relay: 'passed', customerIsolation: 'passed', downtimeRecovery: 'passed', selfRegistration: 'passed', ...(exchange ? {exchange} : {})};
 }

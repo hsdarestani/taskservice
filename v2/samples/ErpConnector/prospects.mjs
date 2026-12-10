@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 
-export async function verifyProspects(origin, json) {
+export async function verifyProspects(origin, json, {release = false, customerNumber = '00042', pendingEmail} = {}) {
   const {
     TASKSERVICE_PROSPECT_SLUG: slug, TASKSERVICE_PROSPECT_FOREIGN_SLUG: foreignSlug,
     TASKSERVICE_PROSPECT_TENANT: tenantId, TASKSERVICE_PROSPECT_FOREIGN_TENANT: foreignTenant,
@@ -93,9 +93,9 @@ export async function verifyProspects(origin, json) {
 
   await login(adminEmail, staff);
   assert.equal((await call('GET', portal + '/erp-prospects', undefined, staff, 200)).policy.enabled, false);
-  await submit(email, 'Disabled prospect', 404);
+  if (!release) await submit(email, 'Disabled prospect', 404);
   await settings('/erp-prospects', initialPolicy);
-  await settings('/erp-visibility', {documents: true, categories: ['invoice'], roles: ['primary'], selfRegistration: false});
+  if (!release) await settings('/erp-visibility', {documents: true, categories: ['invoice'], roles: ['primary'], selfRegistration: false});
 
   const primary = await submit(email, 'Wartung am neuen Standort', 201, [photo]);
   assert.equal(primary.status, 'received');
@@ -118,14 +118,15 @@ export async function verifyProspects(origin, json) {
   assert.equal((await pull()).length, 0);
   await review(primary.id, 'forward');
   await acknowledge(primary.id, 'prospect-service-42');
-  const target = {customerNumber: '00042', contactReference: 'prospect-main'};
+  const target = {customerNumber, contactReference: 'prospect-main'};
   const created = customerRecord(target.customerNumber, target.contactReference, email);
   assert.equal((await sync([created])).customersApplied, 1);
   assert.equal((await sync([created])).customersApplied, 0);
   await machine('POST', `/requests/${primary.id}/prospect-conversion`,
     {approvalId: randomUUID(), externalReference: 'prospect-service-42'}, 404);
   await convert(primary.id, target, 'prospect-service-42');
-  await call('GET', portal + '/erp-documents', undefined, customer, 503);
+  const convertedDocs = await call('GET', portal + '/erp-documents', undefined, customer, release ? 200 : 503);
+  if (release) assert.deepEqual(convertedDocs.items, []);
   const after = await call('GET', request(primary.id), undefined, customer, 200);
   assert.equal(after.id, primary.id);
   assert.equal(after.prospect.state, 'converted');
@@ -152,8 +153,8 @@ export async function verifyProspects(origin, json) {
   await acknowledge(duplicate.id, 'prospect-service-43');
   await convert(duplicate.id, knownTarget, 'prospect-service-43');
 
-  const pending = await submit(email, 'Anfrage zur Prüfung');
-  await redeem(email, pending.id, customer);
+  const pending = await submit(pendingEmail ?? email, 'Anfrage zur Prüfung');
+  await redeem(pendingEmail ?? email, pending.id, pendingEmail ? new Map() : customer);
   const spam = await submit(email, 'Spam-Testanfrage', 201, [photo]);
   await redeem(email, spam.id, customer);
   await call('POST', portal + '/rooms/customer?requestId=' + spam.id, {body: 'Beispieltext vor der Prüfung.'}, customer, 201);
@@ -173,6 +174,6 @@ export async function verifyProspects(origin, json) {
   assert.equal(inbox.items.length, 1);
   assert.equal(inbox.items[0].id, pending.id);
 
-  console.log(JSON.stringify({result: 'passed', converted: primary.id, linkedExisting: duplicate.id,
-    pending: pending.id, spam: spam.id, held: held.id, expired: expired.id}));
+  return {result: 'passed', converted: primary.id, linkedExisting: duplicate.id,
+    pending: pending.id, spam: spam.id, held: held.id, expired: expired.id};
 }

@@ -106,13 +106,20 @@ public static partial class Endpoints
             select new RelayCustomer(customer.ExternalNumber, contact.ExternalId, grant.IsPrimary ? "primary" : "contact"))
             .Take(2).ToArrayAsync(ct);
         if (grants.Length != 1 || !policy.Allows(grants[0].Role)) return null;
-        var mapping = await (
-            from link in db.Set<ErpTenantLink>().AsNoTracking()
-            join credential in db.Set<ErpInstallationCredential>().AsNoTracking() on link.InstallationId equals credential.InstallationId
-            where link.TenantId == tenant.Id && link.CompanyId == tenant.CompanyId && credential.KeyVersion > 0 && credential.RevokedAt == null
-            select new { link.InstallationId, link.ExternalId }).SingleOrDefaultAsync(ct);
-        return new(mapping is null ? null : relay.Bind(tenant.CompanyId, mapping.InstallationId, tenant.Id, mapping.ExternalId),
-            tenant.Id, subject, grants[0], policy.Categories!);
+        var mapping = await db.Set<ErpTenantLink>().AsNoTracking()
+            .Where(link => link.TenantId == tenant.Id && link.CompanyId == tenant.CompanyId)
+            .Select(link => new { link.InstallationId, link.ExternalId }).SingleOrDefaultAsync(ct);
+        ErpRelay.Binding? binding = null;
+        if (mapping is not null)
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT set_config('taskservice.erp_installation', {mapping.InstallationId.ToString("D")}, true)", ct);
+            if (await db.Database.SqlQuery<bool>($"""
+                SELECT ts.erp_relay_ready({tenant.Id}, {mapping.InstallationId}) AS "Value"
+                """).SingleAsync(ct))
+                binding = relay.Bind(tenant.CompanyId, mapping.InstallationId, tenant.Id, mapping.ExternalId);
+        }
+        return new(binding, tenant.Id, subject, grants[0], policy.Categories!);
     }
 
     private static async Task<IResult> ListErpDocuments(ServiceDb db, string slug, HttpContext http,

@@ -10,9 +10,14 @@ public sealed class ErpStageTwoMigration : Migration
     protected override void Up(MigrationBuilder migration) => migration.Sql("""
         ALTER TABLE ts.erp_portals ADD COLUMN stage_two_json jsonb NOT NULL DEFAULT '{}';
         GRANT UPDATE (stage_two_json) ON ts.erp_portals TO taskservice_api;
-        CREATE POLICY tenant_relay_status ON ts.erp_installation_credentials FOR SELECT TO taskservice_api
-            USING (EXISTS (SELECT FROM ts.erp_tenant_links link WHERE link.installation_id = erp_installation_credentials.installation_id));
-        GRANT SELECT (installation_id, key_version, revoked_at) ON ts.erp_installation_credentials TO taskservice_api;
+        CREATE FUNCTION ts.erp_relay_ready(target uuid, installation uuid) RETURNS boolean
+        LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $body$
+            SELECT coalesce(ts.erp_exchange_scope(target, installation), false) AND EXISTS (
+                SELECT FROM ts.erp_installation_credentials c WHERE c.installation_id = installation
+                  AND c.revoked_at IS NULL AND c.public_key IS NOT NULL AND c.key_version > 0);
+        $body$;
+        REVOKE ALL ON FUNCTION ts.erp_relay_ready(uuid,uuid) FROM PUBLIC;
+        GRANT EXECUTE ON FUNCTION ts.erp_relay_ready(uuid,uuid) TO taskservice_api;
 
         CREATE TABLE ts.erp_self_registrations (
             tenant_id uuid NOT NULL,
@@ -57,8 +62,7 @@ public sealed class ErpStageTwoMigration : Migration
             END IF;
         END $$;
         DROP TABLE ts.erp_self_registrations;
-        REVOKE SELECT (installation_id, key_version, revoked_at) ON ts.erp_installation_credentials FROM taskservice_api;
-        DROP POLICY tenant_relay_status ON ts.erp_installation_credentials;
+        DROP FUNCTION ts.erp_relay_ready(uuid,uuid);
         ALTER TABLE ts.erp_portals DROP COLUMN stage_two_json;
         """);
 }

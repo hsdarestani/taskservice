@@ -183,7 +183,7 @@
 .account-main { max-width: 1170px; }
 .account-heading h1 { font-size: var(--ts-title); }
 
-@media (max-width: 760px) {
+@media (max-width: 800px) {
   .workspace { grid-template-columns: minmax(0, 1fr); min-height: 100dvh; }
   .workspace:not(.workspace-technician) .workspace-sidebar { padding: 8px var(--ts-gutter); height: auto; }
   .workspace:not(.workspace-technician) .workspace-sidebar .workspace-label { display: none; }
@@ -221,4 +221,140 @@
 .workspace-breadcrumb strong { flex: 0 1 auto; }
 @media (max-width: 520px) {
   .workspace-breadcrumb .workspace-crumb-divider { display: block; }
+}
+
+.operations-summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: stretch;
+  gap: var(--ts-space-3);
+  margin-bottom: var(--ts-space-5);
+}
+.operations-summary:has(.operations-next) { grid-template-columns: minmax(0, 1.65fr) minmax(220px, 1fr); }
+.operations-summary .ui-metrics { margin-bottom: 5px; }
+.operations-scope { margin-block: 4px 0; color: var(--ui-muted); font-size: 12px; }
+.operations-next {
+  display: grid;
+  align-content: start;
+  padding: clamp(14px, 2vw, 23px);
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ts-radius);
+  color: var(--ui-text);
+  background: var(--ui-blue-bg);
+}
+.operations-next .eyebrow { display: flex; gap: 7px; align-items: center; margin: 0 0 8px; color: var(--ui-blue-text); letter-spacing: 0; }
+.operations-next h2 { font-size: 19px; margin-block: 0 4px; overflow-wrap: anywhere; }
+.operations-next time { font-size: 13px; color: var(--ui-secondary); }
+.operations-next a, .operations-list td a { display: inline-flex; gap: 7px; align-items: center; min-height: 36px; width: fit-content; font-weight: 680; }
+.workspace .erp-overview { border-inline-start: 4px solid var(--ui-primary); background: var(--ui-blue-bg); }
+.workspace .erp-overview .company-workspace-links { margin: 0; }
+.erp-overview .company-workspace-links > a:not(.primary) { background: var(--ui-surface); font-weight: 650; }
+.workspace .operations-list .request-table th:first-child { width: auto; }
+@media (max-width: 1000px) {
+  .operations-summary:has(.operations-next) { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 600px) {
+  .workspace .operations-list .request-table { display: block; min-width: 0; }
+  .workspace .operations-list .request-table thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .workspace .operations-list .request-table tbody { display: grid; }
+  .workspace .operations-list .request-table tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 0 8px;
+    padding: 10px 12px;
+  }
+  .workspace .operations-list .request-table tr + tr { border-top: 1px solid var(--ui-line); }
+  .workspace .operations-list .request-table :is(th,td) { display: block; border: 0; padding: 4px 0; }
+  .workspace .operations-list .request-table th { grid-column: 1 / -1; }
+  .workspace .operations-list .request-table td::before {
+    content: attr(data-label);
+    display: block;
+    font-size: 11px;
+    color: var(--ui-muted);
+    font-weight: 620;
+    margin-bottom: 4px;
+  }
+}
+
+.customer-account-page { min-width: 0; }
+.consumer-account .account-masthead {
+  position: relative;
+  padding: clamp(18px, 3.2vw, 42px);
+  border-radius: var(--ts-radius-lg);
+  border: 1px solid var(--ui-line);
+  background: var(--ui-blue-bg);
+  align-items: flex-start;
+  box-shadow: var(--ts-shadow);
+}
+.consumer-account .account-prospect .account-masthead { background: var(--ui-raised); border-inline-start: 4px solid var(--ui-primary); }
+.account-masthead .eyebrow { margin-top: 0; color: var(--ui-blue-text); }
+.account-masthead p:not(.eyebrow) { color: var(--ui-secondary); max-width: 56ch; }
+.account-masthead-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 17px; margin-top: 18px; }
+.account-masthead-actions a { display: inline-flex; gap: 7px; align-items: center; min-height: 44px; font-weight: 680; }
+.account-masthead .workspace-account { justify-items: end; }
+.account-masthead .workspace-account button { display: inline-flex; gap: 6px; align-items: center; min-height: 44px; }
+.account-next { margin-bottom: var(--ts-space-5); background: var(--ui-surface); border-inline-start: 4px solid var(--ui-primary); }
+.account-request-arrow { flex: none; color: var(--ui-link); }
+.customer-account-page .request-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content auto;
+  align-items: center;
+  min-height: 74px;
+  border-inline-start: 0;
+  background: var(--ui-raised);
+}
+.customer-account-page .request-card:hover { background: var(--ui-blue-bg); }
+.customer-account-page .request-card > div { min-width: 0; overflow-wrap: anywhere; }
+#erp-documents-title { scroll-margin-block-start: 18px; }
+.erp-document-list li { align-items: center; }
+.erp-document-list li > span > strong { display: flex; align-items: center; gap: 7px; }
+.erp-document-list li > span > strong svg { flex: none; color: var(--ui-link); }
+.erp-document-list .company-workspace-links { margin-block: 0; }
+.erp-document-list .company-workspace-links a { min-height: 44px; }
+.discovery-registration {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  font-weight: 660;
+}
+.consumer-erp .discovery-hero .discovery-hero-copy { background: var(--ui-blue-bg); }
+.consumer-prospect .discovery-hero .discovery-hero-copy { border-inline-start: 4px solid var(--ui-primary); }
+.consumer .service-picker { scroll-margin-block-start: 20px; }
+.auth-layout .auth-benefit { background: var(--ts-sidebar-navy); }
+.auth-layout .auth-benefit-foot { display: flex; align-items: center; gap: 8px; }
+.auth-layout .native-login .primary { min-height: 48px; }
+.request-workspace {
+  --ticket-border: var(--ui-line);
+  --ticket-text: var(--ui-text);
+  --ticket-muted: var(--ui-muted);
+  --ticket-blue: var(--ui-link);
+  --ticket-canvas: var(--ui-canvas);
+}
+.request-workspace .request-workspace-header {
+  padding: clamp(14px, 2.8vw, 30px);
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ts-radius-lg);
+}
+.request-for-technician .request-workspace-header { border-inline-start: 4px solid var(--ui-primary); }
+.request-workspace .request-workspace-kicker { color: var(--ui-link) !important; }
+.request-workspace .request-workspace-back { min-height: 44px; color: var(--ui-secondary); }
+.request-workspace .ticket-surface { border-radius: var(--ts-radius); }
+.workspace-technician .dispatch-calendar { border-inline-start: 4px solid var(--ui-primary); }
+.workspace-technician .technician-cards .request-card { min-height: 74px; }
+@media (max-width: 560px) {
+  .customer-account-page .request-card { grid-template-columns: minmax(0, 1fr) auto; gap: 6px; }
+  .customer-account-page .request-card > .badge { grid-row: 2; grid-column: 1; }
+  .account-request-arrow { grid-row: 1; grid-column: 2; }
+  .account-masthead .workspace-account { justify-items: start; }
+  .erp-document-list li { display: grid; align-items: start; }
+  .account-masthead-actions .primary { min-height: 48px; }
+  .workspace-technician .request-workspace :is(.ticket-quick-action, .primary) { min-height: 48px; }
 }

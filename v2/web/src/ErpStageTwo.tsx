@@ -25,7 +25,7 @@ export function ErpDocuments({ api }: {api: string}) {
       ? en ? 'The ERP is currently unavailable. Try again later.' : 'Das ERP ist derzeit nicht erreichbar. Versuche es später erneut.'
       : error}</p><button onClick={() => refresh(value => value + 1)}>{en ? 'Try again' : 'Erneut versuchen'}</button></>}
     {data?.items.length === 0 && <p>{en ? 'There are no documents shared with you.' : 'Für dich sind keine Dokumente freigegeben.'}</p>}
-    {!!data?.items.length && <ul className="rows">{data.items.map(doc => {
+    {!!data?.items.length && <ul className="rows erp-document-list">{data.items.map(doc => {
       const url = endpoint + '/' + encodeURIComponent(doc.reference);
       return <li key={doc.reference}>
         <span><strong><FileText size={16} aria-hidden/> {doc.title}</strong>

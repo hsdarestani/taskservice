@@ -1,7 +1,7 @@
 import { useOwnerLocale } from './ownerLocale';
 import { useState } from 'react';
 import type { FormEvent } from 'react';
-import { CheckCircle2, ClipboardCheck, LockKeyhole, ShieldCheck } from 'lucide-react';
+import { LockKeyhole, ShieldCheck } from 'lucide-react';
 import { get, send } from './api';
 import type { Company, Session } from './api';
 import { useLoad } from './useLoad';
@@ -99,24 +99,23 @@ export function NativeLogin({ session }: { session: Session }) {
 
   return <div className="auth-layout">
     <aside className="auth-benefit" aria-label={t("Über TaskService")}>
-      <div className="auth-benefit-mark"><ShieldCheck size={22} aria-hidden/> TaskService One</div>
+      <div className="auth-benefit-mark"><ShieldCheck size={22} aria-hidden/> TaskService</div>
       <div className="auth-benefit-main">
-        <span className="auth-benefit-eyebrow">{t("DEIN SERVICEPORTAL")}</span>
-        <h2>{workforce ? t("Dein Team. Ein zentraler Arbeitsbereich.") : t("Deine Anfragen. Alles im Blick.")}</h2>
-        <p>{workforce ? t("Serviceeinsätze, Dokumentation und Zusammenarbeit übersichtlich organisiert.") :
-          t('Behalte den Überblick über Termine, Nachrichten und den Bearbeitungsstand deiner Anliegen.')}</p>
-        <ul>
-          <li><CheckCircle2 size={18} aria-hidden/> {t("Klare Aufgaben und Status")}</li>
-          <li><ClipboardCheck size={18} aria-hidden/> {t("Alle Vorgänge an einem Ort")}</li>
-          <li><LockKeyhole size={18} aria-hidden/> {t("Geschützter persönlicher Zugang")}</li>
-        </ul>
+        <h2>{platformAccess ? en ? 'Platform administration' : 'Plattformverwaltung'
+          : workforce ? en ? 'Your service workspace' : 'Ihr Arbeitsbereich für den Service'
+          : en ? 'Your requests and appointments' : 'Deine Anfragen und Termine'}</h2>
+        <p>{platformAccess ? en ? 'Manage companies, portal access and ERP connections.' : 'Unternehmen, Portalzugänge und ERP-Verbindungen verwalten.'
+          : workforce ? t('Serviceeinsätze, Dokumentation und Zusammenarbeit übersichtlich organisiert.')
+          : t('Behalte den Überblick über Termine, Nachrichten und den Bearbeitungsstand deiner Anliegen.')}</p>
       </div>
-      <span className="auth-benefit-foot">taskservice. <span>{t("Einfach. Übersichtlich. Direkt.")}</span></span>
+      <p className="auth-benefit-foot"><LockKeyhole size={17} aria-hidden/> {t('Geschützter persönlicher Zugang')}</p>
     </aside>
     <section className="panel native-login">
       <div className="auth-form-kicker">{platformAccess ? en ? 'PLATFORM' : 'PLATTFORM' : workforce ? t("TEAM-LOGIN") : t("KUNDENZUGANG")}</div>
     <h1>{mode === 'setup' ? t("Plattformzugang einrichten")
-      : mode === 'magic' ? 'Anmeldelink anfordern' : mode === 'consume' ? isRecovery ? 'Neues Passwort festlegen' : 'Mit Anmeldelink anmelden'
+      : mode === 'magic' ? en ? 'Request a sign-in link' : 'Anmeldelink anfordern'
+      : mode === 'consume' ? isRecovery ? en ? 'Set a new password' : 'Neues Passwort festlegen'
+        : en ? 'Sign in with a link' : 'Mit Anmeldelink anmelden'
       : mode === 'recovery' ? t("Passwort vergessen?") : mode === 'register' ? t("Kundenkonto erstellen")
       : platformAccess ? en ? 'Sign in to the platform' : 'Bei TaskService anmelden'
       : workforce ? t("Im Arbeitsbereich anmelden") : t("Im Kundenkonto anmelden")}</h1>

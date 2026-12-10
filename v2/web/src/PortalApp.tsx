@@ -1,10 +1,10 @@
-import { ErrorState, LoadingState } from './ProductUI';
+import { ErrorState, LoadingState, MetricStrip, PageHeading } from './ProductUI';
 import { Platform } from './PlatformWorkspace';
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { ApiError, clearPresentationScope, send, sessionUrl, uploadInvoice } from './api';
 import type { Company, Detail, InvoiceItem, InvoiceVersion, ProspectState, ReportView, RequestPriority, RequestRow, Session } from './api';
-import { Activity, ArrowLeft, Building2, CalendarDays, ChevronRight, ClipboardList, FileText, History, LayoutDashboard, LockKeyhole, LogOut, MessagesSquare, Plug, Plus, Receipt, ShieldCheck, UploadCloud, UserRound, UsersRound } from 'lucide-react';
+import { Activity, ArrowLeft, ArrowRight, Building2, CalendarDays, CheckCircle2, ChevronRight, ClipboardList, FileText, History, LayoutDashboard, LockKeyhole, LogOut, MessagesSquare, Plug, Plus, Receipt, ShieldCheck, UploadCloud, UserRound, UsersRound } from 'lucide-react';
 import { CustomerHeader, CustomerHome, CustomerNav, Wordmark } from './CustomerPortal';
 import type { ServiceCategory } from './CustomerPortal';
 import { useLoad } from './useLoad';
@@ -362,25 +362,45 @@ function Account({ company, session, loginLink, logout, intakeAvailable }: { com
   const [cursor, setCursor] = useState('');
   const requests = useLoad<RequestPage>(session.signedIn
     ? api + '/requests?view=mine' + (cursor ? '&cursor=' + encodeURIComponent(cursor) : '') : undefined);
-  return <>
-    <div className="account-heading"><div><p className="eyebrow">{t("Kundenkonto")}</p><h1>{t("Meine Anfragen")}</h1>
-      <p>{company.edition === 'erp' ? locale === 'en' ? 'Track the status and replies to your requests.' :
-        'Hier findest du den Status deiner Anfragen und die Antworten des Serviceteams.' : t("Verfolge den Stand deiner Anfragen, Termine und Dokumente.")}</p></div>
+  const en = locale === 'en';
+  const erp = company.edition === 'erp';
+  const prospect = erp && company.erpProspectAccess && !company.erpCustomer;
+  const open = requests.data?.items.filter(row => !['cancelled', 'completed'].includes(row.state)) ?? [];
+  const next = erp ? undefined : open.filter(row => row.appointment && Date.parse(row.appointment.startsAt) >= Date.now())
+    .sort((a, b) => Date.parse(a.appointment!.startsAt) - Date.parse(b.appointment!.startsAt))[0];
+  return <div className={'customer-account-page' + (prospect ? ' account-prospect' : erp ? ' account-erp' : '')}>
+    <header className="account-heading account-masthead">
+      <div>
+        <p className="eyebrow">{prospect ? en ? 'Prospect account' : 'Interessentenkonto' : t('Kundenkonto')}</p>
+        <h1>{t('Meine Anfragen')}</h1>
+        <p>{prospect ? en ? 'Follow the review of your first request.' : 'Hier siehst du, wie weit die Prüfung deiner Erstanfrage ist.'
+          : erp ? en ? 'Follow requests, read replies and access documents shared with you.' :
+            'Verfolge deine Anfragen, lies Rückmeldungen und öffne freigegebene Dokumente.'
+          : t('Verfolge den Stand deiner Anfragen, Termine und Dokumente.')}</p>
+        {session.signedIn && <div className="account-masthead-actions">
+          {intakeAvailable && <a className="primary" href={base + '?anfrage=neu'}><Plus size={18} aria-hidden/>{t('Neue Anfrage')}</a>}
+          {company.erpDocuments && <a href="#erp-documents-title">{en ? 'Open documents' : 'Zu den Dokumenten'} <ArrowRight size={16} aria-hidden/></a>}
+        </div>}
+      </div>
       {session.signedIn && <div className="workspace-account">
-        <small>{company.erpProspectAccess ? (locale === 'en' ? 'Prospect account' : 'Interessentenkonto') : t('Kundenkonto')}</small>
         {session.email && !session.presentationSession && <small title={session.email}>{session.email}</small>}
-        <button className="text-button" onClick={logout}>{t("Abmelden")}</button>
+        <button className="text-button" onClick={logout}><LogOut size={15} aria-hidden/>{t('Abmelden')}</button>
       </div>}
-    </div>
+    </header>
+    {session.signedIn && !cursor && next?.appointment && <section className="operations-next account-next">
+      <p className="eyebrow"><CalendarDays size={17} aria-hidden/>{en ? 'Next appointment on this page' : 'Nächster Termin auf dieser Seite'}</p>
+      <h2>{next.title}</h2><time dateTime={next.appointment.startsAt}>{date(next.appointment.startsAt)}</time>
+      <a href={base + '/anfragen/' + next.id + '?ansicht=konto'}>{en ? 'View appointment' : 'Termin ansehen'} <ArrowRight size={16} aria-hidden/></a>
+    </section>}
     {!session.signedIn ? <Panel><div className="account-empty"><UserRound aria-hidden/><h2>{t("In dein Kundenkonto einloggen")}</h2>
       <p>{t("Nach der Anmeldung siehst du deine bestätigten Anfragen und Nachrichten.")}</p>
       <a className="primary" href={loginLink}>{t("Anmelden")}</a>
       {company.erpSelfRegistration && <a href={base + '/kundenregistrierung'}>{locale === 'en'
         ? 'Request access as an existing customer' : 'Zugang als Bestandskunde beantragen'}</a>}</div></Panel>
       : <Panel>
-        <div className="section-line"><h2>{t("Deine Servicevorgänge")}</h2>{intakeAvailable && <a href={base + '?anfrage=neu'}>{t("Neue Anfrage")}</a>}</div>
+        <div className="section-line"><h2>{prospect ? en ? 'Your first requests' : 'Deine Erstanfragen' : t('Deine Servicevorgänge')}</h2></div>
         <Notice text={requests.error}/>
-        {!requests.data && !requests.error && <p role="status">{t("Anfragen werden geladen …")}</p>}
+        {!requests.data && !requests.error && <LoadingState label={t('Anfragen werden geladen …')}/>}
         {requests.data?.items.length === 0 && <div className="account-empty"><ClipboardList aria-hidden/>
           <h3>{t("Hier erscheinen deine bestätigten Anfragen")}</h3><p>{t("Wähle einen Service, um eine neue Anfrage zu stellen.")}</p>
           <a href={base + '#services'} className="primary">{t("Services entdecken")}</a></div>}
@@ -388,7 +408,10 @@ function Account({ company, session, loginLink, logout, intakeAvailable }: { com
           <li key={row.id}><a className="request-card" href={base + '/anfragen/' + row.id + '?ansicht=konto'}>
             <div><small>{row.serviceCategory && t(row.serviceLabel ?? row.serviceCategory)}</small><strong>{row.title}</strong>
               <small>{row.appointment ? t('Termin:') + ' ' + date(row.appointment.startsAt) : date(row.createdAt)}</small></div>
-            <Badge state={row.state}/>
+            {prospect && row.prospectState
+              ? <span className="badge">{prospectLabel(row.prospectState, en)}</span>
+              : <Badge state={row.state}/>}
+            <ChevronRight className="account-request-arrow" size={18} aria-hidden/>
           </a></li>)}</ul>}
         {requests.data?.nextCursor && <button onClick={() => setCursor(requests.data!.nextCursor!)}>{t("Weitere Anfragen")}</button>}
         {cursor && <button onClick={() => setCursor('')}>{t("Zur ersten Seite")}</button>}
@@ -404,7 +427,7 @@ function Account({ company, session, loginLink, logout, intakeAvailable }: { com
         <a className="text-link" href={sessionUrl(api + '/privacy/request-export')} download>{t('Anfragedaten herunterladen')}</a>
       </Panel>
     </>}
-  </>;
+  </div>;
 }
 
 const documentQueueLinks = {
@@ -466,26 +489,52 @@ function Dashboard({ company, session, portal }: { company: Company; session: Se
   if (!session.signedIn) return <Panel><h1>{isCompany ? t("Servicebetrieb") : t("Technik")}</h1><p>{t("Melden Sie sich mit Ihrem Arbeitskonto an.")}</p>
     <a href={login + '&mode=workforce'} className="primary">{t("Anmelden")}</a></Panel>;
   if (!allowed) return <Panel><h1>{t("Zugang zum Arbeitsbereich")}</h1><Notice text={t("Ihr Konto hat keinen Zugriff auf diesen Bereich.")}/></Panel>;
+  const currentRequests = list.data?.items;
+  const title = erp && erpSection ? tr(erpSection.name, erpSection.english) : t(isCompany ? ({
+    overview: 'Serviceübersicht', dispatch: 'Disposition', requests: 'Servicevorgänge', technicians: 'Techniker',
+    register: 'Kunden und Anlagen', team: 'Team und Rechte', integrations: 'Integrationen', conversations: 'Unternehmenschat',
+  } as Record<string, string>)[section] ?? workspaceMenus.company.find(item => item.id === section)?.name ?? 'Servicebetrieb'
+    : ({requests: 'Meine Einsätze', schedule: 'Tagesplan', conversations: 'Teamchat'} as Record<string, string>)[section] ?? 'Technik');
+  const pending = currentRequests?.filter(row => !['completed', 'cancelled'].includes(row.state)) ?? [];
+  const upcoming = pending.filter(row => row.appointment && Date.parse(row.appointment.startsAt) >= Date.now())
+    .sort((a, b) => Date.parse(a.appointment!.startsAt) - Date.parse(b.appointment!.startsAt));
+  const next = upcoming[0];
+  const summaryAvailable = companyOverview && !erp && currentRequests && !cursor && !query && !activeQueue && !priority;
   return <>
-    <div className="workspace-heading"><p className="eyebrow">{company.portalAppearance?.name ?? company.name}</p>
-      <h1>{erp && erpSection ? tr(erpSection.name, erpSection.english) : textFor(lang, isCompany ? ({
-        overview: 'Serviceübersicht', dispatch: 'Disposition', requests: 'Servicevorgänge', technicians: 'Techniker',
-        register: 'Kunden und Anlagen', team: 'Team und Rechte', integrations: 'Integrationen', conversations: 'Unternehmenschat',
-      } as Record<string,string>)[section] || t("Servicebetrieb")
-        : ({ requests: 'Meine Einsätze', schedule: 'Tagesplan', conversations: 'Teamchat' } as Record<string,string>)[section] || t("Technik"))}</h1>
-
-    </div>
-    {erp && companyOverview && <section className="panel erp-overview" aria-label={tr('Kundenportal', 'Customer portal')}>
-      <div><h2>{tr('Kundenportal', 'Customer portal')}</h2>
-        <p>{tr('Anfragen entgegennehmen, Kontakte verwalten und den ERP-Abgleich prüfen.',
-          'Receive requests, manage contacts and review ERP synchronization.')}</p></div>
-      <div className="company-workspace-links">
-        <a className="primary" href={base}>{tr('Kundenportal öffnen', 'Open customer portal')}</a>
-        {company.erpPortalEditing && <a href={base + '/betrieb#portal'}>{tr('Portal gestalten', 'Edit portal appearance')}</a>}
-        {company.erpManageCustomers && <a href={base + '/betrieb#customers'}>{tr('Kontakte verwalten', 'Manage contacts')}</a>}
-        {company.integrationsAvailable && <a href={base + '/betrieb#integrations'}>{tr('ERP-Status prüfen', 'Review ERP status')}</a>}
+    <PageHeading title={title}
+      context={erp ? 'ZIEMER ERP Edition' : isCompany ? 'Standalone Edition' : tr('Technik', 'Field service')}
+      description={companyOverview ? erp ? tr('Das Portal ist das Postfach, das ERP der Arbeitsplatz.', 'The portal is the inbox. The ERP is where your team works.')
+        : tr('Vorgänge prüfen, Einsätze planen und Berichte freigeben.', 'Review requests, plan jobs and publish reports.') : undefined}
+      actions={companyOverview && !erp && company.dispatchAvailable && <a className="primary" href={base + '/betrieb#dispatch'}>
+        <CalendarDays size={18} aria-hidden/>{tr('Disposition öffnen', 'Open dispatch')}</a>}/>
+    {summaryAvailable && <div className="operations-summary">
+      <div>
+        <MetricStrip label={tr('Kennzahlen für die geladenen Vorgänge', 'Metrics for the loaded requests')} metrics={[
+          {label: tr('Offene Vorgänge', 'Open requests'), value: pending.length, icon: ClipboardList},
+          {label: tr('Kommende Termine', 'Upcoming appointments'), value: upcoming.length, icon: CalendarDays},
+          {label: tr('Erledigt', 'Completed'), value: currentRequests.filter(row => row.state === 'completed').length, icon: CheckCircle2, tone: 'green'},
+        ]}/>
+        <p className="operations-scope">{tr('Erste Seite der Vorgangsliste', 'First page of the request list')} · {currentRequests.length} {tr('Vorgänge', 'requests')}</p>
       </div>
-    </section>}
+      {next?.appointment && <section className="operations-next">
+        <p className="eyebrow"><CalendarDays size={17} aria-hidden/>{tr('Nächster geladener Termin', 'Next appointment on this page')}</p>
+        <h2>{next.title}</h2><time dateTime={next.appointment.startsAt}>{date(next.appointment.startsAt)}</time>
+        <a href={detailPath(next)}>{tr('Vorgang öffnen', 'Open request')} <ArrowRight size={17} aria-hidden/></a>
+      </section>}
+    </div>}
+    {erp && companyOverview && <>
+      <section className="panel erp-overview" aria-label={tr('Kundenportal', 'Customer portal')}>
+        <div><h2>{tr('Kundenportal', 'Customer portal')}</h2>
+          <p>{tr('Verwalten Sie Ansprechpartner, Anfragethemen und den Status eingehender Anfragen.',
+            'Manage contacts, request topics and the status of incoming requests.')}</p></div>
+        <div className="company-workspace-links">
+          <a className="primary" href={base}>{tr('Kundenportal öffnen', 'Open customer portal')} <ArrowRight size={16} aria-hidden/></a>
+          {company.erpPortalEditing && <a href={base + '/betrieb#portal'}>{tr('Portal gestalten', 'Edit portal appearance')}</a>}
+          {company.erpManageCustomers && <a href={base + '/betrieb#customers'}>{tr('Kontakte verwalten', 'Manage contacts')}</a>}
+        </div>
+      </section>
+      {company.integrationsAvailable && company.role === 'admin' && <ErpSyncStatus summary/>}
+    </>}
     {erp && section === 'portal' && company.erpPortalEditing && <ErpPortalEditor api={api} token={session.csrfToken} slug={company.slug}/>}
     {erp && section === 'customers' && company.erpManageCustomers && <ErpCustomerManagement api={api} session={session}/>}
     {showToday && <DispatchCalendar api={api} csrfToken={session.csrfToken} technician todayOnly
@@ -545,7 +594,7 @@ function Dashboard({ company, session, portal }: { company: Company; session: Se
         </select></label>
       </form>
       <Notice text={list.error}/>
-      {!list.data && !list.error && <p role="status">{t("Vorgänge werden geladen …")}</p>}
+      {!list.data && !list.error && <LoadingState label={t('Vorgänge werden geladen …')}/>}
       {list.data && visible.length === 0 && <p className="muted">{query || filter ? t("Keine passenden Vorgänge gefunden.") : t("Hier gibt es noch keine Vorgänge.")}</p>}
       {isCompany ? visible.length > 0 && <div className="request-table-wrap" role="region" aria-label={t('Servicevorgänge')} tabIndex={0}>
         <table className="request-table">
@@ -553,9 +602,9 @@ function Dashboard({ company, session, portal }: { company: Company; session: Se
         <tbody>{visible.map(row => <tr key={row.id} data-priority={row.priority || 'normal'}><th scope="row"><a href={detailPath(row)}>{row.title}</a>
           <small>{row.serviceCategory ? t(row.serviceLabel ?? row.serviceCategory) : date(row.createdAt)}</small>
           {row.prospectState && <small>{tr('Interessent', 'Prospect')} · {prospectLabel(row.prospectState, lang === 'en')}</small>}</th>
-          <td><Badge state={row.state}/>{row.priority && row.priority !== 'normal' &&
+          <td data-label={t('Status')}><Badge state={row.state}/>{row.priority && row.priority !== 'normal' &&
             <small className={'request-priority priority-' + row.priority}>{t('Priorität')} · {t(priorityLabels[row.priority])}</small>}</td>
-          <td>{erp ? date(row.createdAt) : row.appointment ? date(row.appointment.startsAt) : t("Offen")}</td></tr>)}</tbody>
+          <td data-label={erp ? tr('Eingegangen', 'Received') : t('Termin')}>{erp ? date(row.createdAt) : row.appointment ? date(row.appointment.startsAt) : t("Offen")}</td></tr>)}</tbody>
       </table></div> : <ul className="request-cards technician-cards">{visible.map(row => <li key={row.id}>
         <a className="request-card" href={detailPath(row)}><div><strong>{row.title}</strong>
           <small>{row.appointment ? date(row.appointment.startsAt) : t("Noch kein Termin")}</small></div><Badge state={row.state}/></a>
@@ -613,7 +662,7 @@ function ErpPortalPolicies({ company }: { company: Company }) {
   </section>;
 }
 
-function ErpSyncStatus() {
+function ErpSyncStatus({ summary = false }: { summary?: boolean }) {
   const {t, locale} = useOwnerLocale();
   const en = locale === 'en';
   const [revision, refresh] = useState(0);
@@ -624,20 +673,24 @@ function ErpSyncStatus() {
   const data = result.data;
   return <section className="panel" aria-labelledby="erp-sync-title">
     <div className="section-line"><h2 id="erp-sync-title">{en ? 'ERP synchronization' : 'ERP-Synchronisierung'}</h2>
-      <button className="text-button" onClick={() => refresh(value => value + 1)}>{t('Aktualisieren')}</button></div>
+      {summary ? <a href={base + '/betrieb#integrations'}>{en ? 'Connection details' : 'Verbindungsdetails'}</a>
+        : <button className="text-button" onClick={() => refresh(value => value + 1)}>{t('Aktualisieren')}</button>}</div>
     <Notice text={result.error}/>
+    {!data && !result.error && <LoadingState label={en ? 'Loading connection status…' : 'Verbindungsstatus wird geladen …'}/>}
     {data && <>
       {!data.mapped && <p className="muted">{en ? 'This portal has no ERP tenant mapping.' : 'Dieses Portal hat keine ERP-Mandantenzuordnung.'}</p>}
       <p>{en ? 'Last successful synchronization' : 'Letzte erfolgreiche Synchronisierung'}{' · '}
         <strong>{data.lastSuccessAt ? date(data.lastSuccessAt) : en ? 'None yet' : 'Noch keine'}</strong></p>
-      <dl className="workspace-metrics outbound-delivery-metrics">
-        <div><dt>{en ? 'Customers' : 'Kunden'}</dt><dd>{data.customers}</dd></div>
-        <div><dt>{en ? 'Contacts' : 'Kontakte'}</dt><dd>{data.contacts}</dd></div>
-        <div><dt>{en ? 'Pending requests' : 'Offene Übertragungen'}</dt><dd>{data.pending}</dd></div>
-        <div><dt>{en ? 'Acknowledged requests' : 'Bestätigte Übertragungen'}</dt><dd>{data.acknowledged}</dd></div>
-        <div><dt>{en ? 'Failed deliveries' : 'Fehlgeschlagene Übertragungen'}</dt><dd>{data.failedDeliveries}</dd></div>
-        <div><dt>{en ? 'Failed operations' : 'Fehlgeschlagene Vorgänge'}</dt><dd>{data.failedOperations}</dd></div>
-      </dl>
+      <MetricStrip label={en ? 'Synchronization overview' : 'Synchronisierung im Überblick'} metrics={[
+        {label: en ? 'Pending requests' : 'Offene Übertragungen', value: data.pending, icon: ClipboardList},
+        {label: en ? 'Acknowledged requests' : 'Bestätigte Übertragungen', value: data.acknowledged, icon: CheckCircle2, tone: 'green'},
+        {label: en ? 'Failed deliveries' : 'Fehlgeschlagene Übertragungen', value: data.failedDeliveries, icon: Activity, tone: 'amber'},
+        {label: en ? 'Failed operations' : 'Fehlgeschlagene Vorgänge', value: data.failedOperations, icon: ShieldCheck, tone: 'amber'},
+        ...(!summary ? [
+          {label: en ? 'Customers' : 'Kunden', value: data.customers, icon: Building2},
+          {label: en ? 'Contacts' : 'Kontakte', value: data.contacts, icon: UsersRound},
+        ] : []),
+      ]}/>
       {data.lastFailureCode && data.lastFailureAt && <p className="muted">{en ? 'Last failure' : 'Letzter Fehler'}{' · '}
         {data.lastFailureCode}{' · '}{date(data.lastFailureAt)}</p>}
     </>}
@@ -783,7 +836,7 @@ function RequestDetail({ session, id, portal, company, canCheckAvailability }: {
   const row = detail.data;
   if (!session.signedIn) return <Panel><h1>{t("Servicevorgang")}</h1>
     <a href={portal === 'customer' ? login : login + '&mode=workforce'}>{t("Anmelden")}</a></Panel>;
-  if (!row) return <Panel>{detail.error ? <Notice text={detail.error}/> : <p role="status">{t("Vorgang wird geladen …")}</p>}</Panel>;
+  if (!row) return <Panel>{detail.error ? <Notice text={detail.error}/> : <LoadingState label={t('Vorgang wird geladen …')}/>}</Panel>;
 
   // Permissions are provided by the request API; never synthesize missing actions in the UI.
   const options: { id: RequestDetailTab; label: string; icon: typeof ClipboardList }[] = [
@@ -802,7 +855,7 @@ function RequestDetail({ session, id, portal, company, canCheckAvailability }: {
   const back = base + (portal === 'company' ? overviewQueue ? '/betrieb?queue=' + overviewQueue + '#overview' : '/betrieb#requests'
     : portal === 'technician' ? '/technik#requests' : '/konto');
   const recentHistory = row.history.slice(-4).reverse();
-  return <div className="request-workspace">
+  return <div className={'request-workspace request-for-' + portal}>
     <header className="request-workspace-header">
       <a className="request-workspace-back" href={back}><ArrowLeft size={17} aria-hidden/>{t("Zurück zu den Vorgängen")}</a>
       <div className="request-workspace-title-line">

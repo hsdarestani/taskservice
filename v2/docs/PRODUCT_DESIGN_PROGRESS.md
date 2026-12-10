@@ -31,6 +31,15 @@ The protected demo was verified previously at `ee0c1770b8ef9288b88a7193d965295bf
 - Workspace content uses fluid gutters and a capped reading area. Technician navigation stays at the bottom on phones. Role availability continues to use the established server and feature gates.
 - Existing dialog animation and reduced-motion behavior are reused. Existing user language and theme selection remain available.
 
+## Candidate implementation
+
+- The marketing site introduces both editions and retains the four product preview roles. The showroom has edition imagery, the existing MFA-gated role launch, and a stepped 10- or 25-minute presentation with progress and a resumable step.
+- The platform dashboard uses real directory totals, the edition distribution, system status and recent changes for listed portals. The directory preserves its server-side fixture and archive filters.
+- Standalone shows scoped operational counts and upcoming work from the loaded request page. ERP shows actual synchronization and delivery status, with a separate portal-focused overview.
+- Customer and prospect accounts have role-specific headers, visible next actions and distinct request status. ERP document controls retain the original authorized preview and download paths. Technician navigation and request detail receive mobile layout and touch-target updates.
+- The frontend build and all nine frontend access/theme/push tests passed on the foundations. A local Chromium/.NET/PostgreSQL run passed the initial commercial presenter, tenant isolation, and ERP document/registration browser checks. The expanded candidate needs a new verification run.
+- Existing hosted and local browser captures are source evidence for previews. Replace preview crops with the final candidate before shipping.
+
 ## Release and next checkpoint
 
 1. Build and verify local authenticated browser acceptance on disposable PostgreSQL.

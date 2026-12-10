@@ -3,7 +3,7 @@ import { useOwnerLocale, ownerText } from './ownerLocale';
 import { ThemeControl } from './ThemeControl';
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { ArrowRight, Camera, Check, CheckCircle2, ClipboardList, Grid2X2, Home, MapPin, Search, ShieldCheck, Zap, Plug, Lightbulb, Cable, ScanLine, Network, Sun, Wrench, UserRound, X } from 'lucide-react';
+import { ArrowRight, Camera, Check, CheckCircle2, ClipboardList, Grid2X2, Home, MapPin, Search, Zap, Plug, Lightbulb, Cable, ScanLine, Network, Sun, Wrench, UserRound, X } from 'lucide-react';
 import { photoBody, send } from './api';
 import { erpLogoUrl } from './ErpPortalEditor';
 import { companyLogoUrl } from './CompanyLogoEditor';
@@ -65,7 +65,7 @@ export function CustomerHeader({ base, company, onRequest, query, onQuery }: {
         </label>}
         <ThemeControl/><LanguageControl/>
         <nav aria-label={t("Kundenmenü")} className="customer-links">
-          <a href={base + '#services'}>Services</a><a href={base + '/konto'}>{t("Mein Konto")}</a>
+          <a href={base + '#services'}>{locale === 'en' ? 'Services' : 'Leistungen'}</a><a href={base + '/konto'}>{t("Mein Konto")}</a>
           {onRequest && <button type="button" className="primary" onClick={onRequest}>{t("Anfrage stellen")}</button>}
         </nav>
       </div>
@@ -76,10 +76,10 @@ export function CustomerHeader({ base, company, onRequest, query, onQuery }: {
 export function CustomerNav({ base, account = false, allowRequest, onRequest }: {
   base: string; account?: boolean; allowRequest: boolean; onRequest?: () => void;
 }) {
-  const {t} = useOwnerLocale();
+  const {t, locale} = useOwnerLocale();
   return <nav className="consumer-nav" aria-label={t("Mobile Kundennavigation")}>
     <a href={base} aria-current={account ? undefined : 'page'}><Home aria-hidden/>{t("Startseite")}</a>
-    <a href={base + '#services'}><Grid2X2 aria-hidden/>Services</a>
+    <a href={base + '#services'}><Grid2X2 aria-hidden/>{locale === 'en' ? 'Services' : 'Leistungen'}</a>
     {allowRequest && (onRequest
       ? <button type="button" onClick={onRequest}><ClipboardList aria-hidden/>{t("Neue Anfrage")}</button>
       : <a href={base + '?anfrage=neu#services'}><ClipboardList aria-hidden/>{t("Neue Anfrage")}</a>)}
@@ -131,7 +131,7 @@ export function CustomerHome({ base, api, company, session, categories, catalogE
       history.replaceState(null, '', location.pathname + location.hash);
     setRequest(null);
   }
-  return <div className={'consumer' + (erp ? ' consumer-erp' : '')}>
+  return <div className={'consumer' + (erp ? ' consumer-erp' : '') + (prospect ? ' consumer-prospect' : '')}>
     <CustomerHeader base={base} company={company} onRequest={accepting ? start : undefined} query={query} onQuery={setQuery}/>
     <main id="inhalt" className="consumer-main" tabIndex={-1}>
       <section className="discovery" aria-labelledby="services-title">
@@ -144,8 +144,10 @@ export function CustomerHome({ base, api, company, session, categories, catalogE
               {accepting && <button className="primary" type="button" onClick={start}>{t("Anfrage erstellen")}</button>}
               <a className="discovery-explore-link" href={erp ? base + '/konto' : '#services'}>{erp ? <UserRound size={17} aria-hidden/> : <Grid2X2 size={17} aria-hidden/>} {t(erp ? "Mein Konto" : "Services entdecken")}</a>
             </div>
-            {!erp && <div className="discovery-trust"><span><CheckCircle2 size={16} aria-hidden/> {t("Unkompliziert")}</span>
-              <span><ShieldCheck size={16} aria-hidden/> {t("Direkt zum Servicebetrieb")}</span></div>}
+            {erp && company.erpSelfRegistration && !session.signedIn &&
+              <a className="discovery-registration" href={base + '/kundenregistrierung'}>
+                {en ? 'Request existing-customer access' : 'Zugang als Bestandskunde beantragen'} <ArrowRight size={16} aria-hidden/>
+              </a>}
           </div>
           <div className="discovery-hero-image"><img src="/services/electric-hero-800.webp" srcSet="/services/electric-hero-800.webp 800w, /services/electric-hero-1600.webp 1600w" sizes="(max-width: 760px) 100vw, (max-width: 1320px) 50vw, 660px" alt="" width="1600" height="1067" fetchPriority="high" decoding="async"/>
             <a className="discovery-hero-image-note" href={base + '/konto'}><CheckCircle2 size={20} aria-hidden/>
@@ -175,7 +177,10 @@ export function CustomerHome({ base, api, company, session, categories, catalogE
         </div>
       </section>
       <section className="customer-benefits" aria-label={t("So funktioniert deine Anfrage")}>
-        <div><Check aria-hidden/><strong>{t("Direkt anfragen")}</strong><p>{erp ? en ? 'Sign in with your customer account.' : 'Melde dich mit deinem Kundenkonto an.' : session.native ? t("Starte mit einem Demo-Kundenkonto.") : t("Starte als Gast, auch ohne Kundenkonto.")}</p></div>
+        <div><Check aria-hidden/><strong>{t("Direkt anfragen")}</strong><p>{prospect ? en ? 'Send your first request and confirm your email address.' : 'Sende deine erste Anfrage und bestätige deine E-Mail-Adresse.'
+          : erp ? en ? 'Sign in with your customer account.' : 'Melde dich mit deinem Kundenkonto an.'
+          : session.native ? session.demo ? t('Starte mit einem Demo-Kundenkonto.') : en ? 'Sign in to your customer account.' : 'Melde dich in deinem Kundenkonto an.'
+          : t('Starte als Gast, auch ohne Kundenkonto.')}</p></div>
         <div><Camera aria-hidden/><strong>{t("Fotos hinzufügen")}</strong><p>{t("Zeige dem Servicebetrieb, worum es geht.")}</p></div>
         <div><ClipboardList aria-hidden/><strong>{t("Anfragen im Blick")}</strong><p>{erp ? en ? 'Track status and replies in your account.' : 'Verfolge Status und Antworten im Kundenkonto.' : t("Verfolge Termine und Nachrichten im Kundenkonto.")}</p></div>
       </section>

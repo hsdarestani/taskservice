@@ -5,6 +5,7 @@ import {
   History, LayoutDashboard, MapPin, Palette, Plug, Plus, Search, Settings, ShieldCheck, UsersRound,
 } from 'lucide-react';
 import { send, type Session } from './api';
+import { LoadingState, MetricStrip, PageHeading } from './ProductUI';
 import { Branches } from './Branches';
 import { CompanyDomains } from './CompanyDomains';
 import { CompanyEdition } from './CompanyEdition';
@@ -24,7 +25,7 @@ export type PlatformCompany = {
 };
 type Overview = {
   items: PlatformCompany[]; nextCursor?: string; erpRegistrationEnabled?: boolean;
-  totals?: { portals: number; active: number; suspended: number; erp: number };
+  totals?: { portals: number; active: number; suspended: number; erp: number } | null;
 };
 type AuditEntry = { id: string; slug: string; action: string; reason?: string; recordedAt: string };
 const platformApi = '/api/v1/platform';
@@ -80,8 +81,13 @@ export function Platform({ session, section }: { session: Session; section: stri
     erp: [en ? 'ERP connections' : 'ERP-Verbindungen', en ? 'Manage installations and portal mappings.' : 'Installationen registrieren und ihre Portalzuordnungen prüfen.'],
   };
   const [title, description] = headings[section] ?? headings.overview;
+  const totals = overview.data?.totals;
+  const counts = new Intl.NumberFormat(en ? 'en-GB' : 'de-DE');
+  const label = (de: string, english: string) => en ? english : de;
   return <div className="platform-experience">
-    <div className="workspace-heading"><h1>{t(title)}</h1><p>{t(description)}</p></div>
+    <PageHeading title={t(title)} description={t(description)}
+      actions={section === 'overview' && <a className="primary" href="/plattform?neu=1#companies">
+        <Plus size={19} aria-hidden/>{t('Neues Unternehmen')}</a>}/>
     {section === 'companies' && <CompanyDirectory session={session}/>}
     {section === 'features' && <PolicyCenter csrfToken={session.csrfToken}/>}
     {section === 'audit' && <AuditLog/>}
@@ -94,16 +100,16 @@ export function Platform({ session, section }: { session: Session; section: stri
     </>}
     {section === 'overview' && <>
       <Notice text={overview.error}/>
-      {!overview.data && !overview.error && <p role="status">{t('Unternehmen werden geladen …')}</p>}
+      {!overview.data && !overview.error && <LoadingState label={t('Unternehmen werden geladen …')}/>}
+      {totals && <MetricStrip label={label('Portalbestand', 'Portal totals')} metrics={[
+        { label: label('Portale im Verzeichnis', 'Portals in directory'), value: counts.format(totals.portals), icon: Building2, tone: 'neutral' },
+        { label: label('Aktive Portale', 'Active portals'), value: counts.format(totals.active), icon: Activity, tone: 'green' },
+        { label: label('Gesperrte Portale', 'Suspended portals'), value: counts.format(totals.suspended), icon: ShieldCheck, tone: 'amber' },
+        { label: label('ERP-Portale', 'ERP portals'), value: counts.format(totals.erp), icon: Plug },
+      ]}/>}
       {overview.data && <>
-        <div className="workspace-metrics" aria-label={en ? 'Portal totals' : 'Portalbestand'}>
-          <div><Building2 aria-hidden/><span>{en ? 'Portals in directory' : 'Portale im Verzeichnis'}</span><strong>{overview.data.totals?.portals ?? 0}</strong></div>
-          <div><Activity aria-hidden/><span>{en ? 'Active portals' : 'Aktive Portale'}</span><strong>{overview.data.totals?.active ?? 0}</strong></div>
-          <div><ShieldCheck aria-hidden/><span>{en ? 'Suspended portals' : 'Gesperrte Portale'}</span><strong>{overview.data.totals?.suspended ?? 0}</strong></div>
-          <div><Plug aria-hidden/><span>ERP-Portale</span><strong>{overview.data.totals?.erp ?? 0}</strong></div>
-        </div>
         <div className="platform-overview-grid">
-          <Panel><div className="section-line"><h2>{en ? 'Portals' : 'Unternehmensportale'}</h2><a href={directory}>{t('Alle verwalten')}</a></div>
+          <Panel><div className="section-line"><h2>{en ? 'Companies in the directory' : 'Unternehmensportale'}</h2><a href={directory}>{t('Alle verwalten')}</a></div>
             <div className="platform-quick-list">{overview.data.items.map(item => <a className="platform-quick-row" key={item.slug} href={companyLocation(item.slug)}>
               <span className="company-avatar" aria-hidden>{item.name.slice(0, 1).toUpperCase()}</span>
               <span className="company-record-info"><strong>{item.name}</strong><small>{editionLabel(item)}</small></span>
@@ -111,6 +117,13 @@ export function Platform({ session, section }: { session: Session; section: stri
             </a>)}</div>
             {overview.data.items.length === 0 && <p>{t('Noch keine Unternehmen angelegt.')}</p>}
           </Panel>
+          <div className="platform-side">
+          {totals && <section className="panel platform-edition-summary">
+            <h2>{label('Editionen im Verzeichnis', 'Editions in the directory')}</h2>
+            <meter min={0} max={totals.portals} value={totals.erp} aria-label={label('Anteil der ERP-Portale', 'ERP share of portals')}/>
+            <dl><div><dt>Standalone</dt><dd>{counts.format(totals.portals - totals.erp)}</dd></div>
+              <div><dt>ZIEMER ERP</dt><dd>{counts.format(totals.erp)}</dd></div></dl>
+          </section>}
           <Panel><h2>{en ? 'Platform settings' : 'Plattform verwalten'}</h2>
             <div className="platform-quick-actions">
               <a href={directory}><Building2 size={18} aria-hidden/>{t('Unternehmen verwalten')}<ChevronRight size={16} aria-hidden/></a>
@@ -119,7 +132,9 @@ export function Platform({ session, section }: { session: Session; section: stri
               <a href="/plattform#audit"><History size={18} aria-hidden/>{t('Änderungen prüfen')}<ChevronRight size={16} aria-hidden/></a>
             </div>
           </Panel>
+          </div>
         </div>
+        {!!overview.data.items.length && <AuditLog previewSlugs={overview.data.items.map(item => item.slug)}/>}
       </>}
       <PlatformSystemStatus api={platformApi}/>
     </>}
@@ -147,7 +162,7 @@ function CompanyDirectory({ session }: { session: Session }) {
   const resetPage = () => setPages(['']);
   const filtered = search || lifecycle || edition || internal || archived;
   return <>
-    <details className="panel platform-create">
+    <details className="panel platform-create" open={new URLSearchParams(location.search).has('neu') || undefined}>
       <summary><span><Plus size={20} aria-hidden/><span role="heading" aria-level={2}>{t('Neues Unternehmen')}</span></span><ChevronRight size={18} aria-hidden/></summary>
       <CompanyEditor session={session} refresh={() => {}} onCreated={company => location.assign(companyLocation(company.slug, 'zugang', true))}/>
     </details>
@@ -182,7 +197,11 @@ function CompanyDirectory({ session }: { session: Session }) {
       <Notice text={results.error}/>
       {!results.data && !results.error && <p role="status">{t('Unternehmen werden geladen …')}</p>}
       {results.data?.items.length === 0 && <p role="status">{t(filtered ? 'Keine passenden Unternehmen gefunden.' : 'Es wurden noch keine Unternehmen angelegt.')}</p>}
-      {!!results.data?.items.length && <ul className="platform-directory">
+      {!!results.data?.items.length && <div className="platform-directory-wrap">
+        <div className="platform-directory-heading" aria-hidden="true">
+          <span>{t('Unternehmen')}</span><span>Edition</span><span>{t('Portalstatus')}</span>
+        </div>
+        <ul className="platform-directory" aria-label={t('Unternehmen')}>
         {results.data.items.map(item => <li key={item.slug}>
           <a href={companyLocation(item.slug)}>
             <span className="company-avatar" aria-hidden>{item.name.slice(0, 1).toUpperCase()}</span>
@@ -192,7 +211,7 @@ function CompanyDirectory({ session }: { session: Session }) {
             <ChevronRight size={19} aria-hidden/>
           </a>
         </li>)}
-      </ul>}
+      </ul></div>}
       <div className="platform-pagination">
         {pages.length > 1 && <button type="button" onClick={() => setPages(previous => previous.slice(0, -1))}>{en ? 'Previous page' : 'Vorherige Seite'}</button>}
         {results.data?.nextCursor && <button type="button" onClick={() => setPages(previous => [...previous, results.data!.nextCursor!])}>{t('Weitere Unternehmen')}</button>}
@@ -319,7 +338,7 @@ function CompanyDetail({ slug, query, session }: { slug: string; query: URLSearc
   </div>;
 }
 
-function AuditLog({ slug }: { slug?: string }) {
+function AuditLog({ slug, previewSlugs }: { slug?: string; previewSlugs?: string[] }) {
   const { t, locale } = useOwnerLocale();
   const [cursor, setCursor] = useState<{ id: string; before: string }>();
   const params = new URLSearchParams();
@@ -329,15 +348,19 @@ function AuditLog({ slug }: { slug?: string }) {
     platformApi + '/audit' + (params.size ? '?' + params : ''));
   const time = new Intl.DateTimeFormat(locale === 'en' ? 'en-GB' : 'de-DE',
     { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/Berlin' });
-  return <Panel><h2>{t('Änderungsprotokoll')}</h2><Notice text={audit.error}/>
-    {!audit.data && !audit.error && <p role="status">{t('Wird geladen …')}</p>}
-    {audit.data?.items.length === 0 && <p>{t('Es sind noch keine Änderungen erfasst.')}</p>}
-    {!!audit.data?.items.length && <ul className="rows">{audit.data.items.map(row => <li key={row.id}>
+  const items = previewSlugs ? audit.data?.items.filter(row => previewSlugs.includes(row.slug)).slice(0, 4) : audit.data?.items;
+  return <Panel><div className="section-line">
+    <h2>{previewSlugs ? locale === 'en' ? 'Recent changes to listed portals' : 'Letzte Änderungen der angezeigten Portale' : t('Änderungsprotokoll')}</h2>
+    {previewSlugs && <a href="/plattform#audit">{t('Änderungsprotokoll')}</a>}
+    </div><Notice text={audit.error}/>
+    {!audit.data && !audit.error && <LoadingState label={t('Wird geladen …')}/>}
+    {items?.length === 0 && <p>{t('Es sind noch keine Änderungen erfasst.')}</p>}
+    {!!items?.length && <ul className="rows">{items.map(row => <li key={row.id}>
       <span><strong>{t(platformAction[row.action] ?? row.action)}</strong>{!slug && <small>{row.slug}</small>}
-        {row.reason && <small>{row.reason}</small>}</span>
+        {!previewSlugs && row.reason && <small>{row.reason}</small>}</span>
       <time dateTime={row.recordedAt}>{time.format(new Date(row.recordedAt))}</time>
     </li>)}</ul>}
-    {audit.data?.next && <button type="button" onClick={() => setCursor(audit.data!.next)}>{t('Ältere Änderungen')}</button>}
+    {!previewSlugs && audit.data?.next && <button type="button" onClick={() => setCursor(audit.data!.next)}>{t('Ältere Änderungen')}</button>}
     {cursor && <button type="button" onClick={() => setCursor(undefined)}>{t('Neueste Änderungen')}</button>}
   </Panel>;
 }

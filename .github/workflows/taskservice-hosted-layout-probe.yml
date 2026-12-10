@@ -1,0 +1,94 @@
+name: TaskService hosted showroom layout diagnosis
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/taskservice-hosted-layout-probe.yml'
+permissions:
+  contents: read
+jobs:
+  diagnose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: |
+          python -m pip install 'playwright==1.62.0'
+          python -m playwright install --with-deps chromium
+      - name: Measure deployed layout without privileged access or writes
+        run: |
+          python - <<'PY'
+          import json, pathlib
+          from playwright.sync_api import sync_playwright, expect
+          origin = "https://taskservice.smarbiz.sbs"
+          output = pathlib.Path("layout-evidence")
+          output.mkdir()
+          roles = ["standalone-admin", "standalone-technician", "standalone-customer",
+                   "erp-admin", "erp-customer", "erp-prospect"]
+          measure = """() => {
+            const w = innerWidth;
+            const root = document.documentElement;
+            const nodes = [...document.querySelectorAll('body *')].map(e => {
+              const r = e.getBoundingClientRect(), c = getComputedStyle(e);
+              return {tag:e.tagName, cls:typeof e.className==='string'?e.className:'', id:e.id,
+                parent:e.parentElement?.className?.toString(), left:Math.round(r.left),
+                right:Math.round(r.right), width:Math.round(r.width),
+                scroll:e.scrollWidth, client:e.clientWidth, display:c.display,
+                position:c.position, overflow:c.overflowX, minWidth:c.minWidth,
+                maxWidth:c.maxWidth, whitespace:c.whiteSpace, columns:c.gridTemplateColumns,
+                font:c.fontFamily};
+            }).filter(e=>e.width>1&&e.right>w+1).sort((a,b)=>b.right-a.right).slice(0,20);
+            return {viewport:w,client:root.clientWidth,scroll:root.scrollWidth,
+                    body:document.body.scrollWidth,dpr:devicePixelRatio,
+                    fonts:document.fonts.status, mobile:matchMedia('(max-width:760px)').matches,nodes};
+          }"""
+          def mocked_presenter(route):
+              # Local presentation shape ONLY: no credential, no server request,
+              # no role launch and no privileged session is created.
+              assert route.request.method == "GET"
+              route.fulfill(json={"csrfToken":"browser-layout-fixture-only","roles":roles})
+          def report(page, label):
+              data = page.evaluate(measure)
+              print("LAYOUT", label, json.dumps(data, ensure_ascii=True), flush=True)
+              return data
+          with sync_playwright() as pw, pw.chromium.launch(timeout=20000) as browser:
+              for mode in ("public", "presenter-layout"):
+                  with browser.new_context(viewport={"width":1440,"height":1000},locale="de-DE",
+                      timezone_id="Europe/Berlin",reduced_motion="reduce") as context:
+                      page = context.new_page()
+                      page.set_default_timeout(12000)
+                      if mode == "presenter-layout":
+                          page.route("**/api/v1/platform/demo", mocked_presenter)
+                      page.goto(origin+"/demo",wait_until="domcontentloaded")
+                      expect(page.get_by_role("heading",name="TaskService live erleben")).to_be_visible()
+                      expect(page.locator("#erp .presentation-secondary").first).to_be_visible()
+                      if mode == "presenter-layout":
+                          expect(page.get_by_role("link",name="Plattformverwaltung öffnen")).to_be_visible()
+                          expect(page.locator(".presentation-roles button")).to_have_count(6)
+                      page.screenshot(path=output/f"{mode}-desktop.png",animations="disabled")
+                      for theme in ("light","dark"):
+                          page.get_by_label("Darstellung",exact=True).select_option(theme)
+                          expect(page.locator("html")).to_have_attribute("data-theme",theme)
+                          for width,height in ((1440,900),(390,844),(360,800),(768,1024)):
+                              page.set_viewport_size({"width":width,"height":height})
+                              page.evaluate("window.scrollTo({top:0,behavior:'instant'})")
+                              page.evaluate("document.fonts.ready")
+                              report(page,f"{mode}-{theme}-{width}-immediate")
+                              page.evaluate("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
+                              report(page,f"{mode}-{theme}-{width}-settled")
+                              page.screenshot(path=output/f"{mode}-{theme}-{width}.png",full_page=True,animations="disabled")
+                      page.set_viewport_size({"width":390,"height":844})
+                      page.reload()
+                      expect(page.get_by_role("heading",name="TaskService live erleben")).to_be_visible()
+                      if mode == "presenter-layout":
+                          expect(page.locator(".presentation-roles button")).to_have_count(6)
+                      page.evaluate("document.fonts.ready")
+                      report(page,f"{mode}-fresh-mobile")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: showroom-layout-evidence
+          path: layout-evidence/
+          retention-days: 7

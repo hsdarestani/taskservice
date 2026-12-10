@@ -8,11 +8,13 @@
   <ItemGroup>
     <InternalsVisibleTo Include="TaskService.Tests" />
     <PackageReference Include="Lib.Net.Http.WebPush" Version="3.3.1" />
-    <PackageReference Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" Version="10.0.15" />
-    <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.15" />
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" Version="10.0.16" />
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.16" />
+    <!-- IdentityModel still resolves a Bcl.Cryptography version affected by CVE-2026-128145. -->
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.0" />
     <PackageReference Include="PDFsharp-MigraDoc" Version="6.2.4" />
-    <PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.15" />
+    <PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.16" />
     <EmbeddedResource Include="Database/001_initial.sql" LogicalName="TaskService.Schema" />
     <EmbeddedResource Include="Database/002_reports.sql" LogicalName="TaskService.Reports" />
     <EmbeddedResource Include="Database/003_invoices.sql" LogicalName="TaskService.Invoices" />

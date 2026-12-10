@@ -70,7 +70,7 @@ public static partial class Endpoints
     }
 
     private static Task<IResult> SaveErpPortal(ServiceDb db, string slug, PortalAppearance appearance, HttpContext http,
-        IConfiguration config, CancellationToken ct) => EditErpPortal(db, slug, http, config, ct, row =>
+        IConfiguration config, CancellationToken ct) => EditErpPortal(db, slug, http, config, ct, (_, row) =>
     {
         var existing = DecodePortal(row.AppearanceJson)?.Topics ?? [];
         if (appearance.Topics is not { Length: <= 32 } topics ||
@@ -95,7 +95,7 @@ public static partial class Endpoints
     });
 
     private static Task<IResult> SaveErpPortalLogo(ServiceDb db, string slug, LogoCommand command, HttpContext http,
-        IConfiguration config, InvoiceScanner scanner, CancellationToken ct) => EditErpPortal(db, slug, http, config, ct, async row =>
+        IConfiguration config, InvoiceScanner scanner, CancellationToken ct) => EditErpPortal(db, slug, http, config, ct, async (_, row) =>
     {
         if (command is { Action: "publish", Content: not null })
         {
@@ -118,7 +118,7 @@ public static partial class Endpoints
     });
 
     private static async Task<IResult> EditErpPortal(ServiceDb db, string slug, HttpContext http, IConfiguration config,
-        CancellationToken ct, Func<ErpPortalRow, Task<IResult?>> apply)
+        CancellationToken ct, Func<Tenant, ErpPortalRow, Task<IResult?>> apply)
     {
         if (await FindTenant(db, slug, ct) is not { Company.Edition: Editions.Erp } tenant) return ApiProblem.NotFound();
         await using var tx = await db.ForTenant(tenant.Id, ct);
@@ -136,7 +136,7 @@ public static partial class Endpoints
             row = new(live.Id);
             db.Add(row);
         }
-        if (await apply(row) is { } error) return error;
+        if (await apply(live, row) is { } error) return error;
         row.Revision++;
         db.Audit.Add(new(live.Id, Guid.NewGuid(), actor.Key, "erp.portal.updated", live.Id, DateTimeOffset.UtcNow));
         await db.SaveChangesAsync(ct);

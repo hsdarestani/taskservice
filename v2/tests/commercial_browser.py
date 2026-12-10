@@ -63,6 +63,44 @@ with sync_playwright() as playwright:
     capture_matrix(page, output, "showroom")
     page.screenshot(path=output / "commercial-demo-presenter.png")
 
+    # The disposable native fixture has only Standalone roles. Exercise the
+    # hosted two-edition layout using browser-only metadata augmentation.
+    # No extra role is entered and no server permissions are changed.
+    def both_editions(route):
+        response = route.fetch()
+        assert response.ok
+        data = response.json()
+        data["erp"] = "erp-smoke-0123456789ab"
+        route.fulfill(response=response, json=data)
+
+    def six_role_layout(route):
+        response = route.fetch()
+        assert response.ok
+        data = response.json()
+        data["roles"] = sorted(set(data["roles"]) | {"erp-admin", "erp-customer", "erp-prospect"})
+        route.fulfill(response=response, json=data)
+
+    page.route("**/api/v1/demo", both_editions)
+    page.route("**/api/v1/platform/demo", six_role_layout)
+    page.reload()
+    expect(page.get_by_role("button", name="ERP-Unternehmensverwaltung öffnen", exact=True)).to_be_visible()
+    for mode in ("light", "dark"):
+        page.get_by_label("Darstellung", exact=True).select_option(mode)
+        expect(page.locator("html")).to_have_attribute("data-theme", mode)
+        for width in (360, 390):
+            page.set_viewport_size({"width": width, "height": 844})
+            page.evaluate("document.fonts.ready")
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), ("two-edition-showroom", mode, width)
+            assert page.get_by_role("button", name="ERP-Unternehmensverwaltung öffnen", exact=True).is_visible()
+            assert page.get_by_role("link", name="Registrierung für Bestandskunden", exact=False).is_visible()
+            page.screenshot(path=output / f"commercial-two-editions-{mode}-{width}.png", full_page=True, animations="disabled")
+    page.unroute("**/api/v1/demo", both_editions)
+    page.unroute("**/api/v1/platform/demo", six_role_layout)
+    page.set_viewport_size({"width": 1440, "height": 1000})
+    page.get_by_label("Darstellung", exact=True).select_option("light")
+    page.reload()
+    expect(page.get_by_role("button", name="Unternehmensverwaltung öffnen", exact=True)).to_be_visible()
+
     page.get_by_role("link", name="Plattformverwaltung öffnen").click()
     page.get_by_role("link", name="Unternehmen", exact=True).click()
     directory = page.locator(".platform-directory")

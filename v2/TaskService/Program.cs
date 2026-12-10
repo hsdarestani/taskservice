@@ -260,7 +260,7 @@ if (app.Configuration["Routing:DefaultTenantSlug"] is { Length: > 0 and <= 63 } 
     // The canonical root is the product website. Keep the existing default-tenant entry for
     // installed applications and notifications; verified tenant aliases retain their own root.
     app.MapGet("/service", async (ServiceDb db, CancellationToken ct) =>
-        await db.Tenants.AnyAsync(t => t.Active && t.Slug == defaultTenant, ct)
+        await db.ActiveTenants.AnyAsync(t => t.Slug == defaultTenant, ct)
             ? Results.Redirect("/unternehmen/" + Uri.EscapeDataString(defaultTenant))
             : Results.StatusCode(503));
 app.MapFallback("/api/{**path}", () => Results.NotFound());

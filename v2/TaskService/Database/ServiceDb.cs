@@ -82,6 +82,7 @@ public sealed partial class ServiceDb(DbContextOptions<ServiceDb> options) : DbC
         model.Entity<TenantDomainClaim>().ToTable("tenant_domain_claims").HasKey(x => x.Hostname);
         model.Entity<PushDevice>().ToTable("push_subscriptions").HasKey(x => new { x.TenantId, x.Id });
         ConfigureNativeIdentity(model);
+        ConfigureErpEdition(model);
         foreach (var entity in model.Model.GetEntityTypes())
         foreach (var property in entity.GetProperties())
             property.SetColumnName(NameBoundary().Replace(property.Name, "_$1").ToLowerInvariant());
@@ -95,6 +96,8 @@ public sealed record Tenant(Guid Id, string Slug, string Name, string Accent, bo
 {
     public int Revision { get; set; } = 1;
     public int? LogoVersion { get; set; }
+    public Guid CompanyId { get; set; }
+    public Company Company { get; set; } = null!;
     public string ServiceFormsJson { get; set; } = "{}";
     public string PlanCode { get; set; } = "custom";
     public string[] FeatureOverrides { get; set; } = [];

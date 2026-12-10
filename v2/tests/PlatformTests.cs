@@ -42,7 +42,7 @@ using Xunit.Abstractions;
 
 namespace TaskService.Tests;
 
-public sealed class PlatformTests(Lab lab, ITestOutputHelper output) : IClassFixture<Lab>
+public sealed partial class PlatformTests(Lab lab, ITestOutputHelper output) : IClassFixture<Lab>
 {
     [Fact]
     public async Task SyntheticOperationsRetainTenantBoundariesDuringConcurrentReads()

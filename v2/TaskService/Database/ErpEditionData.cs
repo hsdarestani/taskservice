@@ -1,0 +1,42 @@
+using Microsoft.EntityFrameworkCore;
+
+namespace TaskService.Database;
+
+public partial class ServiceDb
+{
+    public IQueryable<Tenant> ActiveTenants => Tenants.Where(x => x.Active && x.Company.Active);
+
+    private static void ConfigureErpEdition(ModelBuilder model)
+    {
+        model.Entity<Company>().ToTable("companies").HasKey(x => x.Id);
+        model.Entity<Tenant>().HasOne(x => x.Company).WithMany().HasForeignKey(x => x.CompanyId);
+        model.Entity<Tenant>().Navigation(x => x.Company).AutoInclude();
+
+        model.Entity<ErpInstallation>().ToTable("erp_installations").HasKey(x => x.Id);
+        model.Entity<ErpTenantLink>().ToTable("erp_tenant_links").HasKey(x => x.TenantId);
+        model.Entity<ErpCustomer>().ToTable("erp_customers").HasKey(x => new { x.TenantId, x.Id });
+        model.Entity<ErpContact>().ToTable("erp_contacts").HasKey(x => new { x.TenantId, x.CustomerId, x.Id });
+        model.Entity<ErpCustomerGrant>().ToTable("erp_customer_grants")
+            .HasKey(x => new { x.TenantId, x.CustomerId, x.SubjectKey });
+    }
+}
+
+public sealed record Company(Guid Id)
+{
+    public string Edition { get; set; } = Editions.Standalone;
+    public bool Active { get; set; } = true;
+    public int Revision { get; set; } = 1;
+}
+
+public static class Editions
+{
+    public const string Standalone = "standalone";
+    public const string Erp = "erp";
+}
+
+public sealed record ErpInstallation(Guid Id, Guid CompanyId, string ExternalId);
+public sealed record ErpTenantLink(Guid TenantId, Guid CompanyId, Guid InstallationId, string ExternalId);
+public sealed record ErpCustomer(Guid TenantId, Guid Id, string ExternalNumber, string Name, bool Active);
+public sealed record ErpContact(Guid TenantId, Guid CustomerId, Guid Id, string ExternalId, string Name, string? Email, bool Active);
+public sealed record ErpCustomerGrant(Guid CompanyId, Guid TenantId, Guid CustomerId, string SubjectKey,
+    Guid? ContactId, DateTimeOffset? RevokedAt);

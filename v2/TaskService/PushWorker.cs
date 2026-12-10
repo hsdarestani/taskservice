@@ -30,7 +30,7 @@ internal sealed class PushWorker(IServiceScopeFactory scopes, IDataProtectionPro
     {
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ServiceDb>();
-        var tenants = await db.Tenants.AsNoTracking().Where(t => t.Active).OrderBy(t => t.Id)
+        var tenants = await db.ActiveTenants.AsNoTracking().OrderBy(t => t.Id)
             .Select(t => t.Id).ToArrayAsync(ct);
         foreach (var tenant in tenants)
         {

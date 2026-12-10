@@ -22,7 +22,8 @@ public static partial class Endpoints
                 tenant.FeatureOverrides.Contains("-" + key) ? "disabled" : "default";
             return new(key, label, english, defaultEnabled, state,
                 policy.Available(key, defaultEnabled) && (parent is null || policy.IntakeEnabled), parent,
-                policy.GloballyDisabled.Contains(key), policy.Unlicensed.Contains(key));
+                policy.GloballyDisabled.Contains(key), policy.Unlicensed.Contains(key),
+                !ElectricalFeatures.SupportsEdition(tenant, key));
         }
         var items = ElectricalFeatures.Registry.Select(f => Describe(f.Key, f.Label, f.English, f.DefaultEnabled, f.Parent));
         return Results.Ok(new { tenant.Revision, Items = items, Forms = ServiceForms.Read(tenant) });
@@ -82,7 +83,7 @@ public static partial class Endpoints
 }
 
 public sealed record FeatureView(string Key, string Label, string English, bool DefaultEnabled,
-    string State, bool Effective, string? Parent, bool GloballyDisabled, bool Unlicensed);
+    string State, bool Effective, string? Parent, bool GloballyDisabled, bool Unlicensed, bool EditionRestricted);
 public sealed record FeatureChange(string Key, string State);
 
 public sealed record ScopedFeatureChange(string Scope, string Key, string State, string? Role = null, Guid? Member = null, Guid? Branch = null);

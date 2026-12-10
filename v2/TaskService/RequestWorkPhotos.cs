@@ -18,7 +18,8 @@ public static partial class Endpoints
 
     private static async Task<IResult> WorkPhotos(ServiceDb db, string slug, Guid id, HttpContext http, CancellationToken ct)
     {
-        if (await FindTenant(db, slug, ct) is not { } tenant) return ApiProblem.NotFound();
+        if (await FindTenant(db, slug, ct) is not { } tenant ||
+            !ElectricalFeatures.SupportsEdition(tenant, ElectricalFeatures.ReportProcessing)) return ApiProblem.NotFound();
         await using var tx = await db.ForTenant(tenant.Id, ct);
         var actor = await Actor.Read(db, tenant, http, ct);
         if (await FindRequest(db, tenant, id, ct) is not { } request || !CanReadWorkPhotos(actor, request))
@@ -34,7 +35,8 @@ public static partial class Endpoints
     private static async Task<IResult> AddWorkPhoto(ServiceDb db, string slug, Guid id, NewRequestPhoto photo,
         HttpContext http, CancellationToken ct)
     {
-        if (await FindTenant(db, slug, ct) is not { } tenant) return ApiProblem.NotFound();
+        if (await FindTenant(db, slug, ct) is not { } tenant ||
+            !ElectricalFeatures.SupportsEdition(tenant, ElectricalFeatures.ReportProcessing)) return ApiProblem.NotFound();
         await using var tx = await db.ForTenant(tenant.Id, ct);
         await Lock(db, $"{tenant.Id}:request:{id}", ct);
         var actor = await Actor.Read(db, tenant, http, ct);

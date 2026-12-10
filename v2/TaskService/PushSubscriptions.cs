@@ -36,7 +36,7 @@ public static partial class Endpoints
             return ApiProblem.Denied();
         }
         if (proof is null || proof.Session != session ||
-            !await db.Tenants.AnyAsync(t => t.Id == proof.Tenant && t.Active, ct))
+            !await db.ActiveTenants.AnyAsync(t => t.Id == proof.Tenant, ct))
             return ApiProblem.Denied();
         await using var tx = await db.ForTenant(proof.Tenant, ct);
         return await db.Set<PushDevice>().AnyAsync(d => d.TenantId == proof.Tenant && d.Id == proof.Device &&

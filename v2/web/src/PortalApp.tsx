@@ -26,6 +26,7 @@ import { DispatchCalendar } from './DispatchCalendar';
 import { slotAvailabilityLabel } from './WorkingAvailability';
 import { PolicyCenter, plans } from './PolicyCenter';
 import { CompanyFeatures } from './CompanyFeatures';
+import { CompanyEdition } from './CompanyEdition';
 import { CompanyLogoEditor } from './CompanyLogoEditor';
 import { CompanyDomains } from './CompanyDomains';
 import { NativeLogin } from './NativeLogin';
@@ -139,7 +140,7 @@ export function App() {
     : requestId && isClaimLink
     ? <ClaimRequest session={session.data} id={requestId}/>
     : passportId ? <AssetPassport api={api} id={passportId}/>
-    : requestId ? <RequestDetail session={session.data} id={requestId} portal={portal}
+    : requestId ? <RequestDetail session={session.data} id={requestId} portal={portal} company={company.data}
         canCheckAvailability={portal === 'company' && !!company.data?.dispatchAvailable}/>
     : portal === 'platform' ? <Platform session={session.data}/>
     : company.data && portal !== 'customer'
@@ -176,7 +177,7 @@ const workspaceMenus = {
     { name: 'Unternehmen', id: 'companies', icon: Building2 }, { name: 'Funktionsverwaltung', id: 'features', icon: Plug }, { name: 'Änderungsprotokoll', id: 'audit', icon: ShieldCheck }],
   company: [{ name: 'Übersicht', id: 'overview', icon: LayoutDashboard }, { name: 'Disposition', id: 'dispatch', icon: CalendarDays }, { name: 'Servicevorgänge', id: 'requests', icon: ClipboardList },
     { name: 'Kunden und Anlagen', id: 'register', icon: Building2 }, { name: 'Prüfplanung', id: 'inspection-schedules', icon: CalendarDays }, { name: 'Messgeräte', id: 'instruments', icon: Activity }, { name: 'Qualifikationen', id: 'qualifications', icon: ShieldCheck }, { name: 'Techniker', id: 'technicians', icon: UsersRound }, { name: 'Team und Rechte', id: 'team', icon: ShieldCheck },
-    { name: 'Integrationen', id: 'integrations', icon: Plug },
+    { name: 'Integrationen', id: 'integrations', icon: Plug }, { name: 'Edition', id: 'edition', icon: ShieldCheck },
     { name: 'Unternehmenschat', id: 'conversations', icon: MessagesSquare }],
   technician: [{ name: 'Einsätze', id: 'requests', icon: ClipboardList }, { name: 'Tagesplan', id: 'schedule', icon: CalendarDays },
     { name: 'Chat', id: 'conversations', icon: MessagesSquare }]
@@ -218,6 +219,7 @@ function Workspace({ portal, company, signedIn, logout, children }: {
   const permitted = navigationForRole(portal, company?.role);
   const menu = workspaceMenus[portal].filter(item => permitted.includes(item.id) && (item.id !== 'register' || company?.registerAvailable) && (item.id !== 'inspection-schedules' || company?.inspectionSchedulesAvailable) && (item.id !== 'instruments' || company?.instrumentsAvailable) && (item.id !== 'qualifications' || company?.qualificationsAvailable) && (item.id !== 'integrations' || company?.integrationsAvailable || company?.outboundIntegrationsAvailable) &&
     (item.id !== 'conversations' || company?.companyRoomAvailable) &&
+    (item.id !== 'technicians' || company?.technicianAvailable !== false) &&
     (!['dispatch', 'schedule'].includes(item.id) || company?.dispatchAvailable));
   const defaultSection = menu[0].id;
   const [hash, setHash] = useState(location.hash.slice(1) || defaultSection);
@@ -259,13 +261,13 @@ function Workspace({ portal, company, signedIn, logout, children }: {
 }
 
 type PlatformCompany = {
-  slug: string; name: string; accent: string; logoVersion?: number | null; planCode: string; lifecycle: 'active' | 'suspended' | 'deactivated'; revision: number;
+  slug: string; name: string; accent: string; edition?: 'standalone' | 'erp'; companyActive?: boolean; logoVersion?: number | null; planCode: string; lifecycle: 'active' | 'suspended' | 'deactivated'; revision: number;
 };
 type PlatformAuditEntry = { id: string; slug: string; action: string; reason?: string; recordedAt: string };
 const platformApi = '/api/v1/platform';
 const companyState = { active: 'Aktiv', suspended: 'Gesperrt', deactivated: 'Deaktiviert' };
 const platformAction: Record<string, string> = {
-  branch: 'Standort ändern', branch_assignment: 'Standortzuordnung ändern', scoped_feature: 'Funktionssperre ändern', features: 'Mehrere Funktionen konfigurieren', form: 'Anfrageformular ändern', plan: 'Tarif ändern', feature: 'Funktion konfigurieren', provision: 'Unternehmen anlegen', brand: 'Marke ändern', logo_publish: 'Firmenlogo veröffentlicht', logo_remove: 'Firmenlogo entfernt', suspend: 'Portal sperren',
+  edition: 'Edition ändern', branch: 'Standort ändern', branch_assignment: 'Standortzuordnung ändern', scoped_feature: 'Funktionssperre ändern', features: 'Mehrere Funktionen konfigurieren', form: 'Anfrageformular ändern', plan: 'Tarif ändern', feature: 'Funktion konfigurieren', provision: 'Unternehmen anlegen', brand: 'Marke ändern', logo_publish: 'Firmenlogo veröffentlicht', logo_remove: 'Firmenlogo entfernt', suspend: 'Portal sperren',
   activate: 'Portal aktivieren', deactivate: 'Unternehmen deaktivieren', initial_admin_invited: 'Erste Administration eingeladen', initial_admin_revoked: 'Erste Einladung wurde widerrufen',
 };
 
@@ -370,9 +372,12 @@ function Platform({ session }: { session: Session }) {
                 <span className={'company-status company-status-' + item.lifecycle}>{t(companyState[item.lifecycle])}</span>
               </summary>
               <div className="company-record-body">
-                {item.lifecycle === 'active' && <div className="company-workspace-links"><a className="primary" href={'/unternehmen/'+encodeURIComponent(item.slug)+'/betrieb'}><Building2 size={17}/>{locale === 'en' ? 'Open company workspace' : 'Unternehmenspanel öffnen'}</a><a href={'/unternehmen/'+encodeURIComponent(item.slug)}><UserRound size={17}/>{locale === 'en' ? 'Open customer portal' : 'Kundenportal öffnen'}</a><a href={'/unternehmen/'+encodeURIComponent(item.slug)+'/technik'}><UsersRound size={17}/>{locale === 'en' ? 'Open technician workspace' : 'Technikerpanel öffnen'}</a></div>}
-                {item.lifecycle === 'active' && <InitialAdminSetup session={session}
+                {item.lifecycle === 'active' && item.companyActive !== false && <div className="company-workspace-links"><a className="primary" href={'/unternehmen/'+encodeURIComponent(item.slug)+'/betrieb'}><Building2 size={17}/>{locale === 'en' ? 'Open company workspace' : 'Unternehmenspanel öffnen'}</a><a href={'/unternehmen/'+encodeURIComponent(item.slug)}><UserRound size={17}/>{locale === 'en' ? 'Open customer portal' : 'Kundenportal öffnen'}</a>{item.edition !== 'erp' && <a href={'/unternehmen/'+encodeURIComponent(item.slug)+'/technik'}><UsersRound size={17}/>{locale === 'en' ? 'Open technician workspace' : 'Technikerpanel öffnen'}</a>}</div>}
+                {item.lifecycle === 'active' && item.companyActive !== false && <InitialAdminSetup session={session}
                   initiallyOpen={createdCompany === item.slug} companyUrl={platformApi + '/companies/' + encodeURIComponent(item.slug)}/>}
+                {expandedCompany === item.slug && item.lifecycle !== 'deactivated' &&
+                  <CompanyEdition path={platformApi + '/companies/' + encodeURIComponent(item.slug)}
+                    revision={item.revision} editor={{csrfToken:session.csrfToken,refresh}}/>}
                 {expandedCompany === item.slug && item.lifecycle !== 'deactivated' &&
                   <CompanyFeatures companyPath={platformApi + '/companies/' + encodeURIComponent(item.slug)}
                     revision={item.revision} csrfToken={session.csrfToken} onChange={refresh}/>}
@@ -422,7 +427,7 @@ function Platform({ session }: { session: Session }) {
 function CompanyEditor({ session, refresh, company, onCreated }: {
   session: Session; refresh: () => void; company?: PlatformCompany; onCreated?: (company: PlatformCompany) => void;
 }) {
-  const {t} = useOwnerLocale();
+  const {t,locale} = useOwnerLocale();
   const [action, setAction] = useState(company ? 'brand' : 'provision');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -432,6 +437,7 @@ function CompanyEditor({ session, refresh, company, onCreated }: {
   async function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault(); setError(''); setBusy(true);
     const data = Object.fromEntries(new FormData(e.currentTarget));
+    if (!data.parentSlug) delete data.parentSlug;
     try {
       const saved = await send<PlatformCompany>(company ? platformApi + '/companies/' + encodeURIComponent(company.slug) + '/commands' : platformApi + '/companies',
         company ? { ...data, action } : data, session.csrfToken, company ? crypto.randomUUID() : commandKey.current, company?.revision ?? 0);
@@ -467,6 +473,9 @@ function CompanyEditor({ session, refresh, company, onCreated }: {
       : <><label>{t("Begründung")}<textarea name="reason" maxLength={500} rows={2} required/></label>
         {action === 'deactivate' && <p>{t("Das Portal wird deaktiviert. Die gespeicherten Vorgänge bleiben erhalten.")}</p>}
       </>}
+    {!company && <label>{locale === 'en' ? 'Existing ERP company portal (optional)' : 'Bestehendes ERP-Unternehmensportal (optional)'}
+      <input name="parentSlug" maxLength={63} pattern="[a-z0-9]+(?:-[a-z0-9]+)*"/>
+    </label>}
     {!company && <section className="company-portal-preview" aria-label={t('Vorschau des Kundenportals')}>
       <p className="muted">{t('Vorschau des Kundenportals')}</p>
       <div><span className="company-avatar" style={{backgroundColor: draft.accent}} aria-hidden/>
@@ -696,6 +705,7 @@ function Dashboard({ company, session, portal }: { company: Company; session: Se
     {isCompany && company.integrationsAvailable && section === 'integrations' && <IntegrationInbox/>}
     {isCompany && company.integrationsAvailable && company.role === 'admin' && section === 'integrations' && <IntegrationMappings api={api} token={session.csrfToken} requestPath={base + '/betrieb/anfragen'}/>}
     {isCompany && company.outboundIntegrationsAvailable && section === 'integrations' && <OutboundIntegrationStatus token={session.csrfToken}/>}
+    {isCompany && company.role === 'admin' && section === 'edition' && <CompanyEdition path={api}/>}
     {section === 'conversations' && company.companyRoomAvailable && <div id="conversations"><Chat session={session} channel="company" title="Unternehmenschat"/></div>}
   </>;
 }
@@ -809,8 +819,8 @@ function RequestPriorityEditor({ row, token, refresh, saved, onSaved }: {
   </section>;
 }
 
-function RequestDetail({ session, id, portal, canCheckAvailability }: {
-  session: Session; id: string; portal: Portal; canCheckAvailability: boolean;
+function RequestDetail({ session, id, portal, company, canCheckAvailability }: {
+  session: Session; id: string; portal: Portal; company?: Company; canCheckAvailability: boolean;
 }) {
   const {t} = useOwnerLocale();
   const [revision, setRevision] = useState(0);
@@ -830,8 +840,8 @@ function RequestDetail({ session, id, portal, canCheckAvailability }: {
     ...(row.actions.length > 0 ? [{ id: 'actions' as const, label: 'Bearbeiten', icon: Activity }] : []),
     ...(row.inspectionAvailable ? [{ id: 'inspection' as const, label: 'Elektroprüfung', icon: ClipboardList }] : []),
     ...(row.inspectionPublicationAvailable ? [{ id: 'inspection-publication' as const, label: 'Kundenprotokoll', icon: FileText }] : []),
-    { id: 'report', label: 'Arbeitsbericht', icon: FileText },
-    ...(portal !== 'technician' ? [{ id: 'invoices' as const, label: 'Rechnungen', icon: Receipt }] : []),
+    ...(company?.reportsAvailable !== false ? [{ id: 'report' as const, label: 'Arbeitsbericht', icon: FileText }] : []),
+    ...(portal !== 'technician' && company?.invoicesAvailable !== false ? [{ id: 'invoices' as const, label: 'Rechnungen', icon: Receipt }] : []),
     { id: 'messages', label: 'Nachrichten', icon: MessagesSquare },
     ...(row.canReadInternal ? [{ id: 'internal' as const, label: 'Interne Notizen', icon: ShieldCheck }] : []),
     { id: 'timeline', label: 'Verlauf', icon: History },
@@ -897,9 +907,9 @@ function RequestDetail({ session, id, portal, canCheckAvailability }: {
                 : <span key={photo.id} className="ticket-attachment unavailable">{t('Foto')} {photo.ordinal} · {photo.scanStatus === 'pending' ? t("Wird geprüft") : t("Nicht verfügbar")}</span>)}</div>
             </div>}
           </section>
-          {portal !== 'customer' && row.canReadInternal &&
+          {portal !== 'customer' && row.canReadInternal && company?.reportsAvailable !== false &&
             <WorkPhotos requestUrl={api + '/requests/' + id} token={session.csrfToken}/>}
-          <section className="ticket-surface ticket-appointment" aria-labelledby="ticket-appointment-heading">
+          {company?.technicianAvailable !== false && <section className="ticket-surface ticket-appointment" aria-labelledby="ticket-appointment-heading">
             <div className="ticket-surface-heading"><div className="ticket-heading-icon"><CalendarDays size={18} aria-hidden/></div>
               <div><h2 id="ticket-appointment-heading">{t("Einsatztermin")}</h2><p>{t("Zeitpunkt und Anfahrtsstatus")}</p></div></div>
             {row.appointment ? <div className="ticket-appointment-body">
@@ -910,7 +920,7 @@ function RequestDetail({ session, id, portal, canCheckAvailability }: {
               {row.appointment.updatedAt && <small>{t('Aktualisiert am')} {date(row.appointment.updatedAt)}</small>}
               {row.appointment.customerNote && <p className="preserve ticket-appointment-note">{row.appointment.customerNote}</p>}
             </div> : <div className="ticket-empty"><CalendarDays size={22} aria-hidden/><p>{t("Es ist noch kein Einsatztermin vereinbart.")}</p></div>}
-          </section>
+          </section>}
         </div>
         <aside className="request-workspace-aside" aria-label={t("Weitere Vorgangsdetails")}>
           {portal === 'company' && row.canChangePriority &&

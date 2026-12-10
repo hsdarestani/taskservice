@@ -20,11 +20,13 @@ public sealed class ReportWorker(IServiceScopeFactory scopes, ILogger<ReportWork
             {
                 await using var scope = scopes.CreateAsyncScope();
                 var db = scope.ServiceProvider.GetRequiredService<ServiceDb>();
-                var tenants = await db.Tenants.AsNoTracking().Where(x => x.Active).OrderBy(x => x.Id)
-                    .Select(x => x.Id).ToArrayAsync(ct);
+                var tenants = await db.ActiveTenants.AsNoTracking().OrderBy(x => x.Id)
+                    .Select(x => new { x.Id, x.Company.Edition }).ToArrayAsync(ct);
                 foreach (var tenant in tenants)
                 {
-                    await ProcessNext(db, tenant, logger, ct, metrics);
+                    if (!ElectricalFeatures.SupportsEdition(tenant.Edition, ElectricalFeatures.ReportProcessing))
+                        continue;
+                    await ProcessNext(db, tenant.Id, logger, ct, metrics);
                     db.ChangeTracker.Clear();
                 }
             }

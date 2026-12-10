@@ -34,7 +34,7 @@ public static partial class Endpoints
                 .ToLower().Replace("ä", "ae").Replace("ö", "oe")
                 .Replace("ü", "ue").Replace("ß", "ss").Contains(term))
             .OrderBy(r => r.Title).ThenBy(r => r.Id).Take(12).Select(r => new { r.Id, r.Title }).ToListAsync(ct);
-        var staff = actor.IsCompany ? await db.Members.AsNoTracking()
+        var staff = actor.IsCompany && ElectricalFeatures.SupportsEdition(tenant, ElectricalFeatures.Dispatch) ? await db.Members.AsNoTracking()
             .Where(m => m.TenantId == tenant.Id && m.Active && m.Role == "technician" && m.Name.ToLower()
                 .Replace("ä", "ae").Replace("ö", "oe").Replace("ü", "ue").Replace("ß", "ss").Contains(term))
             .OrderBy(m => m.Name).ThenBy(m => m.Id).Take(12).Select(m => new { m.Id, m.Name }).ToListAsync(ct) : [];

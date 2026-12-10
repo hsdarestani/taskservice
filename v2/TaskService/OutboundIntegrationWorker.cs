@@ -26,7 +26,7 @@ internal sealed class OutboundIntegrationWorker(IServiceScopeFactory scopes, IDa
     {
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ServiceDb>();
-        var tenants = await db.Tenants.AsNoTracking().Where(tenant => tenant.Active).OrderBy(tenant => tenant.Id)
+        var tenants = await db.ActiveTenants.AsNoTracking().OrderBy(tenant => tenant.Id)
             .Select(tenant => new { tenant.Id, tenant.Slug }).ToArrayAsync(ct);
         foreach (var tenant in tenants)
         {

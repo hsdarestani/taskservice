@@ -31,7 +31,8 @@ public static partial class Endpoints
 
     private static async Task<IResult> ReadInspectionPublication(ServiceDb db, string slug, Guid id, HttpContext http, CancellationToken ct)
     {
-        if (await FindTenant(db, slug, ct) is not { } tenant) return ApiProblem.NotFound();
+        if (await FindTenant(db, slug, ct) is not { } tenant ||
+            !ElectricalFeatures.SupportsEdition(tenant, ElectricalFeatures.Inspections)) return ApiProblem.NotFound();
         await using var tx = await db.ForTenant(tenant.Id, ct);
         await Lock(db, $"{tenant.Id}:request:{id}", ct);
         var actor = await Actor.Read(db, tenant, http, ct);
@@ -66,7 +67,8 @@ public static partial class Endpoints
     private static async Task<IResult> ChangeInspectionPublication(ServiceDb db, string slug, Guid id,
         InspectionPublicationInput body, HttpContext http, IDataProtectionProvider protection, IConfiguration config, CancellationToken ct)
     {
-        if (await FindTenant(db, slug, ct) is not { } tenant) return ApiProblem.NotFound();
+        if (await FindTenant(db, slug, ct) is not { } tenant ||
+            !ElectricalFeatures.SupportsEdition(tenant, ElectricalFeatures.Inspections)) return ApiProblem.NotFound();
         await using var tx = await db.ForTenant(tenant.Id, ct);
         await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock_shared(hashtextextended('electrical:policy',0))", ct);
         await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock_shared(hashtextextended({"platform:" + slug},0))", ct);
@@ -124,7 +126,8 @@ public static partial class Endpoints
 
     private static async Task<IResult> DownloadCustomerProtocol(ServiceDb db, string slug, Guid id, int revision, HttpContext http, CancellationToken ct)
     {
-        if (await FindTenant(db, slug, ct) is not { } tenant) return ApiProblem.NotFound();
+        if (await FindTenant(db, slug, ct) is not { } tenant ||
+            !ElectricalFeatures.SupportsEdition(tenant, ElectricalFeatures.Inspections)) return ApiProblem.NotFound();
         await using var tx = await db.ForTenant(tenant.Id, ct);
         await Lock(db, $"{tenant.Id}:request:{id}", ct);
         var actor = await Actor.Read(db, tenant, http, ct);

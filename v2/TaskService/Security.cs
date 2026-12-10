@@ -59,6 +59,8 @@ public sealed record Actor(string Key, Member? Membership, Guid? BranchId = null
         if (member?.Role is "admin" or "dispatcher" &&
             !IdentitySessions.HasPrivilegedAssurance(http.User, config))
             member = null;
+        if (member?.Role == "technician" && !ElectricalFeatures.SupportsEdition(tenant, ElectricalFeatures.Dispatch))
+            return Guest;
 
         var branch = member is null ? null : await db.Set<BranchAssignment>().AsNoTracking()
             .Where(a => a.TenantId == tenant.Id && a.MemberId == member.Id).Select(a => a.BranchId).SingleOrDefaultAsync(ct);

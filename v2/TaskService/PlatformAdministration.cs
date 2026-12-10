@@ -21,6 +21,7 @@ public static partial class Endpoints
         group.MapGet("/overview", Platform);
         group.MapGet("/system-status", ReadPlatformSystemStatus).RequireRateLimiting("platform-status");
         group.MapGet("/companies/{slug}/features", CompanyFeatures);
+        group.MapGet("/companies/{slug}/edition", ReadPlatformEdition);
         group.MapGet("/companies/{slug}/scoped-features", ScopedFeatures);
         group.MapGet("/companies/{slug}/branches", CompanyBranches);
         group.MapGet("/audit", PlatformAuditLog);
@@ -104,11 +105,11 @@ public static partial class Endpoints
     }
 
     private static Task<IResult> CreateCompany(NewCompany body, HttpContext http, IConfiguration config, CancellationToken ct) =>
-        ApplyCompany(http, config, body.Slug, new CompanyCommand("provision", body.Name, body.Accent, null), ct);
+        ApplyCompany(http, config, body.Slug, new CompanyCommand("provision", body.Name, body.Accent, null, ParentSlug: body.ParentSlug), ct);
 
     private static Task<IResult> ModifyCompany(string slug, CompanyCommand body, HttpContext http, IConfiguration config,
         CancellationToken ct) =>
-        body.Action is "brand" or "suspend" or "activate" or "deactivate" or "feature" or "features" or "scoped_feature" or "branch" or "branch_assignment" or "plan" or "form"
+        body.Action is "brand" or "suspend" or "activate" or "deactivate" or "feature" or "features" or "scoped_feature" or "branch" or "branch_assignment" or "plan" or "form" or "edition"
             ? ApplyCompany(http, config, slug, body, ct)
             : Task.FromResult(ApiProblem.Error(422, "invalid_company_action", "Diese Unternehmensaktion ist ungültig."));
 
@@ -125,6 +126,11 @@ public static partial class Endpoints
             return ApiProblem.Error(422, "invalid_brand", "Bitte geben Sie einen Namen und eine gültige Markenfarbe an.");
         if (body.Action is "suspend" or "activate" or "deactivate" && !ValidMultilineText(body.Reason, 500))
             return ApiProblem.Error(422, "missing_reason", "Bitte begründen Sie diese Statusänderung.");
+
+        if (body.Action == "edition" && (body.Edition is not { } edition || !ValidEditionChange(edition)))
+            return ApiProblem.Error(422, "invalid_edition", "Bitte prüfen Sie die Edition und die ERP-Zuordnung.");
+        if (body.ParentSlug is { } parent && (body.Action != "provision" || !TenantSlug().IsMatch(parent) || parent.Length > 63))
+            return ApiProblem.Error(422, "invalid_parent_company", "Bitte prüfen Sie die übergeordnete Portaladresse.");
 
         if (body.Action == "form" && !ServiceForms.Valid(body.Form))
             return ApiProblem.Error(422, "invalid_service_form", "Bitte prüfen Sie die Felder und Anzeigebedingungen.");
@@ -177,6 +183,23 @@ public static partial class Endpoints
         if (creating)
         {
             tenant = new Tenant(Guid.NewGuid(), slug, body.Name!.Trim(), body.Accent!.ToLowerInvariant(), true);
+            if (body.ParentSlug is { } parentSlug)
+            {
+                var parentTenant = await db.Tenants.AsNoTracking().SingleOrDefaultAsync(x => x.Slug == parentSlug, ct);
+                if (parentTenant is null)
+                    return ApiProblem.NotFound();
+                await LockCompany(db, parentTenant.CompanyId, ct);
+                var company = await db.Set<Company>().SingleAsync(x => x.Id == parentTenant.CompanyId, ct);
+                if (company.Edition != Editions.Erp || !company.Active)
+                    return ApiProblem.Error(409, "parent_not_available", "Das übergeordnete Unternehmen muss aktiv sein und die ERP Edition verwenden.");
+                tenant.Company = company;
+                tenant.CompanyId = company.Id;
+            }
+            else
+            {
+                tenant.Company = new(tenant.Id);
+                tenant.CompanyId = tenant.Id;
+            }
             db.Tenants.Add(tenant);
             await db.SaveChangesAsync(ct);
         }
@@ -187,7 +210,7 @@ public static partial class Endpoints
                 ("active", "suspend") => "suspended",
                 ("suspended", "activate") => "active",
                 ("active" or "suspended", "deactivate") => "deactivated",
-                ("active" or "suspended", "brand" or "feature" or "features" or "scoped_feature" or "branch" or "branch_assignment" or "plan" or "form" or "logo_publish" or "logo_remove") => tenant.Lifecycle,
+                ("active" or "suspended", "brand" or "feature" or "features" or "scoped_feature" or "branch" or "branch_assignment" or "plan" or "form" or "logo_publish" or "logo_remove" or "edition") => tenant.Lifecycle,
                 _ => null
             };
             if (next is null)
@@ -203,6 +226,8 @@ public static partial class Endpoints
                 return logoError;
             if (body.Action == "logo_remove")
                 tenant.LogoVersion = null;
+            if (body.Action == "edition" && await ConfigureCompanyEdition(db, tenant, body.Edition!, ct) is { } editionError)
+                return editionError;
             if (body.Action == "form")
                 ServiceForms.Save(tenant, body.Form!);
             if (body.Action == "plan")
@@ -233,6 +258,7 @@ public static partial class Endpoints
 
         db.PlatformAudit.Add(new(Guid.NewGuid(), tenant!.Id, actor, body.Action,
             body.Action is "suspend" or "activate" or "deactivate" ? body.Reason!.Trim() :
+                body.Action == "edition" ? body.Edition!.Edition :
                 body.Action == "form" ? body.Form!.Service : body.Action == "plan" ? body.Plan :
                 body.Action == "branch" ? $"{body.Branch!.Operation}: {body.Branch.Id} {body.Branch.Name}" :
                 body.Action == "branch_assignment" ? $"{body.BranchAssignment!.Member:D} -> {body.BranchAssignment.Branch}" :
@@ -267,7 +293,7 @@ public static partial class Endpoints
         ApiProblem.Error(503, "platform_unavailable", "Die Plattformverwaltung ist vorübergehend nicht verfügbar.");
 
     private static PlatformCompany CompanyView(Tenant row) =>
-        new(row.Slug, row.Name, row.Accent, row.Active, row.Lifecycle, row.Revision, row.PlanCode, row.LogoVersion);
+        new(row.Slug, row.Name, row.Accent, row.Active, row.Lifecycle, row.Revision, row.PlanCode, row.LogoVersion, row.Company.Edition, row.Company.Active);
 
     private static IResult PlatformResponse(HttpContext http, PlatformCommand previous, byte[] fingerprint)
     {
@@ -281,7 +307,7 @@ public static partial class Endpoints
     private static partial Regex TenantSlug();
 }
 
-public sealed record NewCompany(string Slug, string Name, string Accent);
+public sealed record NewCompany(string Slug, string Name, string Accent, string? ParentSlug = null);
 public sealed record CompanyCommand(string Action, string? Name, string? Accent, string? Reason,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     FeatureChange? Feature = null,
@@ -298,5 +324,9 @@ public sealed record CompanyCommand(string Action, string? Name, string? Accent,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     BranchAssignmentChange? BranchAssignment = null,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    string? Logo = null);
-public sealed record PlatformCompany(string Slug, string Name, string Accent, bool Active, string Lifecycle, int Revision, string PlanCode, int? LogoVersion);
+    string? Logo = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    CompanyEditionChange? Edition = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    string? ParentSlug = null);
+public sealed record PlatformCompany(string Slug, string Name, string Accent, bool Active, string Lifecycle, int Revision, string PlanCode, int? LogoVersion, string Edition, bool CompanyActive);

@@ -34,7 +34,7 @@ public sealed class MailWorker(IServiceScopeFactory scopes, IDataProtectionProvi
     {
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ServiceDb>();
-        var tenants = await db.Tenants.AsNoTracking().Where(x => x.Active).OrderBy(x => x.Id)
+        var tenants = await db.ActiveTenants.AsNoTracking().OrderBy(x => x.Id)
             .Select(x => x.Id).ToArrayAsync(ct);
         foreach (var tenant in tenants)
         {

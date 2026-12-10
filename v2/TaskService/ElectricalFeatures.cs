@@ -103,6 +103,4 @@ public sealed record FeaturePolicy(Tenant Tenant, string[] GloballyDisabled, str
           (actor.BranchId is not Guid branch || !Tenant.ScopedFeatureDenials.Contains(ElectricalFeatures.BranchDenial(branch, key)))));
     public bool IntakeEnabled => Available(ElectricalFeatures.Intake, true);
     public bool Offered(ElectricalService service) => IntakeEnabled && Available(service.Key, service.DefaultEnabled);
-    public bool CanSubmit(string? category) => ElectricalFeatures.Services.Any(
-        service => (category is null || service.Id == category) && Offered(service));
 }

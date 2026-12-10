@@ -104,9 +104,17 @@ public static partial class Endpoints
             orderby link.TenantId
             select new { tenant.Id, tenant.Slug, tenant.Name, link.InstallationId, link.ExternalId }).Take(51).ToArrayAsync(ct);
         var now = DateTimeOffset.UtcNow;
+        var health = caller.Scope is null ? await db.Set<ErpTenantLink>().AsNoTracking()
+            .Where(link => link.CompanyId == id)
+            .Join(db.Set<ErpSyncStatus>().AsNoTracking(), link => link.TenantId, state => state.TenantId, (_, state) => state)
+            .GroupBy(_ => 1).Select(states => new
+            {
+                lastSuccessAt = states.Max(state => state.LastSuccessAt),
+                lastFailureAt = states.Max(state => state.LastFailureAt)
+            }).SingleOrDefaultAsync(ct) : null;
         return Results.Ok(new
         {
-            company = ErpCompanyView(company),
+            company = ErpCompanyView(company), health,
             installations = rows.Take(50).Select(row => new
             {
                 row.Id, externalReference = row.ExternalId, row.RegisteredAt, row.RevokedAt,

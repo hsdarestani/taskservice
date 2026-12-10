@@ -61,6 +61,7 @@ public static partial class Endpoints
         MapErpApi(app);
         MapTeam(group);
         MapErpCustomerOnboarding(group);
+        MapErpPortal(group);
         MapIntegrationInbox(app, group);
         group.MapGet("/integrations/erp", ReadErpSyncStatus);
     }
@@ -74,18 +75,20 @@ public static partial class Endpoints
     {
         if (await FindTenant(db, slug, ct) is not { } tenant)
             return ApiProblem.NotFound();
+        await using var tx = await db.ForTenant(tenant.Id, ct);
+        var appearance = await ReadPortalAppearance(db, tenant, ct);
         var entry = $"/unternehmen/{tenant.Slug}";
         return Results.Json(new
         {
             id = entry,
-            name = tenant.Name,
-            short_name = tenant.Name,
+            name = appearance?.Name ?? tenant.Name,
+            short_name = appearance?.Name ?? tenant.Name,
             lang = "de",
             start_url = entry,
             scope = "/",
             display = "standalone",
             background_color = "#f5f8fc",
-            theme_color = tenant.Accent,
+            theme_color = appearance?.Accent ?? tenant.Accent,
             icons = new[] { 192, 512 }.Select(size => new
             {
                 src = $"/icons/taskservice-{size}.png", sizes = $"{size}x{size}", type = "image/png", purpose = "any maskable"
@@ -101,11 +104,17 @@ public static partial class Endpoints
         var actor = await Actor.Read(db, tenant, http, ct);
         var policy = await ElectricalFeatures.LoadPolicy(db, tenant, ct);
         var documentQueues = await ReadDocumentQueues(db, tenant, actor, policy, ct);
-        return Results.Ok(new { tenant.Slug, tenant.Name, tenant.Accent, tenant.LogoVersion, tenant.Company.Edition,
+        var portal = tenant.Company.Edition == Editions.Erp ? await ErpPortals(db, tenant).AsNoTracking()
+            .Select(row => new { row.AppearanceJson, row.LogoId, row.HideDefaultLogo }).SingleOrDefaultAsync(ct) : null;
+        var appearance = DecodePortal(portal?.AppearanceJson);
+        return Results.Ok(new { tenant.Slug, tenant.Name, tenant.Accent, tenant.Company.Edition,
+            LogoVersion = portal?.HideDefaultLogo == true ? null : tenant.LogoVersion, ErpLogoId = portal?.LogoId,
+            PortalAppearance = appearance is null ? null : appearance with { Topics = null },
+            ErpPortalEditing = CanEditErpPortal(config, tenant, actor),
             TechnicianAvailable = ElectricalFeatures.SupportsEdition(tenant, ElectricalFeatures.Dispatch),
             ReportsAvailable = ElectricalFeatures.SupportsEdition(tenant, ElectricalFeatures.ReportProcessing),
             InvoicesAvailable = ElectricalFeatures.SupportsEdition(tenant, ElectricalFeatures.InvoiceProcessing),
-            IntakeAvailable = policy.CanSubmit(null),
+            IntakeAvailable = PortalServices(policy, appearance).Any(),
             ErpOnboarding = tenant.Company.Edition == Editions.Erp && TaskService.ErpOnboarding.Enabled(config),
             ErpManageCustomers = tenant.Company.Edition == Editions.Erp && TaskService.ErpOnboarding.Enabled(config) &&
                 (actor.Membership?.Role == "admin" || actor.PrimaryCustomer != null && TaskService.ErpOnboarding.CompanyOption(config, tenant.CompanyId, "AllowDelegation")),
@@ -205,6 +214,7 @@ public static partial class Endpoints
         }
         if (cursor is { } id)
             query = query.Where(x => x.Id.CompareTo(id) > 0);
+        var appearance = await ReadPortalAppearance(db, tenant, ct);
         var rows = await query.OrderBy(x => x.Id).Take(51)
             .Select(x => new
             {
@@ -220,7 +230,7 @@ public static partial class Endpoints
                 State = view != "mine" && (actor.IsCompany || actor.IsTechnician && actor.Membership!.Id == x.TechnicianId)
                     ? x.State : Workflow.CustomerState(x.State),
                 Priority = canUsePriority ? x.Priority : null,
-                x.Revision, x.CreatedAt, x.ServiceCategory, ServiceLabel = ElectricalFeatures.CategoryLabel(x.ServiceCategory), x.Appointment
+                x.Revision, x.CreatedAt, x.ServiceCategory, ServiceLabel = PortalCategoryLabel(appearance, x.ServiceCategory), x.Appointment
             }),
             nextCursor = rows.Count > 50 ? rows[49].Id : (Guid?)null
         });
@@ -234,6 +244,7 @@ public static partial class Endpoints
         var actor = await Actor.Read(db, tenant, http, ct);
         if (await FindRequest(db, tenant, id, ct) is not { } request || !actor.CanRead(request))
             return ApiProblem.NotFound();
+        var appearance = await ReadPortalAppearance(db, tenant, ct);
         var staff = actor.IsCompany || actor.IsTechnician && actor.Membership!.Id == request.TechnicianId;
         var policy = await ElectricalFeatures.LoadPolicy(db, tenant, ct);
         var operational = ElectricalFeatures.SupportsEdition(tenant, ElectricalFeatures.Dispatch);
@@ -256,7 +267,7 @@ public static partial class Endpoints
             InspectionAvailable = staff && policy.AvailableFor(actor, ElectricalFeatures.Inspections, false),
             InspectionPublicationAvailable = staff ? await CanPublishInspection(db, tenant, actor, ct) :
                 request.CustomerKey == actor.Key && policy.AvailableFor(actor, ElectricalFeatures.Inspections, false),
-            request.ServiceCategory, ServiceLabel = ElectricalFeatures.CategoryLabel(request.ServiceCategory),
+            request.ServiceCategory, ServiceLabel = PortalCategoryLabel(appearance, request.ServiceCategory),
             IntakeAnswers = JsonSerializer.Deserialize<RecordedAnswer[]>(request.IntakeAnswersJson, Json),
             ContactName = actor.IsCompany || ownContact ? request.ContactName : null,
             ContactPhone = actor.IsCompany || ownContact ? request.ContactPhone : null,
@@ -327,9 +338,11 @@ public static partial class Endpoints
         if (await FindTenant(db, slug, ct) is not { } current)
             return ApiProblem.NotFound();
         var policy = await ElectricalFeatures.LoadPolicy(db, current, ct);
-        if (!policy.CanSubmit(body.Category))
+        var appearance = await ReadPortalAppearance(db, current, ct);
+        var offered = PortalServices(policy, appearance).ToArray();
+        if (!offered.Any(service => body.Category is null || service.Id == body.Category))
             return ApiProblem.Error(409, "service_unavailable", "Dieser Service nimmt derzeit keine Anfragen entgegen.");
-        if (!ServiceForms.TryRecord(policy, body, out var answers))
+        if (!ServiceForms.TryRecord(current, offered, body, out var answers))
             return ApiProblem.Error(422, "invalid_service_form", "Bitte prüfen Sie die Zusatzangaben und Pflichtfotos für den gewählten Service.");
         Guid? organization = null;
         if (current.Company.Edition == Editions.Erp && ErpOnboarding.Enabled(config))

@@ -9,7 +9,7 @@ type Installation = {
   id: string; externalReference: string; status: 'unregistered' | 'registered' | 'revoked'; activeCodeExpiresAt?: string;
 };
 type CompanyDetails = {
-  company: ErpCompany; installations: Installation[]; nextInstallation?: string; nextMapping?: string;
+  company: ErpCompany; health?: {lastSuccessAt?: string; lastFailureAt?: string}; installations: Installation[]; nextInstallation?: string; nextMapping?: string;
   mappings: { id: string; slug: string; name: string; installationId: string; externalId: string }[];
 };
 type RegistrationCode = { installationId: string; code: string; expiresAt: string };
@@ -32,7 +32,7 @@ export function ErpRegistration({ api, enabled, token, revision, refresh }: {
       <select value={selected} onChange={event => select(event.currentTarget.value)}>
         <option value="">{tr('Unternehmen auswählen', 'Select a company')}</option>
         {companies.data.items.map(company => <option key={company.id} value={company.id}>
-          {company.externalReference ? `${company.externalReference} (${company.externalScope})` : company.portalName || company.id}
+          {company.portalName || company.externalReference || company.id}{company.externalReference && company.portalName ? ' · ' + company.externalReference : ''}
         </option>)}
       </select>
     </label>}
@@ -107,6 +107,11 @@ function ErpCompanyRegistration({ path, token, refresh }: { path: string; token:
     </div>}
     {data && <>
       <p><strong>{data.company.active ? tr('Unternehmen aktiv', 'Company active') : tr('Unternehmen gesperrt', 'Company suspended')}</strong></p>
+      <dl className="erp-policy-list">
+        <div><dt>{tr('Letzter erfolgreicher ERP-Abgleich', 'Last successful ERP sync')}</dt>
+          <dd>{data.health?.lastSuccessAt ? time(data.health.lastSuccessAt) : tr('Noch keiner', 'None yet')}</dd></div>
+        {data.health?.lastFailureAt && <div><dt>{tr('Letzter ERP-Fehler', 'Last ERP failure')}</dt><dd>{time(data.health.lastFailureAt)}</dd></div>}
+      </dl>
       <form className="workspace-filters" onSubmit={updateState} key={data.company.revision}>
         <label>{tr('Begründung', 'Reason')}<input name="reason" required maxLength={500}/></label>
         <button disabled={busy}>{data.company.active ? tr('Unternehmen sperren', 'Suspend company') : tr('Unternehmen aktivieren', 'Activate company')}</button>
@@ -136,7 +141,7 @@ function ErpCompanyRegistration({ path, token, refresh }: { path: string; token:
       <h3>{tr('Registrierte Mandantenzuordnungen', 'Registered tenant mappings')}</h3>
       {data.mappings.length === 0 && <p className="muted">{tr('Keine Mandantenzuordnungen.', 'No tenant mappings.')}</p>}
       <ul className="rows">{data.mappings.map(item => <li key={item.id}>
-        <span><strong>{item.name}</strong><small>/unternehmen/{item.slug}</small></span>
+        <span><a href={'/unternehmen/' + encodeURIComponent(item.slug)}>{item.name}</a><small>/unternehmen/{item.slug}</small></span>
         <span>{item.externalId}<small>{data.installations.find(i => i.id === item.installationId)?.externalReference ?? item.installationId}</small></span>
       </li>)}</ul>
       {data.nextMapping && <button onClick={() => setMappingCursor(data.nextMapping!)}>{tr('Weitere Zuordnungen', 'More mappings')}</button>}

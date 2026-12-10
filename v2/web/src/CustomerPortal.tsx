@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { ArrowRight, Camera, Check, CheckCircle2, ClipboardList, Grid2X2, Home, MapPin, Search, ShieldCheck, Zap, Plug, Lightbulb, Cable, ScanLine, Network, Sun, Wrench, UserRound, X } from 'lucide-react';
 import { photoBody, send } from './api';
+import { erpLogoUrl } from './ErpPortalEditor';
 import { companyLogoUrl } from './CompanyLogoEditor';
 import { emptyForm } from './ServiceFormEditor';
 import type { ServiceForm } from './ServiceFormEditor';
@@ -13,6 +14,7 @@ import type { Company, Session } from './api';
 export type ServiceCategory = {
   id: string;
   label: string;
+  english?: string;
   title: string;
   searchTerms: string;
   group: string;
@@ -33,29 +35,33 @@ function ServiceSymbol({ id }: { id: string }) {
 
 export function Wordmark({ href, company, tenantNameFallback = false }: { href: string; company?: Company; tenantNameFallback?: boolean }) {
   const {t} = useOwnerLocale();
-  const [failedVersion, setFailedVersion] = useState<number>();
-  const version = company?.logoVersion;
-  if (company && version && version !== failedVersion) return <a className="wordmark wordmark-tenant" href={href}>
-    <img src={companyLogoUrl(company.slug, version)} alt={company.name} onError={() => setFailedVersion(version)}/>
+  const [failedSource, setFailedSource] = useState<string>();
+  const name = company?.portalAppearance?.name ?? company?.name;
+  const source = company?.erpLogoId ? erpLogoUrl(company.slug, company.erpLogoId)
+    : company?.logoVersion ? companyLogoUrl(company.slug, company.logoVersion) : undefined;
+  if (source && source !== failedSource) return <a className="wordmark wordmark-tenant" href={href}>
+    <img src={source} alt={name} onError={() => setFailedSource(source)}/>
   </a>;
-  if (company && tenantNameFallback) return <a className="wordmark wordmark-company-name" href={href}>{company.name}</a>;
+  if (company && tenantNameFallback) return <a className="wordmark wordmark-company-name" href={href}>{name}</a>;
   return <a className="wordmark" href={href} aria-label={t("TaskService – Startseite")}>taskservice<span>.</span></a>;
 }
 
 export function CustomerHeader({ base, company, onRequest, query, onQuery }: {
   base: string; company: Company; onRequest?: () => void; query?: string; onQuery?: (value: string) => void;
 }) {
-  const {t} = useOwnerLocale();
+  const {t, locale} = useOwnerLocale();
+  const erp = company.edition === 'erp';
+  const name = company.portalAppearance?.name ?? company.name;
   return <>
-    {onRequest && <div className="offer-strip">{t('Elektroservice von {name}',{name:company.name})}</div>}
+    {onRequest && !erp && <div className="offer-strip">{t('Elektroservice von {name}',{name:company.name})}</div>}
     <header className="customer-header">
       <div className="customer-header-inner">
         <Wordmark href={base} company={company} tenantNameFallback/>
-        {company.logoVersion && <p className="customer-company"><MapPin size={17} aria-hidden/>{company.name}</p>}
+        {(company.logoVersion || company.erpLogoId) && <p className="customer-company"><MapPin size={17} aria-hidden/>{name}</p>}
         {onQuery && <label className="service-search">
           <Search size={20} aria-hidden/><span className="sr-only">{t("Service suchen")}</span>
           <input type="search" value={query} onChange={event => onQuery(event.target.value)}
-            placeholder={t("Service suchen, z. B. Steckdose")} aria-controls="service-results"/>
+            placeholder={erp ? locale === 'en' ? 'Find a request category' : 'Anfragekategorie suchen' : t("Service suchen, z. B. Steckdose")} aria-controls="service-results"/>
         </label>}
         <ThemeControl/><LanguageControl/>
         <nav aria-label={t("Kundenmenü")} className="customer-links">
@@ -84,7 +90,17 @@ export function CustomerNav({ base, account = false, allowRequest, onRequest }: 
 export function CustomerHome({ base, api, company, session, categories, catalogError }: {
   base: string; api: string; company: Company; session: Session; categories?: ServiceCategory[]; catalogError: string;
 }) {
-  const {t} = useOwnerLocale();
+  const {t, locale} = useOwnerLocale();
+  const en = locale === 'en';
+  const erp = company.edition === 'erp';
+  const appearance = company.portalAppearance;
+  const name = appearance?.name ?? company.name;
+  const requiresLogin = erp && session.native && !session.signedIn;
+  const heading = (en ? appearance?.englishHeading : appearance?.heading) ||
+    (en ? 'How can we help?' : 'Wie können wir dir helfen?');
+  const introduction = (en ? appearance?.englishIntroduction : appearance?.introduction) ||
+    (en ? 'Send a service request with photos and follow updates in your account.' :
+      'Sende uns eine Serviceanfrage mit Fotos und verfolge den Stand in deinem Konto.');
   const [query, setQuery] = useState('');
   const [request, setRequest] = useState<string | null>(() => {
     const url = new URLSearchParams(location.search);
@@ -92,9 +108,13 @@ export function CustomerHome({ base, api, company, session, categories, catalogE
   });
   const term = query.trim().toLocaleLowerCase('de');
   const visible = (categories ?? []).filter(service =>
-    `${service.label} ${ownerText("en",service.label)} ${service.title} ${service.searchTerms}`.toLocaleLowerCase('de').includes(term));
+    `${service.label} ${service.english ?? ownerText("en",service.label)} ${service.title} ${service.searchTerms}`.toLocaleLowerCase('de').includes(term));
   const accepting = company.intakeAvailable && !!categories?.length;
   function open(id: string) {
+    if (requiresLogin) {
+      location.assign('/api/v1/login?returnTo=' + encodeURIComponent(base + '/konto'));
+      return;
+    }
     if (session.canonicalTenantUrl) {
       const target = new URL(session.canonicalTenantUrl);
       target.searchParams.set('anfrage', 'neu');
@@ -110,21 +130,21 @@ export function CustomerHome({ base, api, company, session, categories, catalogE
       history.replaceState(null, '', location.pathname + location.hash);
     setRequest(null);
   }
-  return <div className="consumer">
+  return <div className={'consumer' + (erp ? ' consumer-erp' : '')}>
     <CustomerHeader base={base} company={company} onRequest={accepting ? start : undefined} query={query} onQuery={setQuery}/>
     <main id="inhalt" className="consumer-main" tabIndex={-1}>
       <section className="discovery" aria-labelledby="services-title">
         <div className="discovery-hero">
           <div className="discovery-hero-copy">
-            <p className="customer-hero-brand"><span/>{company.name}</p>
-            <h1 id="services-title">{t("Elektroservice anfragen")}</h1>
-            <p>{t('Beschreibe dein Vorhaben und sende Fotos direkt an {name}. Termine und Rückfragen findest du in deinem Kundenkonto.',{name:company.name})}</p>
+            <p className="customer-hero-brand"><span/>{name}</p>
+            <h1 id="services-title">{erp ? heading : t("Elektroservice anfragen")}</h1>
+            <p>{erp ? introduction : t('Beschreibe dein Vorhaben und sende Fotos direkt an {name}. Termine und Rückfragen findest du in deinem Kundenkonto.',{name:company.name})}</p>
             <div className="discovery-hero-actions">
               {accepting && <button className="primary" type="button" onClick={start}>{t("Anfrage erstellen")}</button>}
-              <a className="discovery-explore-link" href="#services"><Grid2X2 size={17} aria-hidden/> {t("Services entdecken")}</a>
+              <a className="discovery-explore-link" href={erp ? base + '/konto' : '#services'}>{erp ? <UserRound size={17} aria-hidden/> : <Grid2X2 size={17} aria-hidden/>} {t(erp ? "Mein Konto" : "Services entdecken")}</a>
             </div>
-            <div className="discovery-trust"><span><CheckCircle2 size={16} aria-hidden/> {t("Unkompliziert")}</span>
-              <span><ShieldCheck size={16} aria-hidden/> {t("Direkt zum Servicebetrieb")}</span></div>
+            {!erp && <div className="discovery-trust"><span><CheckCircle2 size={16} aria-hidden/> {t("Unkompliziert")}</span>
+              <span><ShieldCheck size={16} aria-hidden/> {t("Direkt zum Servicebetrieb")}</span></div>}
           </div>
           <div className="discovery-hero-image"><img src="/services/electric-hero-800.webp" srcSet="/services/electric-hero-800.webp 800w, /services/electric-hero-1600.webp 1600w" sizes="(max-width: 760px) 100vw, (max-width: 1320px) 50vw, 660px" alt="" width="1600" height="1067" fetchPriority="high" decoding="async"/>
             <a className="discovery-hero-image-note" href={base + '/konto'}><CheckCircle2 size={20} aria-hidden/>
@@ -133,8 +153,8 @@ export function CustomerHome({ base, api, company, session, categories, catalogE
         </div>
         <div className="service-picker" id="services">
           <div className="service-picker-header">
-            <div><p className="eyebrow">{t("UNSERE LEISTUNGEN")}</p>
-              <h2>{term ? t("Suchergebnisse") : t("Wobei können wir helfen?")}</h2>
+            <div>{!erp && <p className="eyebrow">{t("UNSERE LEISTUNGEN")}</p>}
+              <h2>{term ? t("Suchergebnisse") : erp ? en ? 'Request categories' : 'Anfragekategorien' : t("Wobei können wir helfen?")}</h2>
               <p>{t("Wähle deinen Bereich. Die Details kannst du im nächsten Schritt angeben.")}</p></div>
             {term && <button className="text-button" onClick={() => setQuery('')}>{t("Suche zurücksetzen")}</button>}
           </div>
@@ -147,24 +167,24 @@ export function CustomerHome({ base, api, company, session, categories, catalogE
             <div className="service-grid">{visible.map(service =>
               <button key={service.id} className="service-tile" onClick={() => open(service.id)} type="button">
                 <ServiceSymbol id={service.id}/>
-                <span>{t(service.label)}</span><ArrowRight className="service-tile-arrow" size={18} aria-hidden/>
+                <span>{(locale === 'en' && service.english || t(service.label))}</span><ArrowRight className="service-tile-arrow" size={18} aria-hidden/>
               </button>
             )}</div>
           </div>
         </div>
       </section>
       <section className="customer-benefits" aria-label={t("So funktioniert deine Anfrage")}>
-        <div><Check aria-hidden/><strong>{t("Direkt anfragen")}</strong><p>{session.native ? t("Starte mit einem Demo-Kundenkonto.") : t("Starte als Gast, auch ohne Kundenkonto.")}</p></div>
+        <div><Check aria-hidden/><strong>{t("Direkt anfragen")}</strong><p>{erp ? en ? 'Sign in with your customer account.' : 'Melde dich mit deinem Kundenkonto an.' : session.native ? t("Starte mit einem Demo-Kundenkonto.") : t("Starte als Gast, auch ohne Kundenkonto.")}</p></div>
         <div><Camera aria-hidden/><strong>{t("Fotos hinzufügen")}</strong><p>{t("Zeige dem Servicebetrieb, worum es geht.")}</p></div>
-        <div><ClipboardList aria-hidden/><strong>{t("Anfragen im Blick")}</strong><p>{t("Verfolge Termine und Nachrichten im Kundenkonto.")}</p></div>
+        <div><ClipboardList aria-hidden/><strong>{t("Anfragen im Blick")}</strong><p>{erp ? en ? 'Track status and replies in your account.' : 'Verfolge Status und Antworten im Kundenkonto.' : t("Verfolge Termine und Nachrichten im Kundenkonto.")}</p></div>
       </section>
     </main>
     <footer className="customer-footer"><Wordmark href={base} company={company} tenantNameFallback/><a href={base + '/konto'}>{t("Mein Konto")}</a>
       {company.privacyNoticeUrl && <a href={company.privacyNoticeUrl}>{t("Datenschutz")}</a>}</footer>
     <CustomerNav base={base} allowRequest={accepting} onRequest={start}/>
-    {accepting && request !== null && <RequestWizard categories={categories ?? []}
+    {accepting && !requiresLogin && request !== null && <RequestWizard categories={categories ?? []}
       initial={categories?.some(service => service.id === request) ? request : ''} api={api} base={base}
-      session={session} privacyNoticeUrl={company.privacyNoticeUrl} onClose={close}/>}
+      session={session} privacyNoticeUrl={company.privacyNoticeUrl} erp={erp} onClose={close}/>}
   </div>;
 }
 
@@ -172,10 +192,10 @@ const stepTitles = ['Was muss erledigt werden?', 'Erzähl uns mehr darüber', 'W
 const mimeTypes = ['image/jpeg', 'image/png', 'image/webp'];
 const fileHelp = 'Bis zu 3 Fotos im Format JPG, PNG oder WebP, je maximal 350 KB.';
 
-function RequestWizard({ categories, initial, api, session, base, privacyNoticeUrl, onClose }: {
-  categories: ServiceCategory[]; initial: string; api: string; base: string; session: Session; privacyNoticeUrl?: string; onClose: () => void;
+function RequestWizard({ categories, initial, api, session, base, privacyNoticeUrl, erp, onClose }: {
+  categories: ServiceCategory[]; initial: string; api: string; base: string; session: Session; privacyNoticeUrl?: string; erp: boolean; onClose: () => void;
 }) {
-  const {t} = useOwnerLocale();
+  const {t, locale} = useOwnerLocale();
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const [step, setStep] = useState(0);
@@ -284,11 +304,11 @@ function RequestWizard({ categories, initial, api, session, base, privacyNoticeU
           {step === 0 && <>
             <p>{t("Beschreibe kurz, wobei du Hilfe brauchst.")}</p>
             <label>{t("Titel deiner Anfrage")}<input name="title" value={title} required minLength={3} maxLength={160}
-              onChange={event => setTitle(event.target.value)} placeholder={t("z. B. Steckdose versetzen")}/></label>
+              onChange={event => setTitle(event.target.value)} placeholder={erp ? locale === 'en' ? 'e.g. Question about maintenance' : 'z. B. Frage zur Wartung' : t("z. B. Steckdose versetzen")}/></label>
             <fieldset className="category-options"><legend>{t("Welche Art von Service?")}</legend>
               <div>{categories.map(service => <label key={service.id}>
                 <input type="radio" name="category" value={service.id} checked={category === service.id} required
-                  onChange={() => { setCategory(service.id); setAnswers({}); }}/><span>{t(service.label)}</span>
+                  onChange={() => { setCategory(service.id); setAnswers({}); }}/><span>{(locale === 'en' && service.english || t(service.label))}</span>
               </label>)}</div>
             </fieldset>
           </>}
@@ -318,7 +338,7 @@ function RequestWizard({ categories, initial, api, session, base, privacyNoticeU
             </li>)}</ul>}
           </>}
           {step === 2 && <>
-            <p>{session.native ? t("Verwende ausschließlich Testdaten. Die Anfrage wird deinem Kundenkonto zugeordnet.")
+            <p>{erp ? locale === 'en' ? 'These contact details help the service team respond to your request.' : 'Mit diesen Kontaktdaten kann das Serviceteam auf deine Anfrage antworten.' : session.native ? t("Verwende ausschließlich Testdaten. Die Anfrage wird deinem Kundenkonto zugeordnet.")
               : t("Du kannst die Anfrage ohne Anmeldung absenden. Zur Bestätigung erhältst du eine E-Mail.")}</p>
             <label>{t("Vor- und Nachname")}<input autoComplete="name" value={name} required minLength={2} maxLength={120}
               onChange={event => setName(event.target.value)}/></label>

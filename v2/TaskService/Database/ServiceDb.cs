@@ -83,6 +83,8 @@ public sealed partial class ServiceDb(DbContextOptions<ServiceDb> options) : DbC
         model.Entity<PushDevice>().ToTable("push_subscriptions").HasKey(x => new { x.TenantId, x.Id });
         ConfigureNativeIdentity(model);
         ConfigureErpEdition(model);
+        model.Entity<ErpPortalRow>().ToTable("erp_portals").HasKey(x => x.TenantId);
+        model.Entity<ErpPortalRow>().Property(x => x.AppearanceJson).HasColumnType("jsonb");
         foreach (var entity in model.Model.GetEntityTypes())
         foreach (var property in entity.GetProperties())
             property.SetColumnName(NameBoundary().Replace(property.Name, "_$1").ToLowerInvariant());

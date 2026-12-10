@@ -3,16 +3,21 @@ import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { CheckCircle2, ClipboardCheck, LockKeyhole, ShieldCheck } from 'lucide-react';
 import { get, send } from './api';
-import type { Session } from './api';
+import type { Company, Session } from './api';
+import { useLoad } from './useLoad';
 
 const unavailable = 'Diese Funktion ist in der Demoversion noch nicht verfügbar.';
 
 export function NativeLogin({ session }: { session: Session }) {
-  const {t} = useOwnerLocale();
+  const {t, locale} = useOwnerLocale();
+  const en = locale === 'en';
   const query = new URLSearchParams(location.search);
   const workforce = query.get('mode') === 'workforce';
   const requested = query.get('returnTo') || '/';
   const destination = /^\/(?:[a-zA-Z0-9-]+\/?)*$/.test(requested) ? requested : '/';
+  const tenantSlug = !workforce && destination.split('/')[1] === 'unternehmen' ? destination.split('/')[2] : undefined;
+  const tenant = useLoad<Company>(tenantSlug ? '/api/v1/tenants/' + encodeURIComponent(tenantSlug) : undefined);
+  const allowRegistration = !tenantSlug || tenant.data?.edition === 'standalone';
   const [mode, setMode] = useState<'login' | 'register' | 'recovery' | 'magic' | 'consume' | 'setup'>(
     workforce && query.get('setup') === '1' ? 'setup' : !workforce && session.customerLinks && query.has('link') ? 'consume' : 'login');
   const [link] = useState(() => location.hash.slice(1).split('.'));
@@ -34,12 +39,12 @@ export function NativeLogin({ session }: { session: Session }) {
         workforce, code: values.get('code') || null };
       if (mode === 'magic' || mode === 'recovery') {
         await send(`/api/v1/auth/customer-links/${mode}`, {email: fields.email}, session.csrfToken);
-        setNotice('Wenn die Adresse für diesen Zugang freigeschaltet ist, erhältst du einen Link.');
+        setNotice(en ? 'If this address is authorized, you will receive a link.' : 'Wenn die Adresse für diesen Zugang freigeschaltet ist, erhältst du einen Link.');
       } else if (mode === 'consume') {
         await send(`/api/v1/auth/customer-links/${isRecovery ? 'recovery' : 'magic'}/consume`,
           {id: link[0], token: link[1], password: fields.password}, session.csrfToken);
         history.replaceState(null, '', '/anmelden');
-        if (isRecovery) { setMode('login'); setNotice('Passwort geändert. Melde dich mit deinem neuen Passwort an.'); }
+        if (isRecovery) { setMode('login'); setNotice(en ? 'Password changed. Sign in with your new password.' : 'Passwort geändert. Melde dich mit deinem neuen Passwort an.'); }
         else location.assign(destination);
       } else if (mode === 'setup') {
         const setup = await send<{key: string}>('/api/v1/auth/platform-setup', {
@@ -144,10 +149,10 @@ export function NativeLogin({ session }: { session: Session }) {
       {mode !== 'login' && <button className="text-button" onClick={() => {
         setMode('login'); setSetupKey(''); setNotice(''); setError('');
       }}>{t("Zur Anmeldung")}</button>}
-      {mode === 'login' && !workforce && <button className="text-button" onClick={() => {
+      {mode === 'login' && !workforce && allowRegistration && <button className="text-button" onClick={() => {
         setMode('register'); setNotice(''); setError('');
       }}>{t("Kundenkonto erstellen")}</button>}
-      {mode === 'login' && !workforce && session.customerLinks && <button className="text-button" onClick={() => setMode('magic')}>Mit Anmeldelink anmelden</button>}
+      {mode === 'login' && !workforce && session.customerLinks && <button className="text-button" onClick={() => setMode('magic')}>{en ? 'Sign in with a link' : 'Mit Anmeldelink anmelden'}</button>}
       {mode === 'login' && <button className="text-button" onClick={showRecovery}>{t("Passwort vergessen?")}</button>}
     </div>
     </section>

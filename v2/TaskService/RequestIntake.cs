@@ -11,12 +11,14 @@ public static partial class Endpoints
     {
         if (await FindTenant(db, slug, ct) is not { } tenant)
             return ApiProblem.NotFound();
+        await using var tx = await db.ForTenant(tenant.Id, ct);
+        var appearance = await ReadPortalAppearance(db, tenant, ct);
         var policy = await ElectricalFeatures.LoadPolicy(db, tenant, ct);
         var forms = ServiceForms.Read(tenant);
-        return Results.Ok(ElectricalFeatures.Services.Where(policy.Offered)
+        return Results.Ok(PortalServices(policy, appearance)
             .Select(s => {
                 var form = forms.GetValueOrDefault(s.Id, ServiceForms.Empty);
-                return new { s.Id, s.Label, Title = s.Label, s.SearchTerms, Group = "Elektrotechnik",
+                return new { s.Id, s.Label, English = tenant.Company.Edition == Editions.Erp ? s.English : null, Title = s.Label, s.SearchTerms, Group = "Elektrotechnik",
                     Form = form, FormVersion = ServiceForms.Version(form), Image = "/services/electric.webp", Featured = false };
             }));
     }

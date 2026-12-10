@@ -67,7 +67,7 @@ with sync_playwright() as playwright:
             }));
         }""")
         assert page.evaluate("document.documentElement.scrollWidth") <= width
-        assert_contrast(page, [".discovery-hero h1", ".discovery-hero-copy > p", ".discovery-hero-actions .primary", ".discovery-explore-link", ".discovery-trust span", ".service-tile span", ".customer-benefits p", ".customer-links a", ".theme-control select"])
+        assert_contrast(page, [".discovery-hero h1", ".discovery-hero-copy > p", ".discovery-hero-actions .primary", ".discovery-explore-link", ".service-tile span", ".customer-benefits p", ".customer-links a", ".theme-control select"])
         page.screenshot(path=output / f"v2-home-{width}.png", full_page=True)
         if width in (390, 1440):
             appearance = page.get_by_role("combobox", name="Darstellung", exact=True)
@@ -75,7 +75,7 @@ with sync_playwright() as playwright:
             page.emulate_media(color_scheme="dark", reduced_motion="reduce")
             expect(page.locator("html")).to_have_attribute("data-theme", "dark")
             assert page.evaluate("getComputedStyle(document.documentElement).colorScheme") == "dark"
-            expect(page.locator(".customer-header")).to_have_css("background-color", "rgb(24, 35, 48)")
+            expect(page.locator(".customer-header")).to_have_css("background-color", "rgb(19, 30, 49)")
             appearance.select_option("light")
             expect(page.locator("html")).to_have_attribute("data-theme", "light")
             expect(page.locator(".customer-header")).to_have_css("background-color", "rgb(255, 255, 255)")
@@ -84,7 +84,7 @@ with sync_playwright() as playwright:
             expect(appearance).to_have_value("dark")
             expect(page.locator("html")).to_have_attribute("data-theme", "dark")
             assert page.evaluate("document.documentElement.scrollWidth") <= width
-            assert_contrast(page, [".discovery-hero h1", ".discovery-hero-copy > p", ".discovery-hero-actions .primary", ".discovery-explore-link", ".discovery-trust span", ".service-tile span", ".customer-benefits p", ".customer-links a", ".theme-control select"])
+            assert_contrast(page, [".discovery-hero h1", ".discovery-hero-copy > p", ".discovery-hero-actions .primary", ".discovery-explore-link", ".service-tile span", ".customer-benefits p", ".customer-links a", ".theme-control select"])
             page.screenshot(path=output / f"v3-dark-home-{width}.png", full_page=True)
             page.get_by_role("button", name="Elektroinstallation", exact=True).click()
             expect(page.get_by_role("dialog")).to_be_visible()

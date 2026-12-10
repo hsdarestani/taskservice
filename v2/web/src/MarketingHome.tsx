@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowDown, ArrowRight, ArrowUpRight, Building2, CalendarDays, CheckCircle2, ClipboardList, FileCheck2, Gauge, LockKeyhole, Network, ShieldCheck, UserRound, Wrench } from 'lucide-react';
+import { ArrowDown, ArrowRight, ArrowUpRight, Building2, CalendarDays, ClipboardList, FileCheck2, Gauge, LockKeyhole, Network, Plug, ShieldCheck, UserRound, Wrench } from 'lucide-react';
 import { ThemeControl } from './ThemeControl';
 import { LanguageControl } from './LanguageControl';
 import { useLocale } from './locale';
@@ -42,39 +42,64 @@ export function MarketingHome() {
     <header className="product-header"><div className="product-frame product-header-inner">
       <Wordmark href="/"/>
       <nav aria-label={l('Produktnavigation', 'Product navigation')} className="product-nav">
-        <a href="#ablauf">{l('Ablauf', 'Workflow')}</a><a href="#arbeitsbereiche">{l('Arbeitsbereiche', 'Workspaces')}</a><a href="#technik">{l('Technik', 'Technology')}</a>
+        <a href="#editionen">{l('Editionen', 'Editions')}</a><a href="#ablauf">{l('Ablauf', 'Workflow')}</a><a href="#arbeitsbereiche">{l('Arbeitsbereiche', 'Workspaces')}</a><a href="#technik">{l('Technik', 'Technology')}</a>
       </nav>
       <div className="product-controls"><ThemeControl/><LanguageControl/><a className="product-nav-cta" href="/demo">{l('Demo ansehen', 'View demo')} <ArrowUpRight size={16} aria-hidden/></a></div>
     </div></header>
     <main id="inhalt" className="product-main" tabIndex={-1}>
       <section className="product-hero"><div className="product-frame product-hero-inner">
         <div className="product-hero-copy">
-          <p className="product-kicker"><span/>{l('Digitale Serviceprozesse für Elektrofachbetriebe', 'Digital service operations for electrical contractors')}</p>
-          <h1>{l('Elektroservice.', 'Electrical service.')}<br/><em>{l('Durchgängig organisiert.', 'Connected end to end.')}</em></h1>
-          <p className="product-intro">{l('Von der ersten Kundenanfrage bis zum freigegebenen Prüfprotokoll: TaskService verbindet Disposition, Technik und Kunden in einer gemeinsamen Serviceplattform.', 'From the first customer request to the approved inspection report: TaskService connects dispatch, field teams and customers in one service platform.')}</p>
-          <div className="product-actions"><a className="primary" href="/demo">{l('Interaktive Demo entdecken', 'Explore interactive demo')}<ArrowRight size={19} aria-hidden/></a><a href="#ablauf" className="product-secondary">{l('So funktioniert es', 'How it works')} <ArrowDown size={16} aria-hidden/></a></div>
-          <p className="product-hero-foot"><CheckCircle2 size={16} aria-hidden/>{l('Vier Arbeitsbereiche. Ein zusammenhängender Vorgang.', 'Four workspaces. One connected service process.')}</p>
+          <p className="product-kicker"><span/>{l('Serviceplattform für Elektrofachbetriebe', 'Service platform for electrical contractors')}</p>
+          <h1>{l('Elektroservice.', 'Electrical service.')}<br/><em>{l('Vom ersten Kontakt bis zur Freigabe.', 'From first contact to approval.')}</em></h1>
+          <p className="product-intro">{l('Planen Sie Einsätze, dokumentieren Sie Prüfungen und geben Sie Berichte im Kundenportal frei. Eigenständig oder als Kundenportal für Ihr ERP.', 'Schedule field work, document inspections and publish reports to the customer portal. Run it independently or connect it to your ERP.')}</p>
+          <div className="product-actions"><a className="primary" href="/demo">{l('Interaktive Demo entdecken', 'Explore interactive demo')}<ArrowRight size={19} aria-hidden/></a><a href="#editionen" className="product-secondary">{l('Editionen vergleichen', 'Compare editions')} <ArrowDown size={16} aria-hidden/></a></div>
         </div>
         <div className="product-showcase">
           <div className="product-showcase-label"><span><span className="product-live-dot"/>{l('Einblick in die Anwendung', 'Inside the application')}</span><span>{l('Testdaten · DE', 'Sample data · DE')}</span></div>
           <div className="product-screen" aria-live="polite">
-            <div className="product-screen-top"><span className="product-screen-controls"><i/><i/><i/></span><strong>TaskService / {active[lang][0]}</strong><span>V4</span></div>
+            <div className="product-screen-top"><active.icon size={16} aria-hidden/><strong>{active[lang][0]}</strong></div>
             <img key={active.id} src={'/assets/product/' + active.id + '.webp'} width="720" height="450" alt={l('Originalansicht: ', 'Actual application view: ') + active[lang][0]} fetchPriority="high"/>
           </div>
           <div className="product-screen-picker" aria-label={l('Anwendungsansicht auswählen', 'Select application view')}>{roles.map((role, i) => <button key={role.id} type="button" aria-pressed={selected === i} onClick={() => setSelected(i)}><role.icon size={17} aria-hidden/><span>{role[lang][0]}</span></button>)}</div>
-          <div className="product-screen-detail"><span>{active[lang][1]}</span><span>{l('Aufnahme aus der Testumgebung', 'Captured in test environment')}</span></div>
+          <div className="product-screen-detail"><span>{active[lang][1]}</span></div>
         </div>
       </div></section>
+      <section className="product-editions" id="editionen" aria-labelledby="product-editions-title">
+        <div className="product-frame">
+          <div className="product-section-heading">
+            <h2 id="product-editions-title">{l('Zwei Editionen für Ihren Servicebetrieb', 'Two editions for your service operations')}</h2>
+            <p>{l('Wählen Sie, wo Ihr Team die Aufträge bearbeitet.', 'Choose where your team manages service work.')}</p>
+          </div>
+          <div className="product-edition-grid">
+            <article>
+              <Wrench size={24} aria-hidden/><h3>Standalone Edition</h3>
+              <p>{l('Von der Anfrage bis zum Prüfprotokoll arbeitet Ihr Team in TaskService.', 'Your team works in TaskService from request to inspection report.')}</p>
+              <ul><li>{l('Aufträge planen und Fachkräfte zuweisen', 'Schedule work and assign technicians')}</li>
+                <li>{l('Einsätze und Prüfungen mobil dokumentieren', 'Document field work and inspections on mobile')}</li>
+                <li>{l('Berichte prüfen und im Kundenportal freigeben', 'Review and publish reports to the customer portal')}</li></ul>
+              <a href="/demo#standalone">{l('Standalone ansehen', 'Explore Standalone')}<ArrowUpRight size={17} aria-hidden/></a>
+            </article>
+            <article>
+              <Plug size={24} aria-hidden/><h3>ZIEMER ERP Edition</h3>
+              <p>{l('Das Kundenportal sammelt Anfragen. Ihr Team bearbeitet sie im ERP.', 'The customer portal collects requests. Your team handles them in the ERP.')}</p>
+              <ul><li>{l('Kundenorganisationen und Ansprechpartner verwalten', 'Manage customer organizations and contacts')}</li>
+                <li>{l('Anfragen und Bearbeitungsstände mit dem ERP abgleichen', 'Synchronize requests and status updates with the ERP')}</li>
+                <li>{l('Freigegebene ERP-Dokumente im Portal abrufen', 'Retrieve approved ERP documents from the portal')}</li></ul>
+              <a href="/demo#erp">{l('ERP Edition ansehen', 'Explore ERP Edition')}<ArrowUpRight size={17} aria-hidden/></a>
+            </article>
+          </div>
+        </div>
+      </section>
       <section className="product-flow" id="ablauf" aria-labelledby="flow-title"><div className="product-frame">
-        <div className="product-section-heading"><div><p className="product-kicker">01 / {l('Der Serviceprozess', 'Service process')}</p><h2 id="flow-title">{l('Ein Vorgang. Klare Übergaben.', 'One job. Clear handovers.')}</h2></div><p>{l('Alle Beteiligten arbeiten an demselben Servicevorgang – mit den Informationen und Aktionen, die zu ihrer Rolle gehören.', 'Every participant works on the same service request, with the information and actions appropriate to their role.')}</p></div>
+        <div className="product-section-heading"><div><p className="product-kicker">{l('Der Serviceprozess', 'Service process')}</p><h2 id="flow-title">{l('Ein Vorgang. Klare Übergaben.', 'One job. Clear handovers.')}</h2></div><p>{l('Alle Beteiligten arbeiten an demselben Servicevorgang – mit den Informationen und Aktionen, die zu ihrer Rolle gehören.', 'Every participant works on the same service request, with the information and actions appropriate to their role.')}</p></div>
         <ol className="product-steps">{steps.map((step, i) => <li key={step.title}><div className="product-step-icon"><step.icon size={24} aria-hidden/><span>{String(i + 1).padStart(2, '0')}</span></div><h3>{step.title}</h3><p>{step.detail}</p></li>)}</ol>
       </div></section>
       <section className="product-workspaces" id="arbeitsbereiche" aria-labelledby="workspace-title"><div className="product-frame">
-        <div className="product-section-heading"><div><p className="product-kicker">02 / {l('Rollen und Verantwortung', 'Roles and ownership')}</p><h2 id="workspace-title">{l('Für jeden die passende Oberfläche.', 'The right workspace for every role.')}</h2></div><p>{l('Ein System für den Betrieb – vier spezialisierte Arbeitsbereiche für den Alltag.', 'One system for the company, four specialized workspaces for daily work.')}</p></div>
+        <div className="product-section-heading"><div><p className="product-kicker">{l('Rollen und Verantwortung', 'Roles and ownership')}</p><h2 id="workspace-title">{l('Für jeden die passende Oberfläche.', 'The right workspace for every role.')}</h2></div><p>{l('Ein System für den Betrieb – vier spezialisierte Arbeitsbereiche für den Alltag.', 'One system for the company, four specialized workspaces for daily work.')}</p></div>
         <div className="product-role-grid">{roles.map((role) => <article key={role.id} className="product-role"><div><role.icon aria-hidden size={24}/><h3>{role[lang][0]}</h3><p>{role[lang][1]}</p></div><img loading="lazy" src={'/assets/product/' + role.id + '.webp'} width="720" height="450" alt={l('Testansicht: ', 'Test view: ') + role[lang][0]}/></article>)}</div>
       </div></section>
       <section className="product-detail" id="technik" aria-labelledby="technology-title"><div className="product-frame">
-        <div className="product-section-heading"><div><p className="product-kicker">03 / {l('Für Elektrofachbetriebe', 'For electrical contractors')}</p><h2 id="technology-title">{l('Technik, die den Arbeitsalltag versteht.', 'Technology designed for the working day.')}</h2></div><p>{l('Von der Anlage bis zum Dokument: die fachliche Arbeit bleibt nachvollziehbar, und der Betrieb behält die Kontrolle.', 'From asset to document: technical work remains traceable, while the company retains control.')}</p></div>
+        <div className="product-section-heading"><div><p className="product-kicker">{l('Für Elektrofachbetriebe', 'For electrical contractors')}</p><h2 id="technology-title">{l('Technik, die den Arbeitsalltag versteht.', 'Technology designed for the working day.')}</h2></div><p>{l('Von der Anlage bis zum Dokument: die fachliche Arbeit bleibt nachvollziehbar, und der Betrieb behält die Kontrolle.', 'From asset to document: technical work remains traceable, while the company retains control.')}</p></div>
         <div className="product-capabilities">
           <article><Gauge size={28} aria-hidden/><h3>{l('Elektroprüfung & Dokumentation', 'Electrical inspection & documentation')}</h3><p>{l('Anlagenregister, Prüfszenarien, Messwerte, Geräte und Qualifikationen. Freigabe und Veröffentlichung bleiben getrennte Arbeitsschritte.', 'Asset records, inspection scenarios, readings, instruments and qualifications. Review and publication remain separate steps.')}</p></article>
           <article><Building2 size={28} aria-hidden/><h3>White Label</h3><p>{l('Das Kundenportal des eigenen Betriebs: Branding, Leistungskatalog und Anfrageformulare. Unternehmensspezifische Funktionen und Rollen lassen sich konfigurieren.', 'Your company’s customer portal: branding, service catalog and request forms. Company-specific features and roles can be configured.')}</p></article>
@@ -82,10 +107,10 @@ export function MarketingHome() {
           <article><Network size={28} aria-hidden/><h3>{l('Offene Integrationsarchitektur', 'Open integration architecture')}</h3><p>{l('Versionierte Schnittstellen und signierte Ereignisse für autorisierte Anbindungen. Eine konkrete SCC-Anbindung setzt die offiziellen Schnittstellen und abgestimmte Datenverantwortung voraus.', 'Versioned interfaces and signed events for authorized connections. SCC integration requires official interfaces and agreed data ownership.')}</p></article>
         </div>
       </div></section>
-      <section className="product-demo" id="demo" aria-labelledby="demo-title"><div className="product-frame product-demo-inner"><div><p className="product-kicker">04 / {l('Live erleben', 'Explore live')}</p><h2 id="demo-title">{l('TaskService im Einsatz.', 'TaskService in action.')}</h2><p>{l('Entdecken Sie beide Editionen und die dazugehörigen Rollen in der Präsentationsumgebung mit fiktiven Geschäftsdaten.', 'Explore both editions and their roles in the presentation environment with fictional business data.')}</p></div>
+      <section className="product-demo" id="demo" aria-labelledby="demo-title"><div className="product-frame product-demo-inner"><div><p className="product-kicker">{l('Live erleben', 'Explore live')}</p><h2 id="demo-title">{l('TaskService im Einsatz.', 'TaskService in action.')}</h2><p>{l('Entdecken Sie beide Editionen und die dazugehörigen Rollen in der Präsentationsumgebung mit fiktiven Geschäftsdaten.', 'Explore both editions and their roles in the presentation environment with fictional business data.')}</p></div>
         <div className="product-demo-links">{demo ? roles.map((role,i) => <a key={role.id} href={links[i]}><role.icon size={22} aria-hidden/><span><strong>{role[lang][0]}</strong><small>{role[lang][1]}</small></span><ArrowUpRight size={18} aria-hidden/></a>) : <p role="status">{!session && !sessionError ? l('Demo-Verfügbarkeit wird geprüft …', 'Checking demo availability…') : l('Die interaktive Demo ist in dieser Umgebung nicht verfügbar.', 'The interactive demo is not available in this environment.')}</p>}</div>
       </div></section>
     </main>
-    <footer className="product-footer"><div className="product-frame product-footer-inner"><div><Wordmark href="/"/><p>{l('Digitale Serviceplattform für Elektrofachbetriebe.', 'Digital service platform for electrical contractors.')}</p></div><nav aria-label={l('Weitere Informationen', 'Further information')}><a href="#ablauf">{l('Ablauf', 'Workflow')}</a><a href="#arbeitsbereiche">{l('Arbeitsbereiche', 'Workspaces')}</a><a href="/demo">Demo</a>{demo && <a href="/demo-datenschutz">{l('Demo-Datenschutz', 'Demo privacy')}</a>}</nav><small>{l('Produktdemonstration · Rechtliche Anbieterangaben vor kommerzieller Freigabe ergänzen.', 'Product demonstration · Legal provider information to be completed before commercial release.')}</small></div></footer>
+    <footer className="product-footer"><div className="product-frame product-footer-inner"><div><Wordmark href="/"/><p>{l('Serviceplattform für Elektrofachbetriebe', 'Service platform for electrical contractors')}</p></div><nav aria-label={l('Weitere Informationen', 'Further information')}><a href="#ablauf">{l('Ablauf', 'Workflow')}</a><a href="#arbeitsbereiche">{l('Arbeitsbereiche', 'Workspaces')}</a><a href="/demo">Demo</a>{demo && <a href="/demo-datenschutz">{l('Demo-Datenschutz', 'Demo privacy')}</a>}</nav><small>{l('TaskService Produktdemonstration', 'TaskService product demonstration')}</small></div></footer>
   </div>;
 }

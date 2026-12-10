@@ -5,6 +5,8 @@ from urllib.parse import quote, urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 
+from product_design_matrix import capture_matrix
+
 origin = os.environ["TASKSERVICE_BROWSER_BASE"]
 assert urlsplit(origin).hostname == "127.0.0.1" and origin.startswith("https://")
 slug = os.environ["TASKSERVICE_STAGE_TWO_SLUG"]
@@ -41,6 +43,7 @@ with sync_playwright() as playwright:
     assert downloading.value.path().read_bytes().startswith(b"%PDF-")
     documents.scroll_into_view_if_needed()
     screenshot(customer, "documents")
+    capture_matrix(customer, output, "erp-customer-account")
 
     company = browser.new_page(**desktop)
     login(company, os.environ["TASKSERVICE_STAGE_TWO_ADMIN"], f"/unternehmen/{slug}/betrieb", workforce=True)
@@ -63,5 +66,6 @@ with sync_playwright() as playwright:
     expect(mobile.get_by_label("Kundennummer")).to_be_visible()
     expect(mobile.get_by_label("E-Mail-Adresse")).to_be_visible()
     screenshot(mobile, "registration")
+    capture_matrix(mobile, output, "erp-customer-registration")
 
 print("ERP Stage 2 browser passed (three screenshots)")

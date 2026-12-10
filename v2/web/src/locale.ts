@@ -33,6 +33,8 @@ export function chooseLocale(value: string) {
 }
 
 const english: Record<string,string> = {
+  'TaskService konnte nicht geladen werden':'TaskService could not be loaded',
+  'TaskService wird geladen …':'Loading TaskService…',
   'Meine Termine':'My appointments',
   'Heutige Einsätze':'Today’s assignments',
   'Einsatzkalender':'Dispatch calendar',

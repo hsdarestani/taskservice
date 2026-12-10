@@ -10,6 +10,8 @@ from uuid import uuid4
 
 from playwright.sync_api import expect, sync_playwright
 
+from product_design_matrix import capture_matrix
+
 origin = os.environ["TASKSERVICE_BROWSER_BASE"]
 assert urlsplit(origin).hostname == "127.0.0.1" and origin.startswith("https://")
 output = Path(os.environ.get("TASKSERVICE_BROWSER_OUTPUT", "."))
@@ -123,6 +125,7 @@ with sync_playwright() as playwright:
     expect(customer.get_by_role("heading", name="Wie können wir dir helfen?")).to_be_visible()
     expect(customer.get_by_role("button", name="Wartung und Service")).to_be_visible()
     screenshot(customer, "customer-desktop")
+    capture_matrix(customer, output, "erp-service-portal")
     customer.get_by_role("button", name="Technische Rückfrage").click()
     dialog = customer.get_by_role("dialog")
     title = "Rückfrage zur Wartung der Musteranlage"
@@ -159,10 +162,17 @@ with sync_playwright() as playwright:
     expect(mobile.get_by_text(customer_reply, exact=True)).to_have_count(1)
     mobile.get_by_text(customer_reply, exact=True).scroll_into_view_if_needed()
     screenshot(mobile, "customer-mobile")
+    capture_matrix(mobile, output, "erp-response")
 
+    menu.get_by_role("link", name="Portalübersicht").click()
+    expect(company.get_by_text("Das Portal ist das Postfach, das ERP der Arbeitsplatz.", exact=True)).to_be_visible()
+    expect(company.get_by_role("heading", name="ERP-Synchronisierung")).to_be_visible()
+    expect(company.get_by_text("Letzte erfolgreiche Synchronisierung", exact=False)).to_be_visible()
+    capture_matrix(company, output, "erp-company-overview")
     menu.get_by_role("link", name="Anfragen").click()
     expect(company.get_by_role("link", name=title)).to_be_visible()
     screenshot(company, "company-admin")
+    capture_matrix(company, output, "erp-request-inbox")
     admin = browser.new_page(**desktop)
     login(admin, os.environ["ERP_DEMO_PLATFORM_EMAIL"], "/plattform", os.environ["ERP_DEMO_PLATFORM_TOTP"])
     admin.get_by_role("navigation", name="Arbeitsbereiche").get_by_role("link", name="ERP-Verbindungen", exact=True).click()

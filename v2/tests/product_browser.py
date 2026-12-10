@@ -3,13 +3,12 @@ import os
 from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
 from contrast_checks import assert_contrast
-
-WIDTHS = (360, 390, 768, 1024, 1440, 1920)
+from product_design_matrix import VIEWPORTS
 
 
 def verify_product_home(browser, origin, tenant, output, visual_fixture=False):
-    for width in WIDTHS:
-        page = browser.new_page(viewport={"width": width, "height": 900}, ignore_https_errors=True)
+    for width, height in VIEWPORTS:
+        page = browser.new_page(viewport={"width": width, "height": height}, ignore_https_errors=True)
 
         def demo_metadata(route):
             if visual_fixture:
@@ -48,6 +47,12 @@ def verify_product_home(browser, origin, tenant, output, visual_fixture=False):
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             assert_contrast(page, [".product-hero h1", ".product-hero h1 em", ".product-intro", ".product-section-heading>p", ".product-role p"])
             page.screenshot(path=output / f"product-home-dark-en-{width}.png", full_page=True, animations="disabled")
+        elif os.environ.get("TASKSERVICE_DESIGN_MATRIX") == "full":
+            page.get_by_role("combobox", name="Darstellung").select_option("dark")
+            expect(page.locator("html")).to_have_attribute("data-theme", "dark")
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            assert_contrast(page, [".product-hero h1", ".product-hero h1 em", ".product-intro", ".product-section-heading>p", ".product-role p"])
+            page.screenshot(path=output / f"product-home-dark-{width}.png", full_page=True, animations="disabled")
         page.close()
 
 

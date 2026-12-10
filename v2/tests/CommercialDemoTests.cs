@@ -4,7 +4,9 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using TaskService.Database;
 using Xunit;
 
 namespace TaskService.Tests;
@@ -97,6 +99,7 @@ public sealed partial class PlatformTests
             prepare: async (services, _, _) =>
             {
                 await CreateCommercialIdentities(isolated, services, password, mfa);
+                await SeedCommercialRequests(isolated);
                 return new()
                 {
                     ["DEMO_PLATFORM_EMAIL"] = DemoPlatformEmail,
@@ -104,6 +107,32 @@ public sealed partial class PlatformTests
                     ["DEMO_PLATFORM_TOTP"] = mfa
                 };
             });
+    }
+
+    private static async Task SeedCommercialRequests(Lab fixture)
+    {
+        await using var db = fixture.OpenFixtureDatabase();
+        var technician = await db.Members.SingleAsync(m => m.TenantId == fixture.TenantA && m.Name == "Jakob Stein");
+        var customer = await db.NativeAccounts.SingleAsync(a => a.Email == DemoCustomerEmail);
+        var customerKey = Actor.SubjectKey(NativeIdentity.Issuer, customer.Id.ToString("D"));
+        var now = DateTimeOffset.UtcNow;
+        var scheduled = Guid.NewGuid();
+        var startsAt = now.AddMinutes(40);
+        db.Requests.AddRange(
+            Request(scheduled, "Prüfung der Unterverteilung im Lager", "Wiederkehrende Prüfung der Unterverteilung in Halle 2.", "scheduled", now.AddHours(-2)),
+            Request(Guid.NewGuid(), "Störung an der Hallenbeleuchtung", "Die Beleuchtung am Warenausgang schaltet unregelmäßig ab.", "verified", now.AddHours(-4)),
+            Request(Guid.NewGuid(), "Wartung am Schaltschrank", "Klemmen und Schutzleiter nach Wartungsplan geprüft.", "completed", now.AddDays(-2)));
+        await db.SaveChangesAsync();
+        db.Appointments.Add(new(fixture.TenantA, Guid.NewGuid(), scheduled, technician.Id, startsAt, startsAt.AddHours(1)));
+        await db.SaveChangesAsync();
+
+        ServiceRequest Request(Guid id, string title, string description, string status, DateTimeOffset createdAt) => new()
+        {
+            TenantId = fixture.TenantA, Id = id, Title = title, Description = description,
+            ContactEmail = DemoCustomerEmail, ContactName = "Mara Vogt", CustomerKey = customerKey,
+            ServiceCategory = "inspection", TechnicianId = status == "verified" ? null : technician.Id,
+            State = status, CreatedAt = createdAt,
+        };
     }
 
     private static async Task CreateCommercialIdentities(Lab fixture, IServiceProvider services, string password, string mfa)

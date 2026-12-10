@@ -28,6 +28,7 @@ public sealed partial class ServiceDb
     private static void ConfigureNativeIdentity(ModelBuilder model)
     {
         model.Entity<NativeAccount>().ToTable("native_accounts").HasKey(x => x.Id);
+        model.Entity<NativeCustomerLink>().ToTable("native_customer_links").HasKey(x => x.Id);
         model.Entity<NativeSession>().ToTable("native_sessions").HasKey(x => x.Id);
         model.Entity<NativeSession>().HasOne<NativeAccount>().WithMany().HasForeignKey(x => x.AccountId);
         model.Entity<NativeAccountAudit>().ToTable("native_account_audit").HasKey(x => x.Id);
@@ -42,6 +43,9 @@ public sealed class NativeAccount
     public required string PasswordHash { get; set; }
     public bool Workforce { get; init; }
     public bool PlatformAdmin { get; init; }
+    public bool ErpManaged { get; init; }
+    public DateTimeOffset? VerifiedAt { get; set; }
+    public Guid? MailTenantId { get; set; }
     public string? TotpCipher { get; set; }
     public long? LastTotpStep { get; set; }
     public int Failures { get; set; }
@@ -53,6 +57,16 @@ public sealed class NativeAccount
 public sealed record NativeSession(Guid Id, Guid AccountId, bool Workforce, DateTimeOffset ExpiresAt)
 {
     public DateTimeOffset? RevokedAt { get; set; }
+    public Guid? ErpTenantId { get; init; }
+    public Guid? ErpInstallationId { get; init; }
+    public int? ErpKeyVersion { get; init; }
+    public int? ErpCompanyRevision { get; init; }
+}
+
+public sealed record NativeCustomerLink(Guid Id, Guid AccountId, string Purpose, byte[] Digest,
+    DateTimeOffset IssuedAt, DateTimeOffset ExpiresAt)
+{
+    public DateTimeOffset? UsedAt { get; set; }
 }
 
 public sealed record NativeAccountAudit(Guid Id, Guid AccountId, string Action, DateTimeOffset RecordedAt);

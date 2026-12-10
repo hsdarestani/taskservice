@@ -29,9 +29,11 @@ public sealed record Actor(string Key, Member? Membership, Guid? BranchId = null
     public bool IsCompany => Membership?.Role is "admin" or "dispatcher";
     public bool IsTechnician => Membership?.Role == "technician";
 
-    public bool CanRead(ServiceRequest request) =>
-        IsCompany || IsTechnician && request.TechnicianId == Membership!.Id ||
-        Key != Guest.Key && request.CustomerKey == Key;
+    public Guid[] CustomerOrganizations { get; init; } = [];
+    public Guid? PrimaryCustomer { get; init; }
+    public bool CanRead(ServiceRequest request) => IsCompany || IsTechnician && request.TechnicianId == Membership!.Id ||
+        Key != Guest.Key && (request.ErpCustomerId is { } organization && PrimaryCustomer == organization ||
+            request.CustomerKey == Key && (request.ErpCustomerId is null || CustomerOrganizations.Contains(request.ErpCustomerId.Value)));
 
     public static Actor Guest { get; } = new("guest", null);
 
@@ -52,12 +54,23 @@ public sealed record Actor(string Key, Member? Membership, Guid? BranchId = null
         if (Subject(http.User) is not { } key)
             return Guest;
         if (!IdentitySessions.IsWorkforce(http.User))
-            return new(key, null);
+        {
+            if (tenant.Company.Edition != Editions.Erp) return new(key, null);
+            var grants = await ErpCustomerAccess.ActiveGrants(db, tenant, key).Select(x => new { x.CustomerId, x.IsPrimary }).ToArrayAsync(ct);
+            return new(key, null)
+            {
+                CustomerOrganizations = grants.Select(x => x.CustomerId).ToArray(),
+                PrimaryCustomer = grants.FirstOrDefault(x => x.IsPrimary)?.CustomerId
+            };
+        }
+        var erpTenant = http.User.FindFirstValue(NativeIdentity.ErpTenantClaim);
+        if (erpTenant is not null && erpTenant != tenant.Id.ToString("D")) return Guest;
         var member = await db.Members.AsNoTracking()
             .SingleOrDefaultAsync(m => m.TenantId == tenant.Id && m.SubjectKey == key && m.Active, ct);
         var config = http.RequestServices.GetRequiredService<IConfiguration>();
         if (member?.Role is "admin" or "dispatcher" &&
-            !IdentitySessions.HasPrivilegedAssurance(http.User, config))
+            !IdentitySessions.HasPrivilegedAssurance(http.User, config) &&
+            !(erpTenant is not null && tenant.Company.Edition == Editions.Erp && ErpOnboarding.StaffEnabled(config)))
             member = null;
         if (member?.Role == "technician" && !ElectricalFeatures.SupportsEdition(tenant, ElectricalFeatures.Dispatch))
             return Guest;

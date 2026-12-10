@@ -138,7 +138,7 @@ public static partial class Endpoints
     {
         var email = http.User.FindFirstValue("email");
         var config = http.RequestServices.GetRequiredService<IConfiguration>();
-        if (!IdentitySessions.IsWorkforce(http.User) || Actor.Subject(http.User) is not { } actorKey || email is not { Length: > 0 and <= 254 } ||
+        if (!IdentitySessions.IsWorkforce(http.User) || http.User.HasClaim(c => c.Type == NativeIdentity.ErpTenantClaim) || Actor.Subject(http.User) is not { } actorKey || email is not { Length: > 0 and <= 254 } ||
             !NativeIdentity.Enabled(config) && (!bool.TryParse(http.User.FindFirstValue("email_verified"), out var verified) || !verified) ||
             body.Token is not { Length: 64 } || !body.Token.All(Uri.IsHexDigit) ||
             await FindTenant(db, slug, ct) is not { } tenant)

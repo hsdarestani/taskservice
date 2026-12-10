@@ -3,7 +3,7 @@ import { ownerText } from './ownerLocale';
 const route = location.pathname.split('/').filter(Boolean);
 const view = new URLSearchParams(location.search).get('ansicht');
 const workforce = route[0] === 'anmelden' && new URLSearchParams(location.search).get('mode') === 'workforce' ||
-  route[0] === 'plattform' || ['betrieb', 'technik', 'einladungen', 'anlagen'].includes(route[2]) ||
+  route[0] === 'plattform' || ['betrieb', 'technik', 'einladungen', 'anlagen', 'erp-start'].includes(route[2]) ||
   route[2] === 'anfragen' && (view === 'betrieb' || view === 'technik');
 const sessionHeaders: Record<string, string> = workforce ? { 'X-TaskService-Session': 'workforce' } : {};
 
@@ -12,8 +12,8 @@ export function sessionUrl(url: string): string {
 }
 
 export type Session = { signedIn: boolean; csrfToken: string; native?: boolean; demo?: boolean; canonicalTenantUrl?: string | null;
-  mailEnabled?: boolean; demoTenant?: string; email?: string };
-export type Company = { edition?: 'standalone' | 'erp'; technicianAvailable?: boolean; reportsAvailable?: boolean; invoicesAvailable?: boolean; documentQueues?: string[]; inspectionSchedulesAvailable?: boolean; qualificationsAvailable?: boolean; instrumentsAvailable?: boolean; registerAvailable: boolean; integrationsAvailable: boolean; outboundIntegrationsAvailable?: boolean; searchAvailable: boolean; companyRoomAvailable: boolean; dispatchAvailable: boolean; intakeAvailable: boolean; handoverAvailable?: boolean; slug: string; name: string; accent: string; logoVersion?: number | null; role?: string; privacyNoticeUrl?: string };
+  mailEnabled?: boolean; customerLinks?: boolean; demoTenant?: string; email?: string };
+export type Company = { edition?: 'standalone' | 'erp'; erpOnboarding?: boolean; erpManageCustomers?: boolean; erpTenantSwitching?: boolean; technicianAvailable?: boolean; reportsAvailable?: boolean; invoicesAvailable?: boolean; documentQueues?: string[]; inspectionSchedulesAvailable?: boolean; qualificationsAvailable?: boolean; instrumentsAvailable?: boolean; registerAvailable: boolean; integrationsAvailable: boolean; outboundIntegrationsAvailable?: boolean; searchAvailable: boolean; companyRoomAvailable: boolean; dispatchAvailable: boolean; intakeAvailable: boolean; handoverAvailable?: boolean; slug: string; name: string; accent: string; logoVersion?: number | null; role?: string; privacyNoticeUrl?: string };
 export type AppointmentView = {
   startsAt: string; endsAt: string; arrivalStatus: string; timeZone: string;
   updatedAt?: string; customerConfirmedAt?: string; customerNote?: string;

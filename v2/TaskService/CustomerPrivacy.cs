@@ -20,7 +20,8 @@ public static partial class Endpoints
         if (await FindTenant(db, slug, ct) is not { } tenant) return ApiProblem.NotFound();
         await using var tx = await db.ForTenant(tenant.Id, ct);
         await Lock(db, $"{tenant.Id}:request:{id}", ct);
-        if (await FindRequest(db, tenant, id, ct) is not { } request || request.CustomerKey != customer) return ApiProblem.NotFound();
+        if (await FindRequest(db, tenant, id, ct) is not { } request || request.CustomerKey != customer ||
+            !(await Actor.Read(db, tenant, http, ct)).CanRead(request)) return ApiProblem.NotFound();
         http.Response.Headers.CacheControl = "private, no-store";
         var tag = http.Request.Headers.IfMatch.ToString();
         if (tag.Length == 0)
@@ -73,15 +74,17 @@ public static partial class Endpoints
         return Results.Stream(async stream =>
         {
             await using var tx = await db.ForTenant(tenant.Id, ct);
-            var requests = CustomerExportRows(db, tenant.Id, customer, ct);
+            var actor = await Actor.Read(db, tenant, http, ct);
+            var requests = CustomerExportRows(db, tenant.Id, customer, actor.CustomerOrganizations, ct);
             await JsonSerializer.SerializeAsync(stream, new { version = 1, tenant = tenant.Slug, exportedAt, requests }, Json, ct);
         }, "application/json", $"taskservice-{tenant.Slug}-requests.json");
     }
 
-    private static async IAsyncEnumerable<CustomerRequestExport> CustomerExportRows(ServiceDb db, Guid tenant, string customer,
+    private static async IAsyncEnumerable<CustomerRequestExport> CustomerExportRows(ServiceDb db, Guid tenant, string customer, Guid[] organizations,
         [EnumeratorCancellation] CancellationToken ct)
     {
-        var ownRecords = db.Requests.AsNoTracking().Where(request => request.TenantId == tenant && request.CustomerKey == customer)
+        var ownRecords = db.Requests.AsNoTracking().Where(request => request.TenantId == tenant && request.CustomerKey == customer &&
+            (request.ErpCustomerId == null || organizations.Contains(request.ErpCustomerId.Value)))
             .OrderBy(request => request.CreatedAt).ThenBy(request => request.Id)
             .Select(request => new { request.Id, request.Title, request.Description, request.ServiceCategory,
                 request.ContactName, request.ContactEmail, request.ContactPhone, request.IntakeAnswersJson, request.State, request.CreatedAt });

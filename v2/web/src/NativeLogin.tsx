@@ -13,8 +13,10 @@ export function NativeLogin({ session }: { session: Session }) {
   const workforce = query.get('mode') === 'workforce';
   const requested = query.get('returnTo') || '/';
   const destination = /^\/(?:[a-zA-Z0-9-]+\/?)*$/.test(requested) ? requested : '/';
-  const [mode, setMode] = useState<'login' | 'register' | 'recovery' | 'setup'>(
-    workforce && query.get('setup') === '1' ? 'setup' : 'login');
+  const [mode, setMode] = useState<'login' | 'register' | 'recovery' | 'magic' | 'consume' | 'setup'>(
+    workforce && query.get('setup') === '1' ? 'setup' : !workforce && session.customerLinks && query.has('link') ? 'consume' : 'login');
+  const [link] = useState(() => location.hash.slice(1).split('.'));
+  const isRecovery = query.get('link') === 'recovery';
   const [setupKey, setSetupKey] = useState('');
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
@@ -30,7 +32,16 @@ export function NativeLogin({ session }: { session: Session }) {
     try {
       const fields = { email: values.get('email'), password: values.get('password'),
         workforce, code: values.get('code') || null };
-      if (mode === 'setup') {
+      if (mode === 'magic' || mode === 'recovery') {
+        await send(`/api/v1/auth/customer-links/${mode}`, {email: fields.email}, session.csrfToken);
+        setNotice('Wenn die Adresse für diesen Zugang freigeschaltet ist, erhältst du einen Link.');
+      } else if (mode === 'consume') {
+        await send(`/api/v1/auth/customer-links/${isRecovery ? 'recovery' : 'magic'}/consume`,
+          {id: link[0], token: link[1], password: fields.password}, session.csrfToken);
+        history.replaceState(null, '', '/anmelden');
+        if (isRecovery) { setMode('login'); setNotice('Passwort geändert. Melde dich mit deinem neuen Passwort an.'); }
+        else location.assign(destination);
+      } else if (mode === 'setup') {
         const setup = await send<{key: string}>('/api/v1/auth/platform-setup', {
           email: fields.email, password: fields.password,
           code: setupKey ? fields.code : null, newPassword: setupKey ? values.get('newPassword') : null
@@ -64,6 +75,7 @@ export function NativeLogin({ session }: { session: Session }) {
     setMode('recovery');
     setError('');
     setNotice('');
+    if (!workforce && session.customerLinks) return;
     try {
       const recovery = await get<{ message?: string; url?: string }>('/api/v1/auth/recovery');
       if (recovery.url) location.assign(recovery.url);
@@ -92,12 +104,21 @@ export function NativeLogin({ session }: { session: Session }) {
     <section className="panel native-login">
       <div className="auth-form-kicker">{workforce ? t("TEAM-LOGIN") : t("KUNDENZUGANG")}</div>
     <h1>{mode === 'setup' ? t("Plattformzugang einrichten")
+      : mode === 'magic' ? 'Anmeldelink anfordern' : mode === 'consume' ? isRecovery ? 'Neues Passwort festlegen' : 'Mit Anmeldelink anmelden'
       : mode === 'recovery' ? t("Passwort vergessen?") : mode === 'register' ? t("Kundenkonto erstellen")
       : workforce ? t("Im Arbeitsbereich anmelden") : t("Im Kundenkonto anmelden")}</h1>
     {mode === 'register' && <p>{t("Verwende für die Demo eine Testadresse und keine echten Kundendaten.")}</p>}
     {notice && <p role="status">{notice}</p>}
     {error && <p role="alert" className="notice">{error}</p>}
-    {mode !== 'recovery' && <form className="stack" key={mode} onSubmit={submit}>
+    {(mode === 'magic' || mode === 'recovery' && !workforce && session.customerLinks) && <form className="stack" onSubmit={submit}>
+      <label>{t('E-Mail-Adresse')}<input required name="email" type="email" autoComplete="email" maxLength={254}/></label>
+      <button className="primary" disabled={busy}>Link anfordern</button>
+    </form>}
+    {mode === 'consume' && <form className="stack" onSubmit={submit}>
+      {isRecovery && <label>{t('Neues Passwort')}<input name="password" type="password" autoComplete="new-password" minLength={12} maxLength={128} required/></label>}
+      <button className="primary" disabled={busy}>{isRecovery ? 'Passwort ändern' : 'Anmeldelink bestätigen'}</button>
+    </form>}
+    {mode !== 'recovery' && mode !== 'magic' && mode !== 'consume' && <form className="stack" key={mode} onSubmit={submit}>
       <label>{t("E-Mail-Adresse")}<input required name="email" type="email" maxLength={254} autoComplete="username"
         readOnly={mode === 'setup' && !!setupKey}/></label>
       <label>{t(mode === 'setup' ? "Einrichtungspasswort" : "Passwort")}<input required name="password" type="password"
@@ -126,6 +147,7 @@ export function NativeLogin({ session }: { session: Session }) {
       {mode === 'login' && !workforce && <button className="text-button" onClick={() => {
         setMode('register'); setNotice(''); setError('');
       }}>{t("Kundenkonto erstellen")}</button>}
+      {mode === 'login' && !workforce && session.customerLinks && <button className="text-button" onClick={() => setMode('magic')}>Mit Anmeldelink anmelden</button>}
       {mode === 'login' && <button className="text-button" onClick={showRecovery}>{t("Passwort vergessen?")}</button>}
     </div>
     </section>

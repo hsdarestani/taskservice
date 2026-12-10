@@ -180,7 +180,7 @@ builder.Services.AddAuthorization(options =>
     foreach (var (policyName, scope) in new[]
     {
         (ErpAuthentication.Access, ErpAuthentication.TenantScope), (ErpAuthentication.CustomerScope, ErpAuthentication.CustomerScope),
-        (ErpAuthentication.RequestScope, ErpAuthentication.RequestScope)
+        (ErpAuthentication.RequestScope, ErpAuthentication.RequestScope), (ErpAuthentication.UserScope, ErpAuthentication.UserScope)
     })
         options.AddPolicy(policyName, policy => policy.AddAuthenticationSchemes(ErpAuthentication.Access)
             .RequireAuthenticatedUser().RequireAssertion(context => ErpAuthentication.HasScope(context.User, scope)));
@@ -239,6 +239,7 @@ app.MapGet("/api/v1/session", (HttpContext http, IAntiforgery antiforgery) =>
         csrfToken = canonicalTenantUrl is null ? antiforgery.GetAndStoreTokens(http).RequestToken : "",
         email = nativeIdentity ? http.User.FindFirst("email")?.Value : null,
         native = nativeIdentity,
+        customerLinks = NativeIdentity.CustomerLinksEnabled(app.Configuration),
         demo = NativeIdentity.Demo(app.Configuration),
         demoTenant = NativeIdentity.Demo(app.Configuration) ? app.Configuration["Routing:DefaultTenantSlug"] : null,
         mailEnabled = !NativeIdentity.MailHeld(app.Configuration),

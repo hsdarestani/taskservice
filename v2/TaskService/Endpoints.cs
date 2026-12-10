@@ -60,6 +60,7 @@ public static partial class Endpoints
         MapPlatform(app);
         MapErpApi(app);
         MapTeam(group);
+        MapErpCustomerOnboarding(group);
         MapIntegrationInbox(app, group);
         group.MapGet("/integrations/erp", ReadErpSyncStatus);
     }
@@ -105,6 +106,11 @@ public static partial class Endpoints
             ReportsAvailable = ElectricalFeatures.SupportsEdition(tenant, ElectricalFeatures.ReportProcessing),
             InvoicesAvailable = ElectricalFeatures.SupportsEdition(tenant, ElectricalFeatures.InvoiceProcessing),
             IntakeAvailable = policy.CanSubmit(null),
+            ErpOnboarding = tenant.Company.Edition == Editions.Erp && TaskService.ErpOnboarding.Enabled(config),
+            ErpManageCustomers = tenant.Company.Edition == Editions.Erp && TaskService.ErpOnboarding.Enabled(config) &&
+                (actor.Membership?.Role == "admin" || actor.PrimaryCustomer != null && TaskService.ErpOnboarding.CompanyOption(config, tenant.CompanyId, "AllowDelegation")),
+            ErpTenantSwitching = tenant.Company.Edition == Editions.Erp && TaskService.ErpOnboarding.Enabled(config) &&
+                actor.CustomerOrganizations.Length != 0 && TaskService.ErpOnboarding.CompanyOption(config, tenant.CompanyId, "AllowTenantSwitching"),
             documentQueues = documentQueues.Available,
             HandoverAvailable = actor.Membership?.Role == "admin" && actor.BranchId is null &&
                 policy.AvailableFor(actor, ElectricalFeatures.CompanyHandover, false),
@@ -134,14 +140,18 @@ public static partial class Endpoints
         if (actor == Actor.Guest)
             return ApiProblem.Denied();
         var query = db.Requests.AsNoTracking().Where(x => x.TenantId == tenant.Id);
+        var organizations = actor.CustomerOrganizations;
+        var primary = actor.PrimaryCustomer;
         if (view == "mine")
-            query = query.Where(x => x.CustomerKey == actor.Key);
+            query = query.Where(x => x.CustomerKey == actor.Key && (x.ErpCustomerId == null || organizations.Contains(x.ErpCustomerId.Value)) ||
+                primary != null && x.ErpCustomerId == primary);
         else if (!actor.IsCompany)
         {
             var technician = actor.IsTechnician ? actor.Membership!.Id : (Guid?)null;
             query = view == "staff"
                 ? query.Where(x => technician != null && x.TechnicianId == technician)
-                : query.Where(x => x.CustomerKey == actor.Key || (technician != null && x.TechnicianId == technician));
+                : query.Where(x => x.CustomerKey == actor.Key && (x.ErpCustomerId == null || organizations.Contains(x.ErpCustomerId.Value)) ||
+                    primary != null && x.ErpCustomerId == primary || technician != null && x.TechnicianId == technician);
         }
         var companyView = view == "staff" && actor.IsCompany;
         var operational = ElectricalFeatures.SupportsEdition(tenant, ElectricalFeatures.Dispatch);
@@ -321,6 +331,18 @@ public static partial class Endpoints
             return ApiProblem.Error(409, "service_unavailable", "Dieser Service nimmt derzeit keine Anfragen entgegen.");
         if (!ServiceForms.TryRecord(policy, body, out var answers))
             return ApiProblem.Error(422, "invalid_service_form", "Bitte prüfen Sie die Zusatzangaben und Pflichtfotos für den gewählten Service.");
+        Guid? organization = null;
+        if (current.Company.Edition == Editions.Erp && ErpOnboarding.Enabled(config))
+        {
+            await LockCompanyForOperation(db, current.CompanyId, ct);
+            await Lock(db, $"{current.Id}:erp-exchange", ct);
+            var live = await FindTenant(db, slug, ct);
+            if (live is not { Company.Edition: Editions.Erp } || live.CompanyId != current.CompanyId || NativeIdentity.CustomerSubject(http.User) is null)
+                return ApiProblem.Denied();
+            var authorized = await ErpCustomerAccess.ActiveGrants(db, live, actor.Key).Select(x => x.CustomerId).Take(2).ToArrayAsync(ct);
+            if (authorized.Length != 1) return ApiProblem.Error(403, "erp_customer_grant_required", "Für diese Anfrage ist ein freigeschalteter Kundenkontakt erforderlich.");
+            organization = authorized[0];
+        }
         var id = Guid.NewGuid();
         var request = new ServiceRequest
         {
@@ -328,7 +350,7 @@ public static partial class Endpoints
             ContactEmail = mail.Address, CreatedAt = DateTimeOffset.UtcNow, ServiceCategory = body.Category,
             IntakeAnswersJson = JsonSerializer.Serialize(answers, Json),
             ContactName = body.Name?.Trim(), ContactPhone = body.Phone?.Trim(),
-            CustomerKey = native ? actor.Key : null, State = native ? "verified" : "received"
+            ErpCustomerId = organization, CustomerKey = native ? actor.Key : null, State = native ? "verified" : "received"
         };
         db.Requests.Add(request);
         await db.SaveChangesAsync(ct);

@@ -20,6 +20,9 @@ public partial class ServiceDb
         model.Entity<ErpCustomer>().ToTable("erp_customers").HasKey(x => new { x.TenantId, x.Id });
         model.Entity<ErpContact>().ToTable("erp_contacts").HasKey(x => new { x.TenantId, x.CustomerId, x.Id });
         model.Entity<ErpContact>().HasOne<ErpCustomer>().WithMany().HasForeignKey(x => new { x.TenantId, x.CustomerId });
+        model.Entity<ErpCustomerInvite>().ToTable("erp_customer_invites").HasKey(x => new { x.TenantId, x.Id });
+        model.Entity<ErpStaffLaunch>().ToTable("erp_staff_launches").HasKey(x => new { x.TenantId, x.Id });
+        model.Entity<ErpStaffUser>().ToTable("erp_staff_users").HasKey(x => new { x.TenantId, x.InstallationId, x.ExternalId });
         model.Entity<ErpCustomerGrant>().ToTable("erp_customer_grants")
             .HasKey(x => new { x.TenantId, x.CustomerId, x.SubjectKey });
     }
@@ -87,4 +90,28 @@ public sealed record ErpSyncStatus(Guid TenantId, Guid InstallationId)
     public DateTimeOffset? LastFailureAt { get; set; }
 }
 public sealed record ErpCustomerGrant(Guid CompanyId, Guid TenantId, Guid CustomerId, string SubjectKey,
-    Guid? ContactId, DateTimeOffset? RevokedAt);
+    Guid? ContactId, DateTimeOffset? RevokedAt)
+{
+    public DateTimeOffset? RevokedAt { get; set; } = RevokedAt;
+    public bool IsPrimary { get; init; }
+}
+
+public sealed record ErpCustomerInvite(Guid TenantId, Guid Id, Guid CompanyId, Guid CustomerId, Guid ContactId,
+    string Email, bool IsPrimary, string? DelegatedBy, byte[] Digest, DateTimeOffset IssuedAt, DateTimeOffset ExpiresAt)
+{
+    public DateTimeOffset? UsedAt { get; set; }
+    public DateTimeOffset? RevokedAt { get; set; }
+}
+
+public sealed record ErpStaffLaunch(Guid TenantId, Guid Id, Guid InstallationId, string ExternalId, string Name,
+    string ExternalRole, int Revision, int CompanyRevision, int KeyVersion, string Nonce, byte[] Digest, DateTimeOffset ExpiresAt)
+{
+    public DateTimeOffset? UsedAt { get; set; }
+}
+
+public sealed record ErpStaffUser(Guid TenantId, Guid InstallationId, string ExternalId, Guid AccountId, Guid MemberId)
+{
+    public required string ExternalRole { get; set; }
+    public int Revision { get; set; }
+    public DateTimeOffset? RevokedAt { get; set; }
+}

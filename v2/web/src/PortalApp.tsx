@@ -31,6 +31,7 @@ import { ErpRegistration } from './ErpRegistration';
 import { CompanyLogoEditor } from './CompanyLogoEditor';
 import { CompanyDomains } from './CompanyDomains';
 import { NativeLogin } from './NativeLogin';
+import { CustomerSessions, ErpAccessLanding, ErpCustomerManagement, ErpTenantSwitcher } from './ErpOnboarding';
 import { NotificationPreferences } from './NotificationPreferences';
 import { MailRecovery } from './MailRecovery';
 import { OutboundRecovery } from './OutboundRecovery';
@@ -136,7 +137,9 @@ export function App() {
     <CustomerHome base={base} api={api} company={company.data} session={session.data}
       categories={catalog.data} catalogError={catalog.error}/>
   </>;
-  const body = path[2] === 'einladungen' && path[3]
+  const body = (path[2] === 'kundeneinladung' || path[2] === 'erp-start') && path[3] && company.data?.erpOnboarding
+    ? <ErpAccessLanding api={api} base={base} session={session.data} id={path[3]} staff={path[2] === 'erp-start'}/>
+    : path[2] === 'einladungen' && path[3]
     ? <AcceptInvitation endpoint={api} base={base} login={loginLink + '&mode=workforce'} session={session.data} id={path[3]}/>
     : requestId && isClaimLink
     ? <ClaimRequest session={session.data} id={requestId}/>
@@ -146,7 +149,7 @@ export function App() {
     : portal === 'platform' ? <Platform session={session.data}/>
     : company.data && portal !== 'customer'
       ? <Dashboard company={company.data} session={session.data} portal={portal}/>
-      : company.data ? <Account intakeAvailable={company.data.intakeAvailable} session={session.data} loginLink={loginLink} logout={logout}/>
+      : company.data ? <Account company={company.data} intakeAvailable={company.data.intakeAvailable} session={session.data} loginLink={loginLink} logout={logout}/>
       : <Panel><h1>{t("Ihr Kontakt zum Servicebetrieb")}</h1><p>{t("Öffnen Sie das Portal Ihres Servicebetriebs über dessen persönlichen Link.")}</p></Panel>;
 
   return <>
@@ -525,7 +528,7 @@ function RequestContactEditor({row, token, saved}: {row: Detail; token: string; 
   </details>;
 }
 
-function Account({ session, loginLink, logout, intakeAvailable }: { intakeAvailable: boolean; session: Session; loginLink: string; logout: () => Promise<void> }) {
+function Account({ company, session, loginLink, logout, intakeAvailable }: { company: Company; intakeAvailable: boolean; session: Session; loginLink: string; logout: () => Promise<void> }) {
   const {t} = useOwnerLocale();
   const [cursor, setCursor] = useState('');
   const requests = useLoad<RequestPage>(session.signedIn
@@ -555,6 +558,9 @@ function Account({ session, loginLink, logout, intakeAvailable }: { intakeAvaila
         {cursor && <button onClick={() => setCursor('')}>{t("Zur ersten Seite")}</button>}
       </Panel>}
     {session.signedIn && <>
+      {company.erpTenantSwitching && <ErpTenantSwitcher api={api} slug={company.slug}/>}
+      {company.erpManageCustomers && <ErpCustomerManagement api={api} session={session}/>}
+      {session.customerLinks && <CustomerSessions session={session}/>}
       <NotificationPreferences api={api} token={session.csrfToken} push={session.native === true && !session.demo}/>
       <Panel><h2>{t('Deine Anfragedaten')}</h2>
         <p>{t('Lade die Anfragedaten herunter, die mit deinem Kundenkonto bei diesem Betrieb verknüpft sind.')}</p>
@@ -699,6 +705,7 @@ function Dashboard({ company, session, portal }: { company: Company; session: Se
     {isCompany && company.instrumentsAvailable && section === 'instruments' && <InstrumentRegister api={api} token={session.csrfToken}/>}
     {isCompany && company.registerAvailable && section === 'register' && <AssetRegister api={api} base={base} token={session.csrfToken}/>}
     {isCompany && company.role === 'admin' && section === 'team' && <>
+      {company.erpManageCustomers && <ErpCustomerManagement api={api} session={session}/>}
       <Team api={api} session={session}/><MailRecovery api={api} token={session.csrfToken}/>
       {company.handoverAvailable && <Panel><h2>{t('Übergabeverzeichnis')}</h2>
         <a className="text-link" href={sessionUrl(api + '/handover/inventory')} download>{t('Übergabeverzeichnis herunterladen')}</a>

@@ -10,6 +10,7 @@ import './theme-palette.css';
 import './design-system.css';
 import './marketing.css';
 import './commercial.css';
+import './product-ui.css';
 
 const path = location.pathname.split('/').filter(Boolean);
 const slug = path[0] === 'unternehmen' ? path[1] : undefined;

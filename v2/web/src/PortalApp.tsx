@@ -1,3 +1,4 @@
+import { ErrorState, LoadingState } from './ProductUI';
 import { Platform } from './PlatformWorkspace';
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
@@ -108,8 +109,15 @@ export function App() {
     if (accent && /^#[a-f0-9]{6}$/i.test(accent)) document.documentElement.style.setProperty('--tenant-accent', accent);
   }, [company.data?.accent, company.data?.portalAppearance?.accent]);
 
-  if (!session.data || slug && !company.data) return <main id="inhalt"><Notice text={session.error || company.error}/>
-    {!session.error && !company.error && <p role="status">{t("TaskService wird geladen …")}</p>}</main>;
+  if (!session.data || slug && !company.data) {
+    const error = session.error || company.error;
+    return <><header className="bar"><Wordmark href="/"/><ThemeControl/><LanguageControl/></header>
+      <main id="inhalt" className="account-main">
+        {error ? <ErrorState title={t('TaskService konnte nicht geladen werden')} detail={error}
+          action={t('Erneut laden')} onRetry={() => location.reload()}/>
+          : <LoadingState label={t('TaskService wird geladen …')}/>}
+      </main></>;
+  }
   const loginLink = '/api/v1/login?returnTo=' + encodeURIComponent(
     atCustomerHome ? base + '/konto' : location.pathname);
   async function logout() {
@@ -271,6 +279,8 @@ function Workspace({ portal, company, session, backToPlatform, logout, children 
   const defaultSection = menu[0].id;
   const [hash, setHash] = useState(location.hash.slice(1) || defaultSection);
   const activeSection = menu.some(item => item.id === hash) ? hash : defaultSection;
+  const activeItem = menu.find(item => item.id === activeSection) ?? menu[0];
+  const contextSection = requestId && menu.find(item => item.id === 'requests') || activeItem;
   useEffect(() => {
     const listener = () => setHash(location.hash.slice(1) || defaultSection);
     addEventListener('hashchange', listener);
@@ -288,7 +298,7 @@ function Workspace({ portal, company, session, backToPlatform, logout, children 
         </select>
       </div>
       <nav aria-label={t("Arbeitsbereiche")}>
-        {menu.map(item => <a key={item.id} href={root + '#' + item.id} aria-current={!requestId && activeSection === item.id ? 'page' : undefined}>
+        {menu.map(item => <a key={item.id} href={root + '#' + item.id} aria-current={contextSection.id === item.id ? requestId ? 'location' : 'page' : undefined}>
           <item.icon size={19} aria-hidden/><span>{menuLabel(item)}</span>
         </a>)}
       </nav>
@@ -296,8 +306,10 @@ function Workspace({ portal, company, session, backToPlatform, logout, children 
     </aside>
     <div className="workspace-content">
       <header className="workspace-top">
-        <div className="workspace-breadcrumb"><span>TaskService</span><ChevronRight size={14} aria-hidden/>
-          <strong>{company?.portalAppearance?.name ?? company?.name ?? t(workspaceLabels[portal])}</strong></div>
+        <div className="workspace-breadcrumb">
+          <a href={root}>{company?.portalAppearance?.name ?? company?.name ?? t(workspaceLabels[portal])}</a>
+          <ChevronRight className="workspace-crumb-divider" size={14} aria-hidden/>
+          <strong>{menuLabel(contextSection)}</strong></div>
         <div className="workspace-top-actions">{backToPlatform && <a className="workspace-return" href={backToPlatform}><ArrowLeft size={16} aria-hidden/>{lang === 'en' ? 'Platform' : 'Plattform'}</a>}<ThemeControl/>{portal !== 'platform' && company?.searchAvailable && <WorkspaceSearch api={api} root={root}/>}<LanguageControl/><span className="workspace-account">
             <span className="workspace-role-tag">{t(portal === 'platform' ? 'Plattformadmin' : company?.role === 'dispatcher' ? 'Disposition' : portal === 'technician' ? 'Technik' : 'Administration')}</span>
             {session.email && !session.presentationSession && <small title={session.email}>{session.email}</small>}

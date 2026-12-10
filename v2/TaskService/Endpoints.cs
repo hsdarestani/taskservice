@@ -447,10 +447,9 @@ public static partial class Endpoints
     private static async Task<IResult> ClaimRequest(ServiceDb db, string slug, Guid id, ClaimBody body,
         HttpContext http, CancellationToken ct)
     {
-        if (await FindTenant(db, slug, ct) is not { } tenant) return ApiProblem.NotFound();
-        var config = http.RequestServices.GetRequiredService<IConfiguration>();
-        if (NativeIdentity.Enabled(config)) return await ClaimErpProspect(db, slug, tenant, id, body, http, config, ct);
-        if (Actor.Subject(http.User) is not { } key || body.Token is not { Length: 64 } || !body.Token.All(Uri.IsHexDigit))
+        if (NativeIdentity.Enabled(http.RequestServices.GetRequiredService<IConfiguration>()) ||
+            await FindTenant(db, slug, ct) is not { } tenant || Actor.Subject(http.User) is not { } key ||
+            body.Token is not { Length: 64 } || !body.Token.All(Uri.IsHexDigit))
             return ApiProblem.NotFound();
         await using var tx = await db.ForTenant(tenant.Id, ct);
         await Lock(db, $"{tenant.Id}:request:{id}", ct);

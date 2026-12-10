@@ -1,15 +1,15 @@
 openapi: 3.1.0
 info:
   title: TaskService ERP Integration API
-  version: 1.3.0-provisional
+  version: 1.4.0-provisional
   description: >-
-    S-01 through S-06 and provisional ERP onboarding. This HTTPS contract is provisional pending partner approval.
+    S-01 through S-06, provisional ERP onboarding and prospect conversion. This HTTPS contract is provisional pending partner approval.
     Machine credentials are configured per management scope. ERP bearer tokens grant
     tenant operations for a single registered installation. See erp-integration-v1.md
     for proof bytes, credentials, retry behavior and deployment configuration.
 externalDocs:
-  description: Stage 2 synthetic Relay and customer portal contract
-  url: ./erp-relay-v1.yaml
+  description: Stage 3 prospect workflow and requirement coverage
+  url: ./erp-prospects-v1.md
 servers:
   - url: https://erp.example.invalid
 security: []
@@ -609,6 +609,76 @@ paths:
       responses:
         '204': {description: Session revocation processed for the signed-in customer.}
         default: {$ref: '#/components/responses/Error'}
+  /api/erp/v1/tenants/{tenantId}/requests/{requestId}/prospect-conversion:
+    parameters: [{$ref: '#/components/parameters/TenantId'}, {$ref: '#/components/parameters/RequestId'}]
+    get:
+      operationId: getApprovedProspectConversion
+      description: Requires requests:exchange and users:manage. Only the assigned installation that acknowledged this request can read the company-approved target.
+      security: [{ErpBearer: []}]
+      responses:
+        '200':
+          description: The current explicit company approval and synchronized contact.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [approvalId, customerNumber, contactReference, role, disposition]
+                properties:
+                  approvalId: {$ref: '#/components/schemas/Id'}
+                  customerNumber: {$ref: '#/components/schemas/ExternalReference'}
+                  contactReference: {$ref: '#/components/schemas/ExternalReference'}
+                  role: {type: string, enum: [primary, contact]}
+                  disposition: {type: string, enum: [approved, converted]}
+        default: {$ref: '#/components/responses/Error'}
+    post:
+      operationId: completeProspectConversion
+      description: Requires requests:exchange and users:manage. Confirms the explicit company approval and acknowledged request reference. Reusing an exact completed approval is idempotent.
+      security: [{ErpBearer: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [approvalId, externalReference]
+              properties:
+                approvalId: {$ref: '#/components/schemas/Id'}
+                externalReference: {$ref: '#/components/schemas/ExternalReference'}
+      responses:
+        '200':
+          description: The original native account and request remain in place.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [requestId, disposition]
+                properties:
+                  requestId: {$ref: '#/components/schemas/Id'}
+                  disposition: {type: string, enum: [converted, duplicate]}
+        '404': {description: No usable approval in this installation and tenant.}
+        '409': {description: Approval or account access conflict.}
+        default: {$ref: '#/components/responses/Error'}
+  /api/v1/tenants/{slug}/requests/{id}/prospect-claim:
+    parameters: [{$ref: '#/components/parameters/PortalSlug'}, {$ref: '#/components/parameters/LinkId'}, {$ref: '#/components/parameters/Csrf'}]
+    post:
+      operationId: verifyProspectRequest
+      description: Redeems a single-use email proof. An existing account must already be signed in. A new customer account requires a password.
+      security: [{}, {NativeSession: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token: {type: string, pattern: '^[0-9a-fA-F]{64}$'}
+                password: {type: string, minLength: 12, maxLength: 128}
+      responses:
+        '204': {description: The existing request is available to the verified account for tracking.}
+        '404': {description: Proof unavailable or prospect access disabled.}
+        '409': {description: Sign in with the appropriate customer account.}
+        default: {$ref: '#/components/responses/Error'}
 components:
   securitySchemes:
     ManagementBearer: {type: http, scheme: bearer, bearerFormat: 'keyId.secret'}
@@ -787,6 +857,7 @@ components:
         leaseId: {$ref: '#/components/schemas/Id'}
         attempt: {type: integer, minimum: 1, maximum: 8}
         leaseUntil: {type: string, format: date-time}
+        origin: {enum: [prospect, null], description: Prospect origin is retained after an approved conversion.}
     RequestUpdate:
       type: object
       additionalProperties: false

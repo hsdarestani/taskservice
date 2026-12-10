@@ -24,11 +24,11 @@ public static partial class Endpoints
             return ErpExchangeConflict("prospect_not_acknowledged", "Das ERP muss den Vorgang zuerst bestätigen.");
         var contact = await (
             from customer in db.Set<ErpCustomer>().AsNoTracking()
-            join contact in db.Set<ErpContact>().AsNoTracking() on new { customer.TenantId, CustomerId = customer.Id }
-                equals new { contact.TenantId, contact.CustomerId }
-            where customer.TenantId == tenant.Id && customer.ExternalNumber == number && contact.ExternalId == reference &&
-                customer.Active && customer.SourceRevision > 0 && contact.Active && contact.SourceRevision > 0
-            select contact).SingleOrDefaultAsync(ct);
+            join entry in db.Set<ErpContact>().AsNoTracking() on new { customer.TenantId, CustomerId = customer.Id }
+                equals new { entry.TenantId, entry.CustomerId }
+            where customer.TenantId == tenant.Id && customer.ExternalNumber == number && entry.ExternalId == reference &&
+                customer.Active && customer.SourceRevision > 0 && entry.Active && entry.SourceRevision > 0
+            select entry).SingleOrDefaultAsync(ct);
         var primary = command.Role == "primary";
         if (contact is null || !await VerifiedProspectMatches(db, request, contact, ct))
             return ErpExchangeConflict("prospect_contact_mismatch", "Kundenkonto und synchronisierter Kontakt müssen geprüft werden.");
@@ -103,15 +103,15 @@ public static partial class Endpoints
     private static Task<ProspectApproval?> ReadProspectApproval(ServiceDb db, Guid tenant, Guid request, Guid installation,
         CancellationToken ct) => (
         from approval in db.Set<ErpProspectConversion>()
-        join receipt in db.Set<ErpRequestReceipt>().AsNoTracking() on new { approval.TenantId, approval.RequestId }
+        join receipt in db.Set<ErpRequestReceipt>() on new { approval.TenantId, approval.RequestId }
             equals new { receipt.TenantId, receipt.RequestId }
-        join customer in db.Set<ErpCustomer>().AsNoTracking() on new { approval.TenantId, approval.CustomerId }
+        join customer in db.Set<ErpCustomer>() on new { approval.TenantId, approval.CustomerId }
             equals new { customer.TenantId, CustomerId = customer.Id }
-        join contact in db.Set<ErpContact>().AsNoTracking() on new { approval.TenantId, approval.CustomerId, approval.ContactId }
+        join contact in db.Set<ErpContact>() on new { approval.TenantId, approval.CustomerId, approval.ContactId }
             equals new { contact.TenantId, contact.CustomerId, ContactId = contact.Id }
         where approval.TenantId == tenant && approval.RequestId == request && receipt.InstallationId == installation
         select new ProspectApproval(approval, receipt.ExternalReference, customer.ExternalNumber, contact.ExternalId,
-            customer.Active && customer.SourceRevision > 0)).SingleOrDefaultAsync(ct);
+            customer.Active && customer.SourceRevision > 0)).AsTracking().SingleOrDefaultAsync(ct);
 
     private static async Task<bool> VerifiedProspectMatches(ServiceDb db, ServiceRequest request, ErpContact contact, CancellationToken ct)
     {

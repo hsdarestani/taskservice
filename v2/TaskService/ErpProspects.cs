@@ -27,6 +27,8 @@ public static partial class Endpoints
         settings.MapGet("", ReadErpProspectSettings);
         settings.MapPost("", SaveErpProspectSettings);
         settings.MapPost("/retention", AnonymizeErpProspects).RequireRateLimiting("invitations");
+        portal.MapPost("/requests/{id:guid}/prospect-claim", ClaimErpProspect)
+            .WithMetadata(new RequestSizeLimitAttribute(2048)).RequireRateLimiting("invitations");
         portal.MapPost("/requests/{id:guid}/prospect", ChangeErpProspect)
             .WithMetadata(new RequestSizeLimitAttribute(2048)).RequireRateLimiting("invitations");
     }
@@ -74,12 +76,14 @@ public static partial class Endpoints
     private static Task<bool> ProspectMapped(ServiceDb db, Tenant tenant, CancellationToken ct) =>
         db.Set<ErpTenantLink>().AnyAsync(link => link.TenantId == tenant.Id && link.CompanyId == tenant.CompanyId, ct);
 
-    private static async Task<IResult> ClaimErpProspect(ServiceDb db, string slug, Tenant tenant, Guid id, ClaimBody body,
+    private static async Task<IResult> ClaimErpProspect(ServiceDb db, string slug, Guid id, ClaimBody body,
         HttpContext http, IConfiguration config, CancellationToken ct)
     {
         PrivateErpResponse(http);
-        if (!http.Request.IsHttps || !SupportsProspects(tenant, config) || IdentitySessions.IsWorkforce(http.User) ||
-            ErpOnboarding.LinkDigest(body.Token) is not { } digest) return ApiProblem.NotFound();
+        if (!http.Request.IsHttps || IdentitySessions.IsWorkforce(http.User) ||
+            ErpOnboarding.LinkDigest(body.Token) is not { } digest ||
+            await FindTenant(db, slug, ct) is not { } tenant || !SupportsProspects(tenant, config))
+            return ApiProblem.NotFound();
         await using var tx = await db.ForTenant(tenant.Id, ct);
         await Lock(db, $"{tenant.Id}:request:{id}", ct);
         await LockFeaturePolicy(db, slug, ct);

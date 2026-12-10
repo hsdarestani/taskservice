@@ -68,7 +68,7 @@ public sealed class ErpProspectsMigration : Migration
                 AND EXISTS (SELECT FROM ts.members m WHERE m.tenant_id = target AND m.subject_key = principal
                             AND m.active AND m.role = 'admin')
                 AND NOT EXISTS (SELECT FROM ts.branch_assignments b JOIN ts.members m ON m.tenant_id = b.tenant_id AND m.id = b.member_id
-                                WHERE b.tenant_id = target AND m.subject_key = principal)
+                                WHERE b.tenant_id = target AND b.branch_id IS NOT NULL AND m.subject_key = principal)
                 AND r.prospect_state IN ('unverified','rejected','spam') AND r.prospect_forwarded_at IS NULL
                 AND NOT r.prospect_retention_hold AND coalesce(r.prospect_disposed_at, r.created_at) <= now() - make_interval(days => retention)
                 AND NOT EXISTS (SELECT FROM ts.privacy_cases p WHERE p.tenant_id = target AND p.request_id = request)

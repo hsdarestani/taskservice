@@ -4,6 +4,7 @@ import { lstat, readFile, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute } from 'node:path';
 import { serveRelay } from './relay.mjs';
 import { verifyStageTwo } from './stage-two.mjs';
+import { verifyProspects } from './prospects.mjs';
 
 const origin = process.env.TASKSERVICE_ERP_BASE_URL;
 const issuer = process.env.TASKSERVICE_ERP_ISSUER ?? origin;
@@ -353,5 +354,6 @@ async function onboard(erp, tenant, accessToken, installationId, privateKey) {
 
 const command = process.argv[2];
 const work = command === '--relay-simulator' ? serveRelay()
-  : command === '--stage-two' ? verifyStageTwo(origin, json) : run();
+  : command === '--stage-two' ? verifyStageTwo(origin, json)
+  : command === '--prospects' ? verifyProspects(origin, json) : run();
 work.catch(error => { console.error(error.message); process.exitCode = 1; });

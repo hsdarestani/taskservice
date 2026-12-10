@@ -55,6 +55,9 @@ public sealed record Actor(string Key, Member? Membership, Guid? BranchId = null
     {
         if (Subject(http.User) is not { } key)
             return Guest;
+        var demoTenant = http.User.FindFirstValue(DemoPresentation.TenantClaim);
+        if (demoTenant is not null && demoTenant != tenant.Id.ToString("D"))
+            return Guest;
         if (!IdentitySessions.IsWorkforce(http.User))
         {
             if (tenant.Company.Edition != Editions.Erp) return new(key, null);
@@ -70,8 +73,11 @@ public sealed record Actor(string Key, Member? Membership, Guid? BranchId = null
         var member = await db.Members.AsNoTracking()
             .SingleOrDefaultAsync(m => m.TenantId == tenant.Id && m.SubjectKey == key && m.Active, ct);
         var config = http.RequestServices.GetRequiredService<IConfiguration>();
+        if (member is not null && !DemoPresentation.AllowsMembership(http.User, member.Role))
+            return Guest;
         if (member?.Role is "admin" or "dispatcher" &&
             !IdentitySessions.HasPrivilegedAssurance(http.User, config) &&
+            !(demoTenant is not null && http.User.HasClaim(IdentitySessions.AssuranceClaim, DemoPresentation.WorkforceAssurance)) &&
             !(erpTenant is not null && tenant.Company.Edition == Editions.Erp && ErpOnboarding.StaffEnabled(config)))
             member = null;
         if (member?.Role == "technician" && !ElectricalFeatures.SupportsEdition(tenant, ElectricalFeatures.Dispatch))

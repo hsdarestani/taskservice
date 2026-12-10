@@ -10,18 +10,33 @@ public static class IdentitySessions
 {
     public const string Selector = "TaskServiceSession";
     public const string WorkforceCookie = "TaskServiceWorkforce";
+    internal const string DemoWorkforceCookie = "TaskServiceDemoWorkforce";
+    internal const string DemoCustomerCookie = "TaskServiceDemoCustomer";
+    internal const string DemoWorkforce = "demo-workforce";
+    internal const string DemoCustomer = "demo-customer";
     public const string WorkforceOidc = "TaskServiceWorkforceOidc";
     public const string WorkforceClaim = "workforce";
     public const string AssuranceClaim = "ts:assurance";
     public const string AuthenticationMethodClaim = "ts:amr";
     public const string ScopeHeader = "X-TaskService-Session";
 
-    public static string CookieFor(HttpContext http) =>
-        http.Request.Path.StartsWithSegments("/api/v1/platform") ||
-        http.Request.Headers[ScopeHeader] == WorkforceClaim ||
-        http.Request.Query["session"] == WorkforceClaim
-            ? WorkforceCookie
-            : CookieAuthenticationDefaults.AuthenticationScheme;
+    public static string CookieFor(HttpContext http)
+    {
+        if (http.Request.Path.StartsWithSegments("/api/v1/platform"))
+            return WorkforceCookie;
+        var scope = http.Request.Headers[ScopeHeader].ToString();
+        if (string.IsNullOrEmpty(scope))
+            scope = http.Request.Query["session"].ToString();
+        return scope switch
+        {
+            WorkforceClaim => WorkforceCookie,
+            DemoWorkforce => DemoWorkforceCookie,
+            DemoCustomer => DemoCustomerCookie,
+            _ => CookieAuthenticationDefaults.AuthenticationScheme
+        };
+    }
+
+    internal static bool IsDemoCookie(string scheme) => scheme is DemoWorkforceCookie or DemoCustomerCookie;
 
     public static bool IsWorkforce(ClaimsPrincipal principal) => principal.FindFirstValue("ts:realm") == WorkforceClaim;
 

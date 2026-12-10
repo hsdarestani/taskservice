@@ -6,14 +6,29 @@ const view = new URLSearchParams(location.search).get('ansicht');
 const workforce = route[0] === 'anmelden' && new URLSearchParams(location.search).get('mode') === 'workforce' ||
   route[0] === 'plattform' || ['betrieb', 'technik', 'einladungen', 'anlagen', 'erp-start'].includes(route[2]) ||
   route[2] === 'anfragen' && (view === 'betrieb' || view === 'technik');
-const sessionHeaders: Record<string, string> = workforce ? { 'X-TaskService-Session': 'workforce' } : {};
+function scopeForRoute() {
+  const scope = workforce ? 'workforce' : '';
+  if (route[0] !== 'unternehmen' || !route[1]) return scope;
+  try {
+    const demoScope = workforce ? 'demo-workforce' : 'demo-customer';
+    return sessionStorage.getItem('ts-' + demoScope) === route[1] ? demoScope : scope;
+  } catch {
+    return scope;
+  }
+}
+const scope = scopeForRoute();
+const sessionHeaders: Record<string, string> = scope ? { 'X-TaskService-Session': scope } : {};
 
 export function sessionUrl(url: string): string {
-  return workforce ? url + (url.includes('?') ? '&' : '?') + 'session=workforce' : url;
+  return scope ? url + (url.includes('?') ? '&' : '?') + 'session=' + scope : url;
+}
+
+export function clearPresentationScope() {
+  if (scope.startsWith('demo-')) sessionStorage.removeItem('ts-' + scope);
 }
 
 export type Session = { signedIn: boolean; csrfToken: string; native?: boolean; demo?: boolean; canonicalTenantUrl?: string | null;
-  mailEnabled?: boolean; customerLinks?: boolean; demoTenant?: string; email?: string };
+  mailEnabled?: boolean; customerLinks?: boolean; demoTenant?: string; email?: string; presentationSession?: boolean };
 export type Company = { erpProspectAccess?: boolean; erpCustomer?: boolean; erpDocuments?: boolean; erpSelfRegistration?: boolean; erpPortalEditing?: boolean; erpLogoId?: string; portalAppearance?: PortalAppearance; edition?: 'standalone' | 'erp'; erpOnboarding?: boolean; erpManageCustomers?: boolean; erpTenantSwitching?: boolean; technicianAvailable?: boolean; reportsAvailable?: boolean; invoicesAvailable?: boolean; documentQueues?: string[]; inspectionSchedulesAvailable?: boolean; qualificationsAvailable?: boolean; instrumentsAvailable?: boolean; registerAvailable: boolean; integrationsAvailable: boolean; outboundIntegrationsAvailable?: boolean; searchAvailable: boolean; companyRoomAvailable: boolean; dispatchAvailable: boolean; intakeAvailable: boolean; handoverAvailable?: boolean; slug: string; name: string; accent: string; logoVersion?: number | null; role?: string; privacyNoticeUrl?: string };
 export type AppointmentView = {
   startsAt: string; endsAt: string; arrivalStatus: string; timeZone: string;

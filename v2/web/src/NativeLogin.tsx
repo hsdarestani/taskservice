@@ -14,7 +14,10 @@ export function NativeLogin({ session }: { session: Session }) {
   const query = new URLSearchParams(location.search);
   const workforce = query.get('mode') === 'workforce';
   const requested = query.get('returnTo') || '/';
-  const destination = /^\/(?:[a-zA-Z0-9-]+\/?)*$/.test(requested) ? requested : '/';
+  const safePath = /^\/(?:[a-zA-Z0-9-]+\/?)*$/.test(requested) ? requested : '/';
+  const fromPlatform = workforce && query.get('von') === 'plattform' && /^\/unternehmen\/[a-z0-9-]+\/(betrieb|technik)$/.test(safePath);
+  const destination = safePath + (fromPlatform ? '?von=plattform' : '');
+  const platformAccess = workforce && ['/plattform', '/demo'].includes(safePath);
   const tenantSlug = !workforce && destination.split('/')[1] === 'unternehmen' ? destination.split('/')[2] : undefined;
   const tenant = useLoad<Company>(tenantSlug ? '/api/v1/tenants/' + encodeURIComponent(tenantSlug) : undefined);
   const allowRegistration = !tenantSlug || tenant.data?.edition === 'standalone';
@@ -55,7 +58,7 @@ export function NativeLogin({ session }: { session: Session }) {
           form.reset();
           setSetupKey('');
           setMode('login');
-          history.replaceState(null, '', '/anmelden?mode=workforce&returnTo=%2Fplattform');
+          history.replaceState(null, '', '/anmelden?mode=workforce&returnTo=' + encodeURIComponent(safePath));
           setNotice(t("Einrichtung abgeschlossen. Melde dich mit deinem neuen Passwort und einem frischen App-Code an."));
         } else {
           setSetupKey(setup.key);
@@ -67,6 +70,10 @@ export function NativeLogin({ session }: { session: Session }) {
         setNotice(t("Wenn das Konto neu ist, kannst du dich jetzt mit deinem Passwort anmelden."));
       } else {
         await send('/api/v1/auth/login', fields, session.csrfToken);
+        if (safePath.startsWith('/unternehmen/')) {
+          const key = workforce ? 'ts-demo-workforce' : 'ts-demo-customer';
+          if (sessionStorage.getItem(key) === safePath.split('/')[2]) sessionStorage.removeItem(key);
+        }
         location.assign(destination);
       }
     } catch (cause) {
@@ -107,11 +114,14 @@ export function NativeLogin({ session }: { session: Session }) {
       <span className="auth-benefit-foot">taskservice. <span>{t("Einfach. Übersichtlich. Direkt.")}</span></span>
     </aside>
     <section className="panel native-login">
-      <div className="auth-form-kicker">{workforce ? t("TEAM-LOGIN") : t("KUNDENZUGANG")}</div>
+      <div className="auth-form-kicker">{platformAccess ? en ? 'PLATFORM' : 'PLATTFORM' : workforce ? t("TEAM-LOGIN") : t("KUNDENZUGANG")}</div>
     <h1>{mode === 'setup' ? t("Plattformzugang einrichten")
       : mode === 'magic' ? 'Anmeldelink anfordern' : mode === 'consume' ? isRecovery ? 'Neues Passwort festlegen' : 'Mit Anmeldelink anmelden'
       : mode === 'recovery' ? t("Passwort vergessen?") : mode === 'register' ? t("Kundenkonto erstellen")
+      : platformAccess ? en ? 'Sign in to the platform' : 'Bei TaskService anmelden'
       : workforce ? t("Im Arbeitsbereich anmelden") : t("Im Kundenkonto anmelden")}</h1>
+    {platformAccess && mode === 'login' && <p>{en ? 'Use your platform account and an authenticator code.' : 'Verwenden Sie Ihr Plattformkonto und einen aktuellen Code aus Ihrer Authenticator-App.'}</p>}
+    {fromPlatform && <p>{en ? 'Use an account authorized for this company workspace.' : 'Verwenden Sie das Unternehmenskonto für diesen Arbeitsbereich.'}</p>}
     {mode === 'register' && <p>{t("Verwende für die Demo eine Testadresse und keine echten Kundendaten.")}</p>}
     {notice && <p role="status">{notice}</p>}
     {error && <p role="alert" className="notice">{error}</p>}
@@ -138,14 +148,16 @@ export function NativeLogin({ session }: { session: Session }) {
           minLength={12} maxLength={128} autoComplete="new-password"/></label>
       </>}
       {workforce && (mode !== 'setup' || setupKey) && <label>
-        {t(mode === 'setup' ? "Code aus der Authenticator-App" : "Code aus der Authenticator-App (falls eingerichtet)")}
-        <input required={mode === 'setup'} name="code" inputMode="numeric" pattern="[0-9]{6}" maxLength={6}
+        {t(mode === 'setup' || platformAccess ? "Code aus der Authenticator-App" : "Code aus der Authenticator-App (falls eingerichtet)")}
+        <input required={mode === 'setup' || platformAccess} name="code" inputMode="numeric" pattern="[0-9]{6}" maxLength={6}
           autoComplete="one-time-code"/></label>}
       <button type="submit" className="primary" disabled={busy}>
         {mode === 'setup' ? t(setupKey ? "Einrichtung abschließen" : "Authenticator einrichten")
           : mode === 'register' ? t("Konto erstellen") : t("Anmelden")}</button>
     </form>}
     <div className="native-login-links">
+      {fromPlatform && <a className="text-button" href={'/plattform?unternehmen=' + safePath.split('/')[2] + '#companies'}>{en ? 'Back to company in platform' : 'Zurück zum Unternehmen in der Plattform'}</a>}
+      {session.demo && <a className="text-button" href="/demo">{en ? 'Back to demo' : 'Zur Demo-Übersicht'}</a>}
       {mode !== 'login' && <button className="text-button" onClick={() => {
         setMode('login'); setSetupKey(''); setNotice(''); setError('');
       }}>{t("Zur Anmeldung")}</button>}

@@ -40,5 +40,5 @@ test('menus contain only capabilities authorized for that role', () => {
   const admin = navigationForRole('company', 'admin');
   assert.ok(admin.includes('team') && admin.includes('integrations') && admin.includes('qualifications'));
   assert.deepEqual(navigationForRole('technician'), ['requests', 'schedule', 'conversations']);
-  assert.deepEqual(navigationForRole('platform'), ['overview', 'companies', 'features', 'audit']);
+  assert.deepEqual(navigationForRole('platform'), ['overview', 'companies', 'features', 'erp', 'audit']);
 });

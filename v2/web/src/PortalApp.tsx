@@ -1,7 +1,7 @@
-import { PlatformSystemStatus } from './PlatformSystemStatus';
+import { Platform } from './PlatformWorkspace';
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
-import { ApiError, send, sessionUrl, uploadInvoice } from './api';
+import { ApiError, clearPresentationScope, send, sessionUrl, uploadInvoice } from './api';
 import type { Company, Detail, InvoiceItem, InvoiceVersion, ProspectState, ReportView, RequestPriority, RequestRow, Session } from './api';
 import { Activity, ArrowLeft, Building2, CalendarDays, ChevronRight, ClipboardList, FileText, History, LayoutDashboard, LockKeyhole, LogOut, MessagesSquare, Plug, Plus, Receipt, ShieldCheck, UploadCloud, UserRound, UsersRound } from 'lucide-react';
 import { CustomerHeader, CustomerHome, CustomerNav, Wordmark } from './CustomerPortal';
@@ -24,15 +24,10 @@ import { AssetPassport, AssetRegister } from './AssetRegister';
 import { WorkspaceSearch } from './WorkspaceSearch';
 import { DispatchCalendar } from './DispatchCalendar';
 import { slotAvailabilityLabel } from './WorkingAvailability';
-import { PolicyCenter, plans } from './PolicyCenter';
-import { CompanyFeatures } from './CompanyFeatures';
 import { ErpProspectPanel, ErpProspectSettings, prospectLabel, prospectStates } from './ErpProspects';
 import { ErpDocuments, ErpSelfRegistration, ErpVisibilitySettings } from './ErpStageTwo';
 import { ErpPortalEditor } from './ErpPortalEditor';
 import { CompanyEdition } from './CompanyEdition';
-import { ErpRegistration } from './ErpRegistration';
-import { CompanyLogoEditor } from './CompanyLogoEditor';
-import { CompanyDomains } from './CompanyDomains';
 import { NativeLogin } from './NativeLogin';
 import { CustomerSessions, ErpAccessLanding, ErpCustomerManagement, ErpTenantSwitcher } from './ErpOnboarding';
 import { NotificationPreferences } from './NotificationPreferences';
@@ -42,7 +37,7 @@ import { IntegrationMappings } from './IntegrationMappings';
 import { CustomerPrivacyCases, CompanyPrivacyCases } from './PrivacyCases';
 import { WorkPhotos } from './WorkPhotos';
 import { clearPushNotifications } from './PushPreferences';
-import { AcceptInvitation, InitialAdminSetup, Team } from './Team';
+import { AcceptInvitation, Team } from './Team';
 
 const states: Record<string, string> = {
   received: 'Eingegangen', verified: 'Bestätigt', under_review: 'In Prüfung',
@@ -89,8 +84,8 @@ export function App() {
   const session = useLoad<Session>('/api/v1/session');
   const company = useLoad<Company>(slug ? api : undefined, session.data?.signedIn ? 1 : 0);
   // Authorization is checked with the real platform API before any platform UI is mounted.
-  const platformProbe = useLoad<{ items: PlatformCompany[] }>(
-    path[0] === 'plattform' && session.data?.signedIn ? '/api/v1/platform/overview' : undefined);
+  const platformProbe = useLoad<{ authorized: boolean }>(
+    path[0] === 'plattform' && session.data?.signedIn ? '/api/v1/platform/access' : undefined);
   const role = company.data?.role;
   const requestedView = new URLSearchParams(location.search).get('ansicht');
   const staffDetail = requestId && !isClaimLink && requestedView !== 'konto';
@@ -101,6 +96,12 @@ export function App() {
   const atCustomerHome = portal === 'customer' && !path[2] && Boolean(slug);
   const workspaceAccess = resolveWorkspaceAccess(portal, !!session.data?.signedIn, role,
     { ready: !!platformProbe.data, error: platformProbe.error, status: platformProbe.status });
+  const fromPlatform = slug && new URLSearchParams(location.search).get('von') === 'plattform';
+  useEffect(() => {
+    if (fromPlatform && slug) sessionStorage.setItem('ts-platform-return', slug);
+  }, [fromPlatform]);
+  const backToPlatform = slug && (fromPlatform || sessionStorage.getItem('ts-platform-return') === slug)
+    ? '/plattform?unternehmen=' + encodeURIComponent(slug) + '#companies' : undefined;
   const catalog = useLoad<ServiceCategory[]>(atCustomerHome ? api + '/catalog' : undefined);
   useEffect(() => {
     const accent = company.data?.portalAppearance?.accent ?? company.data?.accent;
@@ -114,15 +115,14 @@ export function App() {
   async function logout() {
     try {
       await send('/api/v1/logout', {}, session.data!.csrfToken);
-      if (portal === 'customer') await clearPushNotifications().catch(() => {});
-      location.assign(base || '/');
+      if (portal === 'customer' && !session.data!.presentationSession) await clearPushNotifications().catch(() => {});
+      clearPresentationScope();
+      location.assign(session.data!.presentationSession ? '/demo' : backToPlatform || base || '/');
     }
     catch { location.reload(); }
   }
-  const demoBanner = session.data.demo && <><aside className="demo-bar" aria-label={t("Demoversion")}>
-    <strong>DEMO</strong><span>{t('Nur Testdaten verwenden.')}{session.data.mailEnabled === false && ' '+t('E-Mail-Versand ist deaktiviert.')}</span>
-    {atCustomerHome && <a className="demo-product-link" href={session.data.canonicalTenantUrl ? new URL('/#demo', session.data.canonicalTenantUrl).href : '/#demo'}>TaskService · Demo</a>}
-  </aside>{!atCustomerHome && <DemoNavigation tenant={slug || session.data.demoTenant} compact={session.data.signedIn} erp={company.data?.edition === 'erp'}/>}</>;
+  const demoBanner = session.data.demo && <DemoNavigation tenant={slug || session.data.demoTenant} compact={session.data.signedIn}
+    erp={company.data?.edition === 'erp'} mailHeld={session.data.mailEnabled === false}/>;
   if (path[0] === 'anmelden' && session.data.native) return <><SkipToContent label={t('Zum Inhalt')}/>{demoBanner}
     <header className="bar"><Wordmark href="/"/><ThemeControl/><LanguageControl/></header>
     <main id="inhalt" className="account-main" tabIndex={-1}><NativeLogin session={session.data}/></main></>;
@@ -133,7 +133,7 @@ export function App() {
       <p>{t("Die Demo speichert die Anmeldedaten deines Testkontos, geschützte Sitzungsschlüssel sowie die von dir erstellten Testanfragen.")}</p>
     </Panel></main></>;
   if (portal !== 'customer' && workspaceAccess !== 'allowed') return <><SkipToContent label={t('Zum Inhalt')}/>{demoBanner}
-    <WorkspaceGate portal={portal} access={workspaceAccess} companyName={company.data?.name} accountEmail={session.data.email}/>
+    <WorkspaceGate portal={portal} access={workspaceAccess} companyName={company.data?.name} accountEmail={session.data.email} native={session.data.native} backToPlatform={backToPlatform}/>
   </>;
   if (atCustomerHome && company.data) return <>
     <SkipToContent label={t('Zum Inhalt')}/>{demoBanner}
@@ -151,7 +151,7 @@ export function App() {
     : passportId ? <AssetPassport api={api} id={passportId}/>
     : requestId ? <RequestDetail session={session.data} id={requestId} portal={portal} company={company.data}
         canCheckAvailability={portal === 'company' && !!company.data?.dispatchAvailable}/>
-    : portal === 'platform' ? <Platform session={session.data}/>
+    : portal === 'platform' ? <PlatformSection session={session.data}/>
     : company.data && portal !== 'customer'
       ? <Dashboard company={company.data} session={session.data} portal={portal}/>
       : company.data ? <Account company={company.data} intakeAvailable={company.data.intakeAvailable} session={session.data} loginLink={loginLink} logout={logout}/>
@@ -163,7 +163,7 @@ export function App() {
       {company.data ? <CustomerHeader base={base} company={company.data}/> : <header className="bar"><Wordmark href="/"/><ThemeControl/><LanguageControl/></header>}
       <main id="inhalt" className="account-main" tabIndex={-1}>{body}</main>
       {company.data && <CustomerNav base={base} allowRequest={company.data.intakeAvailable} account/>}
-    </div> : <Workspace portal={portal} company={company.data} signedIn={session.data.signedIn} logout={logout}>{body}</Workspace>}
+    </div> : <Workspace portal={portal} company={company.data} session={session.data} backToPlatform={backToPlatform} logout={logout}>{body}</Workspace>}
   </>;
 }
 
@@ -180,10 +180,13 @@ function SkipToContent({label}: {label: string}) {
 
 // The active workspace section is a real view, not a scroll target in an endless page.
 const WorkspaceSectionContext = createContext('overview');
+function PlatformSection({session}: {session: Session}) {
+  return <Platform session={session} section={useContext(WorkspaceSectionContext)}/>;
+}
 const workspaceLabels = { platform: 'Plattformverwaltung', company: 'Servicebetrieb', technician: 'Technik' };
 const workspaceMenus = {
   platform: [{ name: 'Übersicht', id: 'overview', icon: LayoutDashboard },
-    { name: 'Unternehmen', id: 'companies', icon: Building2 }, { name: 'Funktionsverwaltung', id: 'features', icon: Plug }, { name: 'Änderungsprotokoll', id: 'audit', icon: ShieldCheck }],
+    { name: 'Unternehmen', id: 'companies', icon: Building2 }, { name: 'Funktionsverwaltung', id: 'features', icon: Plug }, { name: 'ERP-Verbindungen', id: 'erp', icon: Plug }, { name: 'Änderungsprotokoll', id: 'audit', icon: History }],
   company: [{ name: 'Übersicht', id: 'overview', icon: LayoutDashboard }, { name: 'Disposition', id: 'dispatch', icon: CalendarDays }, { name: 'Servicevorgänge', id: 'requests', icon: ClipboardList },
     { name: 'Kunden und Anlagen', id: 'register', icon: Building2 }, { name: 'Prüfplanung', id: 'inspection-schedules', icon: CalendarDays }, { name: 'Messgeräte', id: 'instruments', icon: Activity }, { name: 'Qualifikationen', id: 'qualifications', icon: ShieldCheck }, { name: 'Techniker', id: 'technicians', icon: UsersRound }, { name: 'Team und Rechte', id: 'team', icon: ShieldCheck },
     { name: 'Integrationen', id: 'integrations', icon: Plug }, { name: 'Edition', id: 'edition', icon: ShieldCheck },
@@ -203,15 +206,20 @@ const erpMenu = [
   { id: 'conversations', name: 'Unternehmenschat', english: 'Company chat', icon: MessagesSquare },
 ];
 
-function WorkspaceGate({ portal, access, companyName, accountEmail }: {
-  portal: Exclude<Portal, 'customer'>; access: 'sign-in' | 'checking' | 'denied' | 'unavailable'; companyName?: string; accountEmail?: string;
+function WorkspaceGate({ portal, access, companyName, accountEmail, native, backToPlatform }: {
+  portal: Exclude<Portal, 'customer'>; access: 'sign-in' | 'checking' | 'denied' | 'unavailable'; companyName?: string; accountEmail?: string; native?: boolean; backToPlatform?: string;
 }) {
   const {t} = useOwnerLocale();
   const heading = access === 'sign-in' ? t("Im Arbeitsbereich anmelden")
     : access === 'checking' ? t("Zugriff wird geprüft")
     : access === 'unavailable' ? t("Zugriff konnte nicht geprüft werden")
     : t("Kein Zugriff auf diesen Bereich");
-  const destination = '/anmelden?mode=workforce&returnTo=' + encodeURIComponent(location.pathname);
+  const destination = (native ? '/anmelden?' : '/api/v1/login?') + 'mode=workforce&returnTo=' +
+    encodeURIComponent(location.pathname) + (backToPlatform && native ? '&von=plattform' : '');
+  const en = useLocale() === 'en';
+  const permission = portal === 'platform' ? en ? 'Platform account with two-factor authentication' : 'Plattformkonto mit Zwei-Faktor-Anmeldung'
+    : portal === 'company' ? en ? 'Company administration or dispatch account' : 'Konto für Unternehmensverwaltung oder Disposition'
+    : en ? 'Technician account' : 'Technikkonto';
   const message = access === 'sign-in' ? t("Melde dich mit deinem Arbeitskonto an, um den Bereich zu öffnen.")
     : access === 'checking' ? t("Deine Berechtigungen werden sicher überprüft.")
     : access === 'unavailable' ? t("Die Berechtigungsprüfung ist derzeit nicht erreichbar. Dies bedeutet nicht, dass dein Konto gesperrt ist.")
@@ -221,17 +229,22 @@ function WorkspaceGate({ portal, access, companyName, accountEmail }: {
     <main id="inhalt" className="workspace-gate-main" tabIndex={-1}><div className="workspace-gate-card">
       <div className="workspace-gate-icon"><LockKeyhole size={25} aria-hidden/></div>
       <p className="eyebrow">{t("Sicherer Arbeitsbereich")}</p><h1>{heading}</h1><p>{message}</p>
+      {(access === 'sign-in' || access === 'denied') && <p className="muted">{en ? 'Required access' : 'Benötigter Zugang'} · {permission}</p>}
       {access === 'denied' && accountEmail && <p className="muted">{t('Aktuelles Arbeitskonto:')} <strong>{accountEmail}</strong></p>}
-      {(access === 'sign-in' || access === 'denied') && <a className="primary" href={destination}>
-        {access === 'sign-in' ? t("Zur Anmeldung") : t("Anderes Arbeitskonto verwenden")}</a>}
+      <div className="workspace-gate-actions">
+        {(access === 'sign-in' || access === 'denied') && <a className="primary" href={destination}>
+          {access === 'sign-in' ? t("Zur Anmeldung") : t("Anderes Arbeitskonto verwenden")}</a>}
+        {backToPlatform && <a className="workspace-return" href={backToPlatform}><ArrowLeft size={16} aria-hidden/>
+          {en ? 'Back to platform' : 'Zurück zur Plattform'}</a>}
+      </div>
       {access === 'unavailable' && <button className="primary" type="button" onClick={() => location.reload()}>
         Erneut versuchen</button>}
     </div></main>
   </div>;
 }
 
-function Workspace({ portal, company, signedIn, logout, children }: {
-  portal: Exclude<Portal, 'customer'>; company?: Company; signedIn: boolean; logout: () => Promise<void>; children: ReactNode;
+function Workspace({ portal, company, session, backToPlatform, logout, children }: {
+  portal: Exclude<Portal, 'customer'>; company?: Company; session: Session; backToPlatform?: string; logout: () => Promise<void>; children: ReactNode;
 }) {
   const lang = useLocale();
   const t = (de: string) => textFor(lang,de);
@@ -264,7 +277,7 @@ function Workspace({ portal, company, signedIn, logout, children }: {
   }, [defaultSection]);
   return <div className={'workspace workspace-' + portal + (requestId ? ' workspace-detail' : '')}>
     <aside className="workspace-sidebar" aria-label={t(workspaceLabels[portal])}>
-      <div className="workspace-brand"><Wordmark href={root} company={company}/><span className="workspace-brand-mark">ONE</span></div>
+      <div className="workspace-brand"><Wordmark href={root} company={company}/></div>
       <p className="workspace-label">{erp ? lang === 'en' ? 'Company administration' : 'Unternehmensverwaltung' : t(workspaceLabels[portal])}</p>
       <div className="workspace-mobile-choose">
         <label htmlFor="workspace-section">{t('Bereich auswählen')}</label>
@@ -284,242 +297,16 @@ function Workspace({ portal, company, signedIn, logout, children }: {
       <header className="workspace-top">
         <div className="workspace-breadcrumb"><span>TaskService</span><ChevronRight size={14} aria-hidden/>
           <strong>{company?.portalAppearance?.name ?? company?.name ?? t(workspaceLabels[portal])}</strong></div>
-        <div className="workspace-top-actions"><ThemeControl/>{portal !== 'platform' && company?.searchAvailable && <WorkspaceSearch api={api} root={root}/>}<LanguageControl/><span className="workspace-role-tag">{t(portal === 'platform' ? 'Plattformadmin' : company?.role === 'dispatcher' ? 'Disposition' : portal === 'technician' ? 'Technik' : 'Administration')}</span>
-          {signedIn && <button className="workspace-signout" onClick={logout}><LogOut size={16} aria-hidden/><span>{t('Abmelden')}</span></button>}
+        <div className="workspace-top-actions">{backToPlatform && <a className="workspace-return" href={backToPlatform}><ArrowLeft size={16} aria-hidden/>{lang === 'en' ? 'Platform' : 'Plattform'}</a>}<ThemeControl/>{portal !== 'platform' && company?.searchAvailable && <WorkspaceSearch api={api} root={root}/>}<LanguageControl/><span className="workspace-account">
+            <span className="workspace-role-tag">{t(portal === 'platform' ? 'Plattformadmin' : company?.role === 'dispatcher' ? 'Disposition' : portal === 'technician' ? 'Technik' : 'Administration')}</span>
+            {session.email && !session.presentationSession && <small title={session.email}>{session.email}</small>}
+          </span>
+          {session.signedIn && <button className="workspace-signout" onClick={logout}><LogOut size={16} aria-hidden/><span>{t('Abmelden')}</span></button>}
         </div>
       </header>
       <main id="inhalt" className="workspace-main" tabIndex={-1}><WorkspaceSectionContext.Provider value={activeSection}>{children}</WorkspaceSectionContext.Provider></main>
     </div>
   </div>;
-}
-
-type PlatformCompany = {
-  slug: string; name: string; accent: string; edition?: 'standalone' | 'erp'; companyActive?: boolean; logoVersion?: number | null; planCode: string; lifecycle: 'active' | 'suspended' | 'deactivated'; revision: number;
-};
-type PlatformAuditEntry = { id: string; slug: string; action: string; reason?: string; recordedAt: string };
-const platformApi = '/api/v1/platform';
-const companyState = { active: 'Aktiv', suspended: 'Gesperrt', deactivated: 'Deaktiviert' };
-const platformAction: Record<string, string> = {
-  edition: 'Edition ändern', branch: 'Standort ändern', branch_assignment: 'Standortzuordnung ändern', scoped_feature: 'Funktionssperre ändern', features: 'Mehrere Funktionen konfigurieren', form: 'Anfrageformular ändern', plan: 'Tarif ändern', feature: 'Funktion konfigurieren', provision: 'Unternehmen anlegen', brand: 'Marke ändern', logo_publish: 'Firmenlogo veröffentlicht', logo_remove: 'Firmenlogo entfernt', suspend: 'Portal sperren',
-  activate: 'Portal aktivieren', deactivate: 'Unternehmen deaktivieren', initial_admin_invited: 'Erste Administration eingeladen', initial_admin_revoked: 'Erste Einladung wurde widerrufen',
-};
-
-function Platform({ session }: { session: Session }) {
-  const {t,locale} = useOwnerLocale();
-  const section = useContext(WorkspaceSectionContext);
-  const [expandedCompany, setExpandedCompany] = useState<string | null>(null);
-  const [companyFeedback, setCompanyFeedback] = useState('');
-  const [createdCompany, setCreatedCompany] = useState<string>();
-  const [reload, setReload] = useState(0);
-  const [cursor, setCursor] = useState('');
-  const [auditCursor, setAuditCursor] = useState<{ id: string; before: string }>();
-  const [companySearch, setCompanySearch] = useState('');
-  const [companyQuery, setCompanyQuery] = useState('');
-  const [companyLifecycle, setCompanyLifecycle] = useState('');
-  const params = new URLSearchParams();
-  if (section === 'companies') {
-    if (cursor) params.set('cursor', cursor);
-    if (companyQuery) params.set('q', companyQuery);
-    if (companyLifecycle) params.set('lifecycle', companyLifecycle);
-  }
-  const overview = useLoad<{ items: PlatformCompany[]; nextCursor?: string; erpRegistrationEnabled?: boolean }>(session.signedIn
-    ? platformApi + '/overview' + (params.size ? '?' + params : '') : undefined, reload);
-  const audit = useLoad<{ items: PlatformAuditEntry[]; next?: { id: string; before: string } }>(overview.data && section === 'audit'
-    ? platformApi + '/audit' + (auditCursor ? '?' + new URLSearchParams({ cursor: auditCursor.id, before: auditCursor.before }) : '') : undefined, reload);
-  const refresh = () => { setCursor(''); setAuditCursor(undefined); setReload(x => x + 1); };
-  return <>
-    <div className="workspace-heading"><p className="eyebrow">{t("TaskService / Plattform")}</p>
-      <h1>{section === 'companies' ? t("Unternehmen") : section === 'features' ? t("Funktionsverwaltung") : section === 'audit' ? t("Änderungsprotokoll") : t("Plattformübersicht")}</h1>
-      <p>{section === 'companies' ? t("Servicebetriebe, Zugänge und Marken an einem Ort verwalten.")
-        : section === 'features' ? t("Plattformweite Sperren und den Leistungsumfang der Tarife verwalten.")
-        : section === 'audit' ? t("Sicher nachvollziehen, was auf der Plattform geändert wurde.")
-        : t("Alle Servicebetriebe und ihre Aktivität im Blick behalten.")}</p>
-    </div>
-    {!session.signedIn && <Panel><h2>{t("Anmelden")}</h2><p>{t("Für die Verwaltung benötigen Sie ein berechtigtes Verwaltungskonto.")}</p>
-      <a className="primary" href={login + '&mode=workforce'}>{t("Zur Anmeldung")}</a></Panel>}
-    <Notice text={overview.error}/>
-    {section === 'companies' && companyFeedback && <p role="status">{companyFeedback}</p>}
-    {session.signedIn && !overview.data && !overview.error && <p role="status">{t("Unternehmen werden geladen …")}</p>}
-    {section === 'companies' && session.signedIn && <Panel>
-      <form className="workspace-filters" onSubmit={event => {
-        event.preventDefault(); setCursor(''); setExpandedCompany(null); setCompanyQuery(companySearch.trim());
-      }}>
-        <label>{t('Unternehmen suchen')}<input type="search" maxLength={120} value={companySearch}
-          onChange={event => setCompanySearch(event.currentTarget.value)}/></label>
-        <label>{t('Portalstatus')}<select value={companyLifecycle} onChange={event => {
-          setCursor(''); setExpandedCompany(null); setCompanyLifecycle(event.currentTarget.value);
-        }}>
-          <option value="">{t('Alle Status')}</option>
-          {Object.entries(companyState).map(([state, label]) => <option key={state} value={state}>{t(label)}</option>)}
-        </select></label>
-        <button type="submit" className="primary">{t('Suchen')}</button>
-        {(companyQuery || companyLifecycle) && <button type="button" onClick={() => {
-          setCompanySearch(''); setCompanyQuery(''); setCompanyLifecycle(''); setCursor(''); setExpandedCompany(null);
-        }}>{t('Suche zurücksetzen')}</button>}
-      </form>
-    </Panel>}
-    {section === 'overview' && session.signedIn && <PlatformSystemStatus api={platformApi}/>}
-    {section === 'companies' && session.signedIn && <ErpRegistration api={platformApi}
-      enabled={overview.data?.erpRegistrationEnabled} token={session.csrfToken} revision={reload} refresh={refresh}/>}
-    {overview.data && <>
-      {section === 'overview' && <><div className="workspace-metrics" aria-label={t("Unternehmen in dieser Ansicht")}>
-        <div><Building2 aria-hidden/><span>{t("Unternehmen")}</span><strong>{overview.data.items.length}</strong></div>
-        <div><Activity aria-hidden/><span>{t("Aktive Unternehmen")}</span><strong>{overview.data.items.filter(x => x.lifecycle === 'active').length}</strong></div>
-        <div><ShieldCheck aria-hidden/><span>{t("Gesperrte Unternehmen")}</span><strong>{overview.data.items.filter(x => x.lifecycle === 'suspended').length}</strong></div>
-      </div>
-      <div className="platform-overview-grid">
-        <Panel><div className="section-line"><h2>{t("Aktuelle Unternehmen")}</h2>
-          <a className="text-link" href="/plattform#companies">{t("Alle verwalten")}</a></div>
-          <div className="platform-quick-list">{overview.data.items.slice(0, 5).map(item =>
-            <div key={item.slug} className="platform-quick-row">
-              <span className="company-avatar" aria-hidden>{item.name.slice(0,1).toUpperCase()}</span>
-              <span className="company-record-info"><strong>{item.name}</strong><small>/unternehmen/{item.slug}</small></span>
-              <span className={'company-status company-status-' + item.lifecycle}>{t(companyState[item.lifecycle])}</span>
-            </div>)}</div>
-          {overview.data.items.length === 0 && <p className="muted">{t("Noch keine Unternehmen angelegt.")}</p>}
-        </Panel>
-        <Panel><h2>{t("Verwaltungszentrale")}</h2>
-          <p className="muted">{t("Unternehmen verwalten, neue Portale anlegen und Änderungen sicher nachverfolgen.")}</p>
-          <div className="platform-quick-actions">
-            <a href="/plattform#companies"><Building2 size={18} aria-hidden/>{t('Unternehmen verwalten')}<ChevronRight size={16} aria-hidden/></a>
-            <a href="/plattform#audit"><ShieldCheck size={18} aria-hidden/>{t('Änderungen prüfen')}<ChevronRight size={16} aria-hidden/></a>
-          </div>
-        </Panel>
-      </div></>}
-      {section === 'features' && <PolicyCenter csrfToken={session.csrfToken}/>}
-      {section === 'companies' && <div className="platform-company-grid" id="companies">
-        <Panel>
-          <div className="section-line platform-section-title"><div><h2>{t("Unternehmen")}</h2>
-            <p className="muted">{t("Alle Portale, Zugänge und Marken an einem Ort.")}</p></div>
-            <span className="company-record-count">{t('{count} erfasst',{count:overview.data.items.length})}</span>
-          </div>
-          {overview.data.items.length === 0 && <p className="muted">{t(companyQuery || companyLifecycle
-            ? 'Keine passenden Unternehmen gefunden.' : 'Es wurden noch keine Unternehmen angelegt.')}</p>}
-          <div className="report-history company-directory">{overview.data.items.map(item =>
-            <details key={item.slug} className="company-record" open={expandedCompany === item.slug}
-              onToggle={event => {
-                const opened = event.currentTarget.open;
-                setExpandedCompany(current => opened ? item.slug : current === item.slug ? null : current);
-              }}>
-              <summary><span className="company-avatar" aria-hidden>{item.name.slice(0, 1).toUpperCase()}</span>
-                <span className="company-record-info"><strong>{item.name}</strong>
-                  <small>/unternehmen/{item.slug}</small></span>
-                <span className={'company-status company-status-' + item.lifecycle}>{t(companyState[item.lifecycle])}</span>
-              </summary>
-              <div className="company-record-body">
-                {item.lifecycle === 'active' && item.companyActive !== false && <div className="company-workspace-links"><a className="primary" href={'/unternehmen/'+encodeURIComponent(item.slug)+'/betrieb'}><Building2 size={17}/>{locale === 'en' ? 'Open company workspace' : 'Unternehmenspanel öffnen'}</a><a href={'/unternehmen/'+encodeURIComponent(item.slug)}><UserRound size={17}/>{locale === 'en' ? 'Open customer portal' : 'Kundenportal öffnen'}</a>{item.edition !== 'erp' && <a href={'/unternehmen/'+encodeURIComponent(item.slug)+'/technik'}><UsersRound size={17}/>{locale === 'en' ? 'Open technician workspace' : 'Technikerpanel öffnen'}</a>}</div>}
-                {item.lifecycle === 'active' && item.companyActive !== false && <InitialAdminSetup session={session}
-                  initiallyOpen={createdCompany === item.slug} companyUrl={platformApi + '/companies/' + encodeURIComponent(item.slug)}/>}
-                {expandedCompany === item.slug && item.lifecycle !== 'deactivated' &&
-                  <CompanyEdition path={platformApi + '/companies/' + encodeURIComponent(item.slug)}
-                    revision={item.revision} editor={{csrfToken:session.csrfToken,refresh}}/>}
-                {expandedCompany === item.slug && item.lifecycle !== 'deactivated' &&
-                  <CompanyFeatures companyPath={platformApi + '/companies/' + encodeURIComponent(item.slug)}
-                    revision={item.revision} csrfToken={session.csrfToken} onChange={refresh}/>}
-                {item.lifecycle !== 'deactivated' && <CompanyEditor company={item} session={session} refresh={refresh}/>}
-                {expandedCompany === item.slug && item.lifecycle !== 'deactivated' &&
-                  <CompanyLogoEditor slug={item.slug} name={item.name} revision={item.revision}
-                    version={item.logoVersion} suspended={item.lifecycle === 'suspended'} token={session.csrfToken}
-                    onSaved={message => { setCompanyFeedback(message); refresh(); }}/>}
-                {expandedCompany === item.slug && <CompanyDomains companyPath={platformApi + '/companies/' + encodeURIComponent(item.slug)}
-                  token={session.csrfToken} allowChanges={item.lifecycle === 'active'}/>}
-              </div>
-            </details>)}</div>
-          <div className="platform-pagination">
-            {overview.data.nextCursor && <button onClick={() => setCursor(overview.data!.nextCursor!)}>{t("Weitere Unternehmen")}</button>}
-            {cursor && <button onClick={() => setCursor('')}>{t("Zur ersten Seite")}</button>}
-          </div>
-        </Panel>
-        <Panel><div className="company-create-heading"><div className="company-create-icon"><Plus size={19} aria-hidden/></div>
-          <div><h2>{t("Neues Unternehmen")}</h2><p className="muted">{t("Ein neues Serviceportal einrichten.")}</p></div>
-        </div>
-          <details className="company-create"><summary>{t('Neues Portal erstellen')} <Plus size={17} aria-hidden/></summary>
-            <CompanyEditor session={session} refresh={refresh} onCreated={created => {
-              setCreatedCompany(created.slug);
-              setCompanySearch(created.slug);
-              setCompanyQuery(created.slug);
-              setCompanyLifecycle('');
-              setExpandedCompany(created.slug);
-              setCompanyFeedback(t('Kundenportal für {name} erstellt. Richte als Nächstes den Administrationszugang ein.', {name: created.name}));
-            }}/>
-          </details>
-        </Panel>
-      </div>}
-      {section === 'audit' && <div id="audit"><Panel><h2>{t("Änderungsprotokoll")}</h2><Notice text={audit.error}/>
-        {audit.data?.items.length === 0 && <p className="muted">{t("Es sind noch keine Änderungen erfasst.")}</p>}
-        {audit.data && <ul className="rows">{audit.data.items.map(row => <li key={row.id}>
-          <span><strong>{t(platformAction[row.action] ?? row.action)}</strong><small>{row.slug}</small>
-            {row.reason && <small>{row.reason}</small>}
-          </span><small>{new Intl.DateTimeFormat(locale === 'en' ? 'en-GB' : 'de-DE',{dateStyle:'medium',timeStyle:'short',timeZone:'Europe/Berlin'}).format(new Date(row.recordedAt))}</small>
-        </li>)}</ul>}
-        {audit.data?.next && <button onClick={() => setAuditCursor(audit.data!.next)}>{t("Ältere Änderungen")}</button>}
-        {auditCursor && <button onClick={() => setAuditCursor(undefined)}>{t("Neueste Änderungen")}</button>}
-      </Panel></div>}
-    </>}
-  </>;
-}
-
-function CompanyEditor({ session, refresh, company, onCreated }: {
-  session: Session; refresh: () => void; company?: PlatformCompany; onCreated?: (company: PlatformCompany) => void;
-}) {
-  const {t,locale} = useOwnerLocale();
-  const [action, setAction] = useState(company ? 'brand' : 'provision');
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [draft, setDraft] = useState({slug: '', name: '', accent: '#075aca'});
-  const commandKey = useRef(crypto.randomUUID());
-  const identity = action === 'brand' || action === 'provision';
-  async function save(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault(); setError(''); setBusy(true);
-    const data = Object.fromEntries(new FormData(e.currentTarget));
-    if (!data.parentSlug) delete data.parentSlug;
-    try {
-      const saved = await send<PlatformCompany>(company ? platformApi + '/companies/' + encodeURIComponent(company.slug) + '/commands' : platformApi + '/companies',
-        company ? { ...data, action } : data, session.csrfToken, company ? crypto.randomUUID() : commandKey.current, company?.revision ?? 0);
-      if (!company) {
-        commandKey.current = crypto.randomUUID();
-        setDraft({slug: '', name: '', accent: '#075aca'});
-        onCreated?.(saved);
-      }
-      refresh();
-    } catch (x) { setError((x as Error).message); }
-    finally { setBusy(false); }
-  }
-  return <form onSubmit={save} onInput={() => { if (!company) commandKey.current = crypto.randomUUID(); }}>
-    {company
-      ? <label>{t("Unternehmensaktion")}<select value={action} onChange={e => setAction(e.target.value)}>
-        {['brand', 'plan', company.lifecycle === 'active' ? 'suspend' : 'activate', 'deactivate'].map(key =>
-          <option key={key} value={key}>{t(platformAction[key])}</option>)}
-      </select></label>
-      : <label>{t('Portaladresse')} <small>{t("Kleinbuchstaben, Ziffern und Bindestriche, zum Beispiel werkstatt-nord.")}</small>
-        <input name="slug" value={draft.slug} onChange={event => setDraft({...draft, slug: event.target.value})}
-          maxLength={63} pattern="[a-z0-9]+(?:-[a-z0-9]+)*" required/></label>}
-    {identity
-      ? <div className="columns">
-        <label>{t("Unternehmensname")}{company
-          ? <input name="name" defaultValue={company.name} maxLength={120} required/>
-          : <input name="name" value={draft.name} onChange={event => setDraft({...draft, name: event.target.value})} maxLength={120} required/>}</label>
-        <label>{t("Markenfarbe")}{company
-          ? <input name="accent" type="color" defaultValue={company.accent} required/>
-          : <input name="accent" type="color" value={draft.accent} onChange={event => setDraft({...draft, accent: event.target.value})} required/>}</label>
-      </div>
-      : action === 'plan' ? <label>{t("Tarif")}<select name="plan" defaultValue={company?.planCode}>
-        {Object.entries(plans).map(([code, label]) => <option key={code} value={code}>{t(label)}</option>)}</select></label>
-      : <><label>{t("Begründung")}<textarea name="reason" maxLength={500} rows={2} required/></label>
-        {action === 'deactivate' && <p>{t("Das Portal wird deaktiviert. Die gespeicherten Vorgänge bleiben erhalten.")}</p>}
-      </>}
-    {!company && <label>{locale === 'en' ? 'Existing ERP company portal (optional)' : 'Bestehendes ERP-Unternehmensportal (optional)'}
-      <input name="parentSlug" maxLength={63} pattern="[a-z0-9]+(?:-[a-z0-9]+)*"/>
-    </label>}
-    {!company && <section className="company-portal-preview" aria-label={t('Vorschau des Kundenportals')}>
-      <p className="muted">{t('Vorschau des Kundenportals')}</p>
-      <div><span className="company-avatar" style={{backgroundColor: draft.accent}} aria-hidden/>
-        <div><strong>{draft.name.trim() || t('Unternehmensname')}</strong>
-          <small>/unternehmen/{draft.slug || '…'}</small></div></div>
-    </section>}
-    <button className="primary" disabled={busy}>{busy ? t("Wird gespeichert …") : t(platformAction[action])}</button>
-    <Notice text={error}/>
-  </form>;
 }
 
 type RequestPage = { items: RequestRow[]; nextCursor?: string };
@@ -566,7 +353,11 @@ function Account({ company, session, loginLink, logout, intakeAvailable }: { com
     <div className="account-heading"><div><p className="eyebrow">{t("Kundenkonto")}</p><h1>{t("Meine Anfragen")}</h1>
       <p>{company.edition === 'erp' ? locale === 'en' ? 'Track the status and replies to your requests.' :
         'Hier findest du den Status deiner Anfragen und die Antworten des Serviceteams.' : t("Verfolge den Stand deiner Anfragen, Termine und Dokumente.")}</p></div>
-      {session.signedIn && <button className="text-button" onClick={logout}>{t("Abmelden")}</button>}
+      {session.signedIn && <div className="workspace-account">
+        <small>{company.erpProspectAccess ? (locale === 'en' ? 'Prospect account' : 'Interessentenkonto') : t('Kundenkonto')}</small>
+        {session.email && !session.presentationSession && <small title={session.email}>{session.email}</small>}
+        <button className="text-button" onClick={logout}>{t("Abmelden")}</button>
+      </div>}
     </div>
     {!session.signedIn ? <Panel><div className="account-empty"><UserRound aria-hidden/><h2>{t("In dein Kundenkonto einloggen")}</h2>
       <p>{t("Nach der Anmeldung siehst du deine bestätigten Anfragen und Nachrichten.")}</p>
@@ -591,13 +382,13 @@ function Account({ company, session, loginLink, logout, intakeAvailable }: { com
       </Panel>}
     {session.signedIn && <>
       {company.erpDocuments && <ErpDocuments api={api}/>}
-      {company.erpTenantSwitching && <ErpTenantSwitcher api={api} slug={company.slug}/>}
+      {company.erpTenantSwitching && !session.presentationSession && <ErpTenantSwitcher api={api} slug={company.slug}/>}
       {company.erpManageCustomers && <ErpCustomerManagement api={api} session={session}/>}
-      {session.customerLinks && <CustomerSessions session={session}/>}
+      {session.customerLinks && !session.presentationSession && <CustomerSessions session={session}/>}
       <NotificationPreferences api={api} token={session.csrfToken} push={session.native === true && !session.demo}/>
       <Panel><h2>{t('Deine Anfragedaten')}</h2>
         <p>{t('Lade die Anfragedaten herunter, die mit deinem Kundenkonto bei diesem Betrieb verknüpft sind.')}</p>
-        <a className="text-link" href={api + '/privacy/request-export'} download>{t('Anfragedaten herunterladen')}</a>
+        <a className="text-link" href={sessionUrl(api + '/privacy/request-export')} download>{t('Anfragedaten herunterladen')}</a>
       </Panel>
     </>}
   </>;

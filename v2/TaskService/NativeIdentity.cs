@@ -226,8 +226,11 @@ public static partial class NativeIdentity
     {
         var principal = context.Principal;
         var db = context.HttpContext.RequestServices.GetRequiredService<ServiceDb>();
-        if (principal is null || principal.HasClaim(c => c.Type == ErpTenantClaim) &&
-            !ErpOnboarding.StaffEnabled(context.HttpContext.RequestServices.GetRequiredService<IConfiguration>()) || !await IsCurrent(db, principal, workforce, context.HttpContext.RequestAborted))
+        var config = context.HttpContext.RequestServices.GetRequiredService<IConfiguration>();
+        var isDemo = principal?.HasClaim(claim => claim.Type == DemoPresentation.TenantClaim) == true;
+        if (principal is null || isDemo != IdentitySessions.IsDemoCookie(context.Scheme.Name) ||
+            isDemo && !DemoPresentation.ValidPrincipal(principal, config, workforce) || principal.HasClaim(c => c.Type == ErpTenantClaim) &&
+            !ErpOnboarding.StaffEnabled(config) || !await IsCurrent(db, principal, workforce, context.HttpContext.RequestAborted))
         {
             context.RejectPrincipal();
             await context.HttpContext.SignOutAsync(context.Scheme.Name);
@@ -259,15 +262,17 @@ public static partial class NativeIdentity
 
     internal const string ErpTenantClaim = "ts:erp_tenant";
 
-    internal static Task SignIn(HttpContext http, NativeAccount account, NativeSession session, string? assurance = null)
+    internal static Task SignIn(HttpContext http, NativeAccount account, NativeSession session, string? assurance = null,
+        string? schemeOverride = null, IEnumerable<System.Security.Claims.Claim>? additionalClaims = null)
     {
-        var scheme = session.Workforce ? IdentitySessions.WorkforceCookie : CookieAuthenticationDefaults.AuthenticationScheme;
+        var scheme = schemeOverride ?? (session.Workforce ? IdentitySessions.WorkforceCookie : CookieAuthenticationDefaults.AuthenticationScheme);
         List<System.Security.Claims.Claim> claims =
         [
             new("sub", account.Id.ToString("D")), new("ts:issuer", Issuer), new(SessionClaim, session.Id.ToString("D")),
             new("ts:realm", session.Workforce ? IdentitySessions.WorkforceClaim : "customer"),
             new("email", account.Email), new("email_verified", account.VerifiedAt is null ? "false" : "true")
         ];
+        if (additionalClaims is not null) claims.AddRange(additionalClaims);
         if (session.ErpTenantId is { } tenant) claims.Add(new(ErpTenantClaim, tenant.ToString("D")));
         if (assurance is not null)
         {

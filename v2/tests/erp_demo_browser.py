@@ -165,7 +165,7 @@ with sync_playwright() as playwright:
     screenshot(company, "company-admin")
     admin = browser.new_page(**desktop)
     login(admin, os.environ["ERP_DEMO_PLATFORM_EMAIL"], "/plattform", os.environ["ERP_DEMO_PLATFORM_TOTP"])
-    admin.get_by_role("navigation", name="Arbeitsbereiche").get_by_role("link", name="Unternehmen").click()
+    admin.get_by_role("navigation", name="Arbeitsbereiche").get_by_role("link", name="ERP-Verbindungen", exact=True).click()
     registration = admin.get_by_role("region", name="ERP-Registrierung")
     registration.get_by_label("ERP-Unternehmen").select_option(os.environ["ERP_DEMO_COMPANY"])
     expect(registration.get_by_text("Registriert", exact=True)).to_be_visible()

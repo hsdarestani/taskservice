@@ -9,6 +9,7 @@ import './taskservice-product.css';
 import './theme-palette.css';
 import './design-system.css';
 import './marketing.css';
+import './commercial.css';
 
 const path = location.pathname.split('/').filter(Boolean);
 const slug = path[0] === 'unternehmen' ? path[1] : undefined;
@@ -26,6 +27,9 @@ function showLoadError() {
 }
 if (path.length === 0) {
   void import('./MarketingHome').then(({MarketingHome}) => root.render(<MarketingHome/>)).catch(showLoadError);
+} else if (path[0] === 'demo' && path.length === 1) {
+  document.title = 'TaskService · Produktdemo';
+  void import('./DemoPage').then(({DemoPage}) => root.render(<DemoPage/>)).catch(showLoadError);
 } else {
   document.title = 'TaskService · Serviceportal';
   void import('./PortalApp').then(({App}) => root.render(<App/>)).catch(showLoadError);

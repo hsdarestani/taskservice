@@ -29,7 +29,7 @@ with sync_playwright() as playwright:
     browser_test = browser.new_page(viewport={"width": 1440, "height": 1000}, ignore_https_errors=True,
                                     extra_http_headers={"X-Test-Subject": "platform-admin", "X-Test-Mfa": "1"})
     browser_test.on("dialog", lambda dialog: dialog.accept())
-    browser_test.goto(origin + "/plattform#companies", wait_until="domcontentloaded")
+    browser_test.goto(origin + "/plattform#erp", wait_until="domcontentloaded")
     panel = browser_test.get_by_role("region", name="ERP-Registrierung")
     panel.get_by_label("ERP-Unternehmen").select_option(connector["companyId"])
     registered = panel.get_by_role("listitem").filter(has_text="synthetic-erp")

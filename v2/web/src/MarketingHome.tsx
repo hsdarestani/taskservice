@@ -25,7 +25,7 @@ export function MarketingHome() {
   const active = roles[selected];
   const demo = session?.demo && session.demoTenant && /^[a-z0-9][a-z0-9-]{0,62}$/.test(session.demoTenant)
     ? '/unternehmen/' + encodeURIComponent(session.demoTenant) : '';
-  const links = demo ? [demo + '/betrieb', demo + '/technik', demo, '/plattform'] : [];
+  const links = ['/demo#rolle-standalone-admin', '/demo#rolle-standalone-technician', '/demo#rolle-standalone-customer', '/demo'];
   const steps = [
     {icon: ClipboardList, title: l('Anfrage', 'Request'), detail: l('Leistung wählen und Vorhaben beschreiben.', 'Choose a service and describe the job.')},
     {icon: CalendarDays, title: l('Disposition', 'Dispatch'), detail: l('Auftrag einplanen und Fachkraft zuweisen.', 'Schedule work and assign a technician.')},
@@ -44,7 +44,7 @@ export function MarketingHome() {
       <nav aria-label={l('Produktnavigation', 'Product navigation')} className="product-nav">
         <a href="#ablauf">{l('Ablauf', 'Workflow')}</a><a href="#arbeitsbereiche">{l('Arbeitsbereiche', 'Workspaces')}</a><a href="#technik">{l('Technik', 'Technology')}</a>
       </nav>
-      <div className="product-controls"><ThemeControl/><LanguageControl/><a className="product-nav-cta" href="#demo">{l('Demo ansehen', 'View demo')} <ArrowUpRight size={16} aria-hidden/></a></div>
+      <div className="product-controls"><ThemeControl/><LanguageControl/><a className="product-nav-cta" href="/demo">{l('Demo ansehen', 'View demo')} <ArrowUpRight size={16} aria-hidden/></a></div>
     </div></header>
     <main id="inhalt" className="product-main" tabIndex={-1}>
       <section className="product-hero"><div className="product-frame product-hero-inner">
@@ -52,7 +52,7 @@ export function MarketingHome() {
           <p className="product-kicker"><span/>{l('Digitale Serviceprozesse für Elektrofachbetriebe', 'Digital service operations for electrical contractors')}</p>
           <h1>{l('Elektroservice.', 'Electrical service.')}<br/><em>{l('Durchgängig organisiert.', 'Connected end to end.')}</em></h1>
           <p className="product-intro">{l('Von der ersten Kundenanfrage bis zum freigegebenen Prüfprotokoll: TaskService verbindet Disposition, Technik und Kunden in einer gemeinsamen Serviceplattform.', 'From the first customer request to the approved inspection report: TaskService connects dispatch, field teams and customers in one service platform.')}</p>
-          <div className="product-actions"><a className="primary" href="#demo">{l('Interaktive Demo entdecken', 'Explore interactive demo')}<ArrowRight size={19} aria-hidden/></a><a href="#ablauf" className="product-secondary">{l('So funktioniert es', 'How it works')} <ArrowDown size={16} aria-hidden/></a></div>
+          <div className="product-actions"><a className="primary" href="/demo">{l('Interaktive Demo entdecken', 'Explore interactive demo')}<ArrowRight size={19} aria-hidden/></a><a href="#ablauf" className="product-secondary">{l('So funktioniert es', 'How it works')} <ArrowDown size={16} aria-hidden/></a></div>
           <p className="product-hero-foot"><CheckCircle2 size={16} aria-hidden/>{l('Vier Arbeitsbereiche. Ein zusammenhängender Vorgang.', 'Four workspaces. One connected service process.')}</p>
         </div>
         <div className="product-showcase">
@@ -82,10 +82,10 @@ export function MarketingHome() {
           <article><Network size={28} aria-hidden/><h3>{l('Offene Integrationsarchitektur', 'Open integration architecture')}</h3><p>{l('Versionierte Schnittstellen und signierte Ereignisse für autorisierte Anbindungen. Eine konkrete SCC-Anbindung setzt die offiziellen Schnittstellen und abgestimmte Datenverantwortung voraus.', 'Versioned interfaces and signed events for authorized connections. SCC integration requires official interfaces and agreed data ownership.')}</p></article>
         </div>
       </div></section>
-      <section className="product-demo" id="demo" aria-labelledby="demo-title"><div className="product-frame product-demo-inner"><div><p className="product-kicker">04 / {l('Live erleben', 'Explore live')}</p><h2 id="demo-title">{l('TaskService im Einsatz.', 'TaskService in action.')}</h2><p>{l('Erleben Sie die vier Arbeitsbereiche in einer isolierten Demonstrationsumgebung. Es werden ausschließlich fiktive Testdaten verwendet; die Links gewähren keine zusätzlichen Rechte.', 'Explore the four workspaces in an isolated demonstration environment. Only fictional sample data is used; links do not grant any additional access.')}</p></div>
+      <section className="product-demo" id="demo" aria-labelledby="demo-title"><div className="product-frame product-demo-inner"><div><p className="product-kicker">04 / {l('Live erleben', 'Explore live')}</p><h2 id="demo-title">{l('TaskService im Einsatz.', 'TaskService in action.')}</h2><p>{l('Entdecken Sie beide Editionen und die dazugehörigen Rollen in der Präsentationsumgebung mit fiktiven Geschäftsdaten.', 'Explore both editions and their roles in the presentation environment with fictional business data.')}</p></div>
         <div className="product-demo-links">{demo ? roles.map((role,i) => <a key={role.id} href={links[i]}><role.icon size={22} aria-hidden/><span><strong>{role[lang][0]}</strong><small>{role[lang][1]}</small></span><ArrowUpRight size={18} aria-hidden/></a>) : <p role="status">{!session && !sessionError ? l('Demo-Verfügbarkeit wird geprüft …', 'Checking demo availability…') : l('Die interaktive Demo ist in dieser Umgebung nicht verfügbar.', 'The interactive demo is not available in this environment.')}</p>}</div>
       </div></section>
     </main>
-    <footer className="product-footer"><div className="product-frame product-footer-inner"><div><Wordmark href="/"/><p>{l('Digitale Serviceplattform für Elektrofachbetriebe.', 'Digital service platform for electrical contractors.')}</p></div><nav aria-label={l('Weitere Informationen', 'Further information')}><a href="#ablauf">{l('Ablauf', 'Workflow')}</a><a href="#arbeitsbereiche">{l('Arbeitsbereiche', 'Workspaces')}</a><a href="#demo">Demo</a>{demo && <a href="/demo-datenschutz">{l('Demo-Datenschutz', 'Demo privacy')}</a>}</nav><small>{l('Produktdemonstration · Rechtliche Anbieterangaben vor kommerzieller Freigabe ergänzen.', 'Product demonstration · Legal provider information to be completed before commercial release.')}</small></div></footer>
+    <footer className="product-footer"><div className="product-frame product-footer-inner"><div><Wordmark href="/"/><p>{l('Digitale Serviceplattform für Elektrofachbetriebe.', 'Digital service platform for electrical contractors.')}</p></div><nav aria-label={l('Weitere Informationen', 'Further information')}><a href="#ablauf">{l('Ablauf', 'Workflow')}</a><a href="#arbeitsbereiche">{l('Arbeitsbereiche', 'Workspaces')}</a><a href="/demo">Demo</a>{demo && <a href="/demo-datenschutz">{l('Demo-Datenschutz', 'Demo privacy')}</a>}</nav><small>{l('Produktdemonstration · Rechtliche Anbieterangaben vor kommerzieller Freigabe ergänzen.', 'Product demonstration · Legal provider information to be completed before commercial release.')}</small></div></footer>
   </div>;
 }

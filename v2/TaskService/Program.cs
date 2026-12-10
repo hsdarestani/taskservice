@@ -164,6 +164,8 @@ var authentication = builder.Services.AddAuthentication(IdentitySessions.Selecto
     .AddPolicyScheme(IdentitySessions.Selector, "TaskService session", options => options.ForwardDefaultSelector = IdentitySessions.CookieFor)
     .AddCookie(CookieAuthenticationDefaults.AuthenticationScheme, options => ConfigureCookie(options, workforce: false))
     .AddCookie(IdentitySessions.WorkforceCookie, options => ConfigureCookie(options, workforce: true))
+    .AddCookie(IdentitySessions.DemoWorkforceCookie, options => ConfigureDemoCookie(options, workforce: true))
+    .AddCookie(IdentitySessions.DemoCustomerCookie, options => ConfigureDemoCookie(options, workforce: false))
     .AddScheme<AuthenticationSchemeOptions, ErpManagementHandler>(ErpAuthentication.Management, _ => { })
     .AddScheme<AuthenticationSchemeOptions, ErpAccessHandler>(ErpAuthentication.Access, _ => { });
 void ConfigureCookie(CookieAuthenticationOptions options, bool workforce)
@@ -171,6 +173,13 @@ void ConfigureCookie(CookieAuthenticationOptions options, bool workforce)
     IdentitySessions.ConfigureCookie(options, workforce);
     if (nativeIdentity)
         options.Events.OnValidatePrincipal = context => NativeIdentity.ValidateCookie(context, workforce);
+}
+void ConfigureDemoCookie(CookieAuthenticationOptions options, bool workforce)
+{
+    IdentitySessions.ConfigureCookie(options, workforce);
+    options.Cookie.Name = workforce ? "__Host-taskservice-demo-workforce" : "__Host-taskservice-demo-customer";
+    options.ExpireTimeSpan = TimeSpan.FromMinutes(45);
+    options.Events.OnValidatePrincipal = context => NativeIdentity.ValidateCookie(context, workforce);
 }
 if (identityConfigured)
 {
@@ -226,6 +235,15 @@ if (TenantHostBoundary.FromConfiguration(app.Configuration) is { } tenantHosts)
 app.UseStaticFiles();
 app.UseRouting();
 app.UseAuthentication();
+app.Use(async (http, next) =>
+{
+    if (!DemoPresentation.AllowsRequest(http))
+    {
+        await ApiProblem.Denied().ExecuteAsync(http);
+        return;
+    }
+    await next();
+});
 app.UseAuthorization();
 app.UseRateLimiter();
 app.MapOpenApi("/api/openapi/{documentName}.json");
@@ -245,6 +263,7 @@ app.MapGet("/api/v1/session", (HttpContext http, IAntiforgery antiforgery) =>
         csrfToken = canonicalTenantUrl is null ? antiforgery.GetAndStoreTokens(http).RequestToken : "",
         email = nativeIdentity ? http.User.FindFirst("email")?.Value : null,
         native = nativeIdentity,
+        presentationSession = http.User.HasClaim(claim => claim.Type == DemoPresentation.TenantClaim),
         customerLinks = NativeIdentity.CustomerLinksEnabled(app.Configuration),
         demo = NativeIdentity.Demo(app.Configuration),
         demoTenant = NativeIdentity.Demo(app.Configuration) ? app.Configuration["Routing:DefaultTenantSlug"] : null,
@@ -273,6 +292,7 @@ app.MapPost("/api/v1/logout", async (HttpContext http, ServiceDb db, Cancellatio
 }).AddEndpointFilter<CsrfFilter>();
 if (nativeIdentity)
     app.MapNativeIdentity();
+DemoPresentation.Map(app);
 Endpoints.MapPushSession(app);
 app.MapTaskService();
 app.MapHub<ConversationHub>("/hubs/conversations", options =>

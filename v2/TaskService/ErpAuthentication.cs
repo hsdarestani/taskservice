@@ -19,7 +19,8 @@ internal static class ErpAuthentication
     public const string TenantScope = "tenants:manage";
     public const string CustomerScope = "customers:sync";
     public const string RequestScope = "requests:exchange";
-    public const string AccessScopes = TenantScope + " " + CustomerScope + " " + RequestScope;
+    public const string UserScope = "users:manage";
+    public const string AccessScopes = TenantScope + " " + CustomerScope + " " + RequestScope + " " + UserScope;
 
     public static bool HasScope(ClaimsPrincipal principal, string scope) =>
         principal.FindFirst("scope")?.Value.Split(' ', StringSplitOptions.RemoveEmptyEntries).Contains(scope, StringComparer.Ordinal) == true;

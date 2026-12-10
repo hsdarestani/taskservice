@@ -29,7 +29,8 @@ public static partial class Endpoints
         if (IdentitySessions.IsWorkforce(http.User) || Actor.Subject(http.User) is not { } customer) return ApiProblem.Denied();
         if (await FindTenant(db, slug, ct) is not { } tenant) return ApiProblem.NotFound();
         await using var tx = await db.ForTenant(tenant.Id, ct);
-        if (await FindRequest(db, tenant, id, ct) is not { } request || request.CustomerKey != customer) return ApiProblem.NotFound();
+        if (await FindRequest(db, tenant, id, ct) is not { } request || request.CustomerKey != customer ||
+            !(await Actor.Read(db, tenant, http, ct)).CanRead(request)) return ApiProblem.NotFound();
         http.Response.Headers.CacheControl = "private, no-store";
         var rows = await db.PrivacyCases.AsNoTracking().Where(row => row.TenantId == tenant.Id && row.RequestId == id && row.CustomerKey == customer)
             .OrderByDescending(row => row.CreatedAt).ThenByDescending(row => row.Id).Take(50).ToArrayAsync(ct);
@@ -42,7 +43,8 @@ public static partial class Endpoints
         if (await FindTenant(db, slug, ct) is not { } tenant) return ApiProblem.NotFound();
         await using var tx = await db.ForTenant(tenant.Id, ct);
         await Lock(db, $"{tenant.Id}:privacy-request:{id}", ct);
-        if (await FindRequest(db, tenant, id, ct) is not { } request || request.CustomerKey != customer) return ApiProblem.NotFound();
+        if (await FindRequest(db, tenant, id, ct) is not { } request || request.CustomerKey != customer ||
+            !(await Actor.Read(db, tenant, http, ct)).CanRead(request)) return ApiProblem.NotFound();
         http.Response.Headers.CacheControl = "private, no-store";
         if (body.Kind is not ("access" or "correction" or "erasure" or "restriction"))
             return ApiProblem.Error(422,"invalid_privacy_case","Bitte wählen Sie ein Datenschutzanliegen.");

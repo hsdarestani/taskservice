@@ -14,7 +14,7 @@ using TaskService.Database;
 
 namespace TaskService;
 
-public static class NativeIdentity
+public static partial class NativeIdentity
 {
     internal const string Issuer = "urn:taskservice:local:v1";
     internal const string MfaAssurance = "local-totp";
@@ -44,6 +44,7 @@ public static class NativeIdentity
             .AddEndpointFilter<CsrfFilter>();
         auth.MapPost("/register", Register).WithMetadata(new RequestSizeLimitAttribute(4096));
         auth.MapPost("/login", Login).WithMetadata(new RequestSizeLimitAttribute(4096));
+        MapCustomerLinks(auth);
         auth.MapPost("/platform-setup", SetUpPlatform).WithMetadata(new RequestSizeLimitAttribute(4096));
         auth.MapGet("/recovery", (IConfiguration config) => RecoveryAvailable(config)
             ? Results.Ok(new { url = config["Identity:RecoveryUrl"] })
@@ -88,8 +89,8 @@ public static class NativeIdentity
             var matches = await db.NativeAccounts.FromSqlInterpolated(
                 $"SELECT * FROM ts.native_accounts WHERE email={email} FOR UPDATE").ToListAsync(ct);
             var account = matches.SingleOrDefault();
-            var password = Hasher.VerifyHashedPassword(account ?? Unlisted, account?.PasswordHash ?? DummyHash, input.Password);
-            if (account is null || account.LockUntil > now || account.SetupExpiresAt is not null)
+            var password = Hasher.VerifyHashedPassword(account ?? Unlisted, account is { ErpManaged: false } ? account.PasswordHash : DummyHash, input.Password);
+            if (account is null || account.ErpManaged || account.LockUntil > now || account.SetupExpiresAt is not null)
                 return InvalidCredentials();
 
             var passwordValid = password != PasswordVerificationResult.Failed;
@@ -121,23 +122,8 @@ public static class NativeIdentity
             await db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
 
-            var scheme = input.Workforce ? IdentitySessions.WorkforceCookie : CookieAuthenticationDefaults.AuthenticationScheme;
-            List<System.Security.Claims.Claim> claims =
-            [
-                new("sub", account.Id.ToString("D")), new("ts:issuer", Issuer), new(SessionClaim, session.Id.ToString("D")),
-                new("ts:realm", input.Workforce ? IdentitySessions.WorkforceClaim : "customer"),
-                new("email", account.Email), new("email_verified", "false")
-            ];
-            if (input.Workforce && (matchedStep is not null || demoPasswordOnly))
-            {
-                // Never label password-only access as verified MFA.
-                claims.Add(new(IdentitySessions.AssuranceClaim,
-                    demoPasswordOnly ? DemoPasswordOnlyAssurance : MfaAssurance));
-                if (account.PlatformAdmin)
-                    claims.Add(new("taskservice_role", "platform_admin"));
-            }
-            await http.SignInAsync(scheme, new ClaimsPrincipal(new ClaimsIdentity(claims, scheme)),
-                new AuthenticationProperties { IsPersistent = true, ExpiresUtc = expires });
+            await SignIn(http, account, session, matchedStep is not null ? MfaAssurance :
+                demoPasswordOnly ? DemoPasswordOnlyAssurance : null);
             return Results.NoContent();
         }
         finally
@@ -240,22 +226,56 @@ public static class NativeIdentity
     {
         var principal = context.Principal;
         var db = context.HttpContext.RequestServices.GetRequiredService<ServiceDb>();
-        if (principal is null || !await IsCurrent(db, principal, workforce, context.HttpContext.RequestAborted))
+        if (principal is null || principal.HasClaim(c => c.Type == ErpTenantClaim) &&
+            !ErpOnboarding.StaffEnabled(context.HttpContext.RequestServices.GetRequiredService<IConfiguration>()) || !await IsCurrent(db, principal, workforce, context.HttpContext.RequestAborted))
         {
             context.RejectPrincipal();
             await context.HttpContext.SignOutAsync(context.Scheme.Name);
         }
     }
 
-    internal static Task<bool> IsCurrent(ServiceDb db, ClaimsPrincipal principal, bool workforce, CancellationToken ct)
+    internal static async Task<bool> IsCurrent(ServiceDb db, ClaimsPrincipal principal, bool workforce, CancellationToken ct)
     {
         if (principal.FindFirstValue("ts:issuer") != Issuer ||
             !Guid.TryParse(principal.FindFirstValue(SessionClaim), out var id) ||
-            !Guid.TryParse(principal.FindFirstValue("sub"), out var subject))
-            return Task.FromResult(false);
+            !Guid.TryParse(principal.FindFirstValue("sub"), out var subject)) return false;
         var now = DateTimeOffset.UtcNow;
-        return db.NativeSessions.AnyAsync(x => x.Id == id && x.AccountId == subject && x.Workforce == workforce &&
-            x.RevokedAt == null && x.ExpiresAt > now, ct);
+        var session = await db.NativeSessions.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id && x.AccountId == subject &&
+            x.Workforce == workforce && x.RevokedAt == null && x.ExpiresAt > now, ct);
+        if (session is null) return false;
+        if (session.ErpTenantId is not { } tenant) return !principal.HasClaim(c => c.Type == ErpTenantClaim);
+        if (principal.FindFirstValue(ErpTenantClaim) != tenant.ToString("D")) return false;
+        await using var tx = await db.ForTenant(tenant, ct);
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT set_config('taskservice.erp_installation', {session.ErpInstallationId!.Value.ToString("D")}, true)", ct);
+        var key = Actor.SubjectKey(Issuer, subject.ToString("D"));
+        return await db.ActiveTenants.AnyAsync(t => t.Id == tenant && t.Company.Edition == Editions.Erp &&
+            t.Company.Revision == session.ErpCompanyRevision, ct) &&
+            await db.Members.AnyAsync(x => x.TenantId == tenant && x.SubjectKey == key && x.Active, ct) &&
+            await db.Database.SqlQuery<bool>($"""
+                SELECT ts.erp_current_key({tenant}, {session.ErpInstallationId}, {session.ErpKeyVersion}) AS "Value"
+                """).SingleAsync(ct);
+    }
+
+    internal const string ErpTenantClaim = "ts:erp_tenant";
+
+    internal static Task SignIn(HttpContext http, NativeAccount account, NativeSession session, string? assurance = null)
+    {
+        var scheme = session.Workforce ? IdentitySessions.WorkforceCookie : CookieAuthenticationDefaults.AuthenticationScheme;
+        List<System.Security.Claims.Claim> claims =
+        [
+            new("sub", account.Id.ToString("D")), new("ts:issuer", Issuer), new(SessionClaim, session.Id.ToString("D")),
+            new("ts:realm", session.Workforce ? IdentitySessions.WorkforceClaim : "customer"),
+            new("email", account.Email), new("email_verified", account.VerifiedAt is null ? "false" : "true")
+        ];
+        if (session.ErpTenantId is { } tenant) claims.Add(new(ErpTenantClaim, tenant.ToString("D")));
+        if (assurance is not null)
+        {
+            claims.Add(new(IdentitySessions.AssuranceClaim, assurance));
+            if (account.PlatformAdmin && session.ErpTenantId is null) claims.Add(new("taskservice_role", "platform_admin"));
+        }
+        return http.SignInAsync(scheme, new ClaimsPrincipal(new ClaimsIdentity(claims, scheme)),
+            new AuthenticationProperties { IsPersistent = true, ExpiresUtc = session.ExpiresAt });
     }
 
     internal static Task RevokeSession(ServiceDb db, ClaimsPrincipal principal, CancellationToken ct)

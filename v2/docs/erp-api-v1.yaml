@@ -1,9 +1,9 @@
 openapi: 3.1.0
 info:
   title: TaskService ERP Integration API
-  version: 1.1.0-provisional
+  version: 1.2.0-provisional
   description: >-
-    S-01 through S-06. This HTTPS contract is provisional pending partner approval.
+    S-01 through S-06 and provisional ERP onboarding. This HTTPS contract is provisional pending partner approval.
     Machine credentials are configured per management scope. ERP bearer tokens grant
     tenant operations for a single registered installation. See erp-integration-v1.md
     for proof bytes, credentials, retry behavior and deployment configuration.
@@ -192,7 +192,7 @@ paths:
                   accessToken: {type: string}
                   tokenType: {const: Bearer}
                   expiresIn: {const: 300, description: Lifetime in seconds.}
-                  scope: {const: 'tenants:manage customers:sync requests:exchange'}
+                  scope: {const: 'tenants:manage customers:sync requests:exchange users:manage'}
         default: {$ref: '#/components/responses/Error'}
   /api/erp/v1/tenants:
     get:
@@ -400,17 +400,239 @@ paths:
                         sentAt: {type: string, format: date-time}
                   next: {type: [integer, 'null'], format: int64}
         default: {$ref: '#/components/responses/Error'}
+  /api/erp/v1/tenants/{tenantId}/customer-invitations:
+    parameters: [{$ref: '#/components/parameters/TenantId'}]
+    post:
+      operationId: inviteErpCustomer
+      description: Requires users:manage. Queues mail to the active synchronized contact. Resend explicitly replaces a previous unused link after a two-minute cooldown.
+      security: [{ErpBearer: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CustomerInvitation'}
+            example: {customerNumber: '00042', contactReference: owner, isPrimary: true}
+      responses:
+        '201': {$ref: '#/components/responses/InvitationReceipt'}
+        default: {$ref: '#/components/responses/Error'}
+  /api/erp/v1/tenants/{tenantId}/customer-invitations/{id}/revoke:
+    parameters: [{$ref: '#/components/parameters/TenantId'}, {$ref: '#/components/parameters/LinkId'}]
+    post:
+      operationId: revokeErpCustomerInvitation
+      description: Requires users:manage and the current installation mapping.
+      security: [{ErpBearer: []}]
+      responses:
+        '204': {description: Pending invitation revoked.}
+        default: {$ref: '#/components/responses/Error'}
+  /api/erp/v1/tenants/{tenantId}/staff-launches:
+    parameters: [{$ref: '#/components/parameters/TenantId'}]
+    post:
+      operationId: createErpStaffLaunch
+      description: Requires users:manage and a signed proof over the authorized tenant and approved role. See the onboarding contract for canonical signing bytes.
+      security: [{ErpBearer: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/StaffProof'}
+      responses:
+        '201':
+          description: A two-minute single-use browser launch URL. Treat the URL as a credential.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, expiresAt, url]
+                properties:
+                  id: {$ref: '#/components/schemas/Id'}
+                  expiresAt: {type: string, format: date-time}
+                  url: {type: string, format: uri}
+        default: {$ref: '#/components/responses/Error'}
+  /api/erp/v1/tenants/{tenantId}/staff-users/revoke:
+    parameters: [{$ref: '#/components/parameters/TenantId'}]
+    post:
+      operationId: revokeErpStaffUser
+      description: Requires users:manage. Revokes the scoped workforce binding and existing ERP sessions for that binding.
+      security: [{ErpBearer: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [externalId]
+              properties:
+                externalId: {$ref: '#/components/schemas/ExternalReference'}
+      responses:
+        '204': {description: Workforce access revoked.}
+        default: {$ref: '#/components/responses/Error'}
+  /api/v1/tenants/{slug}/erp-customers/invitations:
+    parameters: [{$ref: '#/components/parameters/PortalSlug'}, {$ref: '#/components/parameters/Csrf'}]
+    post:
+      operationId: inviteErpCustomerFromPortal
+      security: [{NativeSession: []}, {WorkforceSession: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CustomerInvitation'}
+      responses:
+        '201': {$ref: '#/components/responses/InvitationReceipt'}
+        default: {$ref: '#/components/responses/Error'}
+  /api/v1/tenants/{slug}/erp-customers/invitations/{id}/revoke:
+    parameters: [{$ref: '#/components/parameters/PortalSlug'}, {$ref: '#/components/parameters/LinkId'}, {$ref: '#/components/parameters/Csrf'}]
+    post:
+      operationId: revokeErpCustomerInvitationFromPortal
+      security: [{NativeSession: []}, {WorkforceSession: []}]
+      responses:
+        '204': {description: Pending invitation revoked.}
+        default: {$ref: '#/components/responses/Error'}
+  /api/v1/tenants/{slug}/erp-customers/invitations/{id}/accept:
+    parameters: [{$ref: '#/components/parameters/PortalSlug'}, {$ref: '#/components/parameters/LinkId'}, {$ref: '#/components/parameters/Csrf'}]
+    post:
+      operationId: acceptErpCustomerInvitation
+      description: Existing customers authenticate first. A valid invitation can enroll a new native customer with a password.
+      security: [{}, {NativeSession: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/LinkAcceptance'}
+      responses:
+        '204': {description: Accepted and signed into the customer session.}
+        default: {$ref: '#/components/responses/Error'}
+  /api/v1/tenants/{slug}/erp-customers/tenants:
+    parameters: [{$ref: '#/components/parameters/PortalSlug'}]
+    get:
+      operationId: listAuthorizedCustomerTenants
+      security: [{NativeSession: []}]
+      responses:
+        '200':
+          description: Explicitly granted active portal tenants in the current company.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [slug, name]
+                  properties:
+                    slug: {$ref: '#/components/schemas/Slug'}
+                    name: {type: string}
+        default: {$ref: '#/components/responses/Error'}
+  /api/v1/tenants/{slug}/erp-launch/{id}/accept:
+    parameters: [{$ref: '#/components/parameters/PortalSlug'}, {$ref: '#/components/parameters/LinkId'}, {$ref: '#/components/parameters/Csrf'}]
+    post:
+      operationId: redeemStaffLaunch
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token: {$ref: '#/components/schemas/LinkSecret'}
+      responses:
+        '200':
+          description: Sets a scoped 15-minute native workforce session.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [path, role]
+                properties:
+                  path: {type: string}
+                  role: {enum: [admin, dispatcher]}
+        default: {$ref: '#/components/responses/Error'}
+  /api/v1/auth/customer-links/{purpose}:
+    parameters: [{$ref: '#/components/parameters/LinkPurpose'}, {$ref: '#/components/parameters/Csrf'}]
+    post:
+      operationId: requestCustomerSignInLink
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email: {type: string, format: email, maxLength: 254}
+      responses:
+        '202': {description: Uniform response for known and unknown addresses.}
+        default: {$ref: '#/components/responses/Error'}
+  /api/v1/auth/customer-links/{purpose}/consume:
+    parameters: [{$ref: '#/components/parameters/LinkPurpose'}, {$ref: '#/components/parameters/Csrf'}]
+    post:
+      operationId: consumeCustomerSignInLink
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/LinkAcceptance'
+                - type: object
+                  required: [id]
+                  properties:
+                    id: {$ref: '#/components/schemas/Id'}
+      responses:
+        '204': {description: Magic link signs in. Recovery sets the supplied password and revokes existing customer sessions.}
+        default: {$ref: '#/components/responses/Error'}
+  /api/v1/auth/customer-sessions:
+    get:
+      operationId: listCustomerSessions
+      security: [{NativeSession: []}]
+      responses:
+        '200':
+          description: Active customer sessions, newest expiry first.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [id, expiresAt, current]
+                  properties:
+                    id: {$ref: '#/components/schemas/Id'}
+                    expiresAt: {type: string, format: date-time}
+                    current: {type: boolean}
+        default: {$ref: '#/components/responses/Error'}
+  /api/v1/auth/customer-sessions/{id}/revoke:
+    parameters: [{$ref: '#/components/parameters/LinkId'}, {$ref: '#/components/parameters/Csrf'}]
+    post:
+      operationId: revokeCustomerSession
+      security: [{NativeSession: []}]
+      responses:
+        '204': {description: Session revocation processed for the signed-in customer.}
+        default: {$ref: '#/components/responses/Error'}
 components:
   securitySchemes:
     ManagementBearer: {type: http, scheme: bearer, bearerFormat: 'keyId.secret'}
     ErpBearer: {type: http, scheme: bearer, bearerFormat: JWT}
+    NativeSession: {type: apiKey, in: cookie, name: __Host-taskservice}
+    WorkforceSession: {type: apiKey, in: cookie, name: __Host-taskservice-workforce}
   parameters:
+    PortalSlug: {name: slug, in: path, required: true, schema: {$ref: '#/components/schemas/Slug'}}
+    LinkId: {name: id, in: path, required: true, schema: {$ref: '#/components/schemas/Id'}}
+    LinkPurpose: {name: purpose, in: path, required: true, schema: {enum: [magic, recovery]}}
+    Csrf: {name: X-CSRF-Token, in: header, required: true, schema: {type: string}, description: Use the token from the same-origin session endpoint and send Origin.}
     TenantId: {name: tenantId, in: path, required: true, schema: {$ref: '#/components/schemas/Id'}}
     RequestId: {name: requestId, in: path, required: true, schema: {$ref: '#/components/schemas/Id'}}
     CompanyId: {name: companyId, in: path, required: true, schema: {$ref: '#/components/schemas/Id'}}
     InstallationId: {name: installationId, in: path, required: true, schema: {$ref: '#/components/schemas/Id'}}
     After: {name: after, in: query, schema: {$ref: '#/components/schemas/Id'}, description: The previous page cursor.}
   responses:
+    InvitationReceipt:
+      description: An invitation was queued to the synchronized recipient.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [id, expiresAt]
+            properties:
+              id: {$ref: '#/components/schemas/Id'}
+              expiresAt: {type: string, format: date-time}
     Company:
       description: Scoped company and current revision.
       content:
@@ -573,3 +795,29 @@ components:
         externalReference: {$ref: '#/components/schemas/ExternalReference'}
         status: {type: string, pattern: '^[A-Za-z0-9_-]{1,64}$'}
         customerResponse: {type: string, minLength: 1, maxLength: 2000}
+    CustomerInvitation:
+      type: object
+      required: [customerNumber, contactReference, isPrimary]
+      properties:
+        customerNumber: {$ref: '#/components/schemas/ExternalReference'}
+        contactReference: {$ref: '#/components/schemas/ExternalReference'}
+        isPrimary: {type: boolean}
+        resend: {type: boolean, default: false}
+    LinkSecret: {type: string, pattern: '^[0-9a-fA-F]{64}$'}
+    LinkAcceptance:
+      type: object
+      required: [token]
+      properties:
+        token: {$ref: '#/components/schemas/LinkSecret'}
+        password: {type: [string, 'null'], minLength: 12, maxLength: 128, description: Required for new invitation accounts and password recovery.}
+    StaffProof:
+      type: object
+      required: [externalId, name, role, revision, timestamp, nonce, signature]
+      properties:
+        externalId: {$ref: '#/components/schemas/ExternalReference'}
+        name: {type: string, minLength: 1, maxLength: 120}
+        role: {type: string, pattern: '^[A-Za-z0-9_-]{1,64}$'}
+        revision: {$ref: '#/components/schemas/Revision'}
+        timestamp: {type: integer, format: int64}
+        nonce: {$ref: '#/components/schemas/Random32'}
+        signature: {type: string, pattern: '^[A-Za-z0-9_-]{86}$'}

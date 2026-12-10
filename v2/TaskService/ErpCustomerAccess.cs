@@ -15,12 +15,14 @@ internal static class ErpCustomerAccess
             Actor.Subject(principal) is not { } subject)
             return Task.FromResult(false);
 
-        return db.Set<ErpCustomerGrant>().AnyAsync(grant =>
-            grant.CompanyId == currentCompany && grant.TenantId == target.Id && grant.CustomerId == customerId &&
-            grant.SubjectKey == subject && grant.RevokedAt == null &&
+        return ActiveGrants(db, target, subject).AnyAsync(grant => grant.CustomerId == customerId, ct);
+    }
+
+    internal static IQueryable<ErpCustomerGrant> ActiveGrants(ServiceDb db, Tenant target, string subject) =>
+        db.Set<ErpCustomerGrant>().AsNoTracking().Where(grant =>
+            grant.CompanyId == target.CompanyId && grant.TenantId == target.Id && grant.SubjectKey == subject && grant.RevokedAt == null &&
             db.Set<ErpCustomer>().Any(customer => customer.TenantId == grant.TenantId &&
                 customer.Id == grant.CustomerId && customer.Active) &&
             (grant.ContactId == null || db.Set<ErpContact>().Any(contact => contact.TenantId == grant.TenantId &&
-                contact.CustomerId == grant.CustomerId && contact.Id == grant.ContactId && contact.Active)), ct);
-    }
+                contact.CustomerId == grant.CustomerId && contact.Id == grant.ContactId && contact.Active)));
 }

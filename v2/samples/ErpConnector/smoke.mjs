@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { generateKeyPairSync, randomBytes, randomUUID, sign } from 'node:crypto';
+import { writeFile } from 'node:fs/promises';
 
 const origin = process.env.TASKSERVICE_ERP_BASE_URL;
 const issuer = process.env.TASKSERVICE_ERP_ISSUER ?? origin;
@@ -7,6 +8,7 @@ const managementToken = process.env.TASKSERVICE_ERP_MANAGEMENT_TOKEN;
 const companyReference = process.env.TASKSERVICE_ERP_COMPANY_REFERENCE ?? `synthetic-${randomUUID()}`;
 const installationReference = 'synthetic-erp';
 const slug = `erp-smoke-${randomUUID().slice(0, 12)}`;
+const onboarding = process.env.TASKSERVICE_ERP_ONBOARDING === '1';
 const registrationOnly = process.env.TASKSERVICE_ERP_REGISTRATION_ONLY === '1';
 const email = process.env.TASKSERVICE_ERP_CUSTOMER_EMAIL;
 const password = process.env.TASKSERVICE_ERP_CUSTOMER_PASSWORD;
@@ -87,7 +89,9 @@ async function run() {
   }
   const result = { result: 'passed', companyId: company.id, companyReference, installationId: registration.installationId,
     tenantId: tenant.id, slug };
-  if (!registrationOnly) {
+  if (onboarding) {
+    Object.assign(result, await onboard(erp, tenant, accessToken, registration.installationId, privateKey));
+  } else if (!registrationOnly) {
     const exchange = `${erp}/tenants/${tenant.id}`;
     const customers = { customers: [{ customerNumber: '00042', revision: 1, name: 'Synthetic Service Customer', active: true,
       contacts: [{ contactReference: 'contact-01', revision: 1, name: 'Synthetic Contact', email, active: true }] }] };
@@ -151,6 +155,122 @@ async function run() {
     Object.assign(result, { requestId: request.id, externalReference, customerResponse: message });
   }
   console.log(JSON.stringify(result));
+}
+
+async function onboard(erp, tenant, accessToken, installationId, privateKey) {
+  const additionalEmail = process.env.TASKSERVICE_ERP_ADDITIONAL_EMAIL;
+  const captureUrl = process.env.TASKSERVICE_ERP_CAPTURE_URL;
+  const captureKey = process.env.TASKSERVICE_ERP_CAPTURE_KEY;
+  const browserOutput = process.env.TASKSERVICE_ERP_BROWSER_OUTPUT;
+  const previewEmail = process.env.TASKSERVICE_ERP_PREVIEW_EMAIL;
+  if (!additionalEmail || !captureUrl || !captureKey) throw new Error('Supply a disposable email capture and an additional synthetic contact.');
+  const capture = new URL(captureUrl);
+  if (capture.protocol !== 'https:' && !(capture.protocol === 'http:' && capture.hostname === '127.0.0.1')) {
+    throw new Error('Email capture must use HTTPS or a loopback fixture.');
+  }
+  async function capturedLink(recipient, purpose) {
+    capture.search = new URLSearchParams({email: recipient, purpose});
+    const response = await fetch(capture, {headers: {Authorization: `Bearer ${captureKey}`}, redirect: 'error', signal: AbortSignal.timeout(10000)});
+    if (!response.ok) throw new Error(`Disposable email capture returned ${response.status} for ${purpose}.`);
+    const link = new URL((await response.json()).url);
+    if (link.origin !== origin || !link.hash) throw new Error('Unexpected origin or missing token in captured link.');
+    return link;
+  }
+  const primary = new Map(), additional = new Map(), staff = new Map();
+  async function portal(method, path, body, jar, accepted, workforce = false) {
+    const headers = workforce ? {'X-TaskService-Session': 'workforce'} : {};
+    if (method !== 'GET') {
+      const session = await json('GET', '/api/v1/session', undefined, undefined, [200], {cookies: jar, headers});
+      Object.assign(headers, {Origin: origin, 'X-CSRF-Token': session.csrfToken, 'Idempotency-Key': randomUUID()});
+    }
+    return json(method, path, body, undefined, accepted, {cookies: jar, headers});
+  }
+  function redeemInvite(link, slug, jar, expected = [204]) {
+    const id = link.pathname.split('/').at(-1);
+    return portal('POST', `/api/v1/tenants/${slug}/erp-customers/invitations/${id}/accept`,
+      {token: link.hash.slice(1), password}, jar, expected);
+  }
+  const sibling = await json('POST', erp + '/tenants', {externalReference: '002', slug: `${slug}-branch`,
+    name: 'Synthetic Branch', accent: '#075aca'}, accessToken, [201]);
+  const tenantPath = `${erp}/tenants/${tenant.id}`;
+  const siblingPath = `${erp}/tenants/${sibling.id}`;
+  const nativePath = `/api/v1/tenants/${slug}`;
+  const contacts = [{contactReference: 'owner', revision: 1, name: 'Synthetic Owner', email, active: true},
+    {contactReference: 'additional', revision: 1, name: 'Synthetic Additional Contact', email: additionalEmail, active: true}];
+  if (previewEmail) contacts.push({contactReference: 'preview', revision: 1, name: 'Synthetic Browser Contact', email: previewEmail, active: true});
+  const batch = {customers: [{customerNumber: '00042', revision: 1, name: 'Synthetic Organization', active: true, contacts}]};
+  await json('POST', tenantPath + '/customers/sync', batch, accessToken, [200]);
+  await json('POST', siblingPath + '/customers/sync', batch, accessToken, [200]);
+  const invite = {customerNumber: '00042', contactReference: 'owner', isPrimary: true};
+  await json('POST', tenantPath + '/customer-invitations', invite, accessToken, [201]);
+  const invitation = await capturedLink(email, 'invite');
+  await redeemInvite(invitation, sibling.slug, primary, [404]);
+  await redeemInvite(invitation, slug, primary);
+  await redeemInvite(invitation, slug, primary, [404]);
+  const request = await portal('POST', nativePath + '/requests', {
+    title: 'Synthetische Kundenanfrage', description: 'Diese Anfrage gehört zum freigegebenen ERP-Kundenkonto.', email,
+  }, primary, [201]);
+  await portal('GET', `${nativePath}/requests/${request.id}`, undefined, primary, [200]);
+  await portal('POST', nativePath + '/erp-customers/invitations', {...invite, contactReference: 'additional', isPrimary: false}, primary, [201]);
+  await redeemInvite(await capturedLink(additionalEmail, 'invite'), slug, additional);
+  await portal('GET', `${nativePath}/requests/${request.id}`, undefined, additional, [404]);
+  await portal('POST', nativePath + '/erp-customers/invitations', {...invite, contactReference: 'preview', isPrimary: false}, additional, [403]);
+  await portal('POST', nativePath + '/requests', {title: 'Anfrage des Zusatzkontakts', description: 'Synthetischer zweiter Portalzugang.', email: additionalEmail}, additional, [201]);
+
+  const beforeSwitch = await portal('GET', nativePath + '/erp-customers/tenants', undefined, primary, [200]);
+  if (beforeSwitch.length !== 1 || beforeSwitch[0].slug !== slug) throw new Error('The portal offered a tenant without an explicit grant.');
+  await json('POST', siblingPath + '/customer-invitations', invite, accessToken, [201]);
+  await redeemInvite(await capturedLink(email, 'invite'), sibling.slug, primary);
+  const afterSwitch = await portal('GET', nativePath + '/erp-customers/tenants', undefined, primary, [200]);
+  if (afterSwitch.length !== 2 || !afterSwitch.some(item => item.slug === sibling.slug)) throw new Error('Explicit sibling access was not available.');
+
+  await portal('POST', '/api/v1/auth/customer-links/magic', {email}, primary, [202]);
+  const magic = await capturedLink(email, 'magic');
+  const [id, token] = magic.hash.slice(1).split('.');
+  const passwordless = new Map();
+  await portal('POST', '/api/v1/auth/customer-links/magic/consume', {id, token}, passwordless, [204]);
+  await portal('POST', '/api/v1/auth/customer-links/magic/consume', {id, token}, passwordless, [404]);
+  await portal('GET', `${nativePath}/requests/${request.id}`, undefined, passwordless, [200]);
+
+  const staffExternal = 'synthetic-erp-admin';
+  function prove({externalId = staffExternal, role = 'service_admin', revision = 1, skew = 0} = {}) {
+    const data = { externalId, name: 'Synthetic ERP Administrator', role, revision,
+      timestamp: Math.floor(Date.now() / 1000) + skew, nonce: randomBytes(32).toString('base64url') };
+    const signed = ['taskservice-erp-staff-v1', issuer, installationId, tenant.id, data.externalId, data.role,
+      data.revision, Buffer.from(data.name).toString('base64url'), data.timestamp, data.nonce].join('\n');
+    return {...data, signature: sign('sha256', Buffer.from(signed), {key: privateKey, dsaEncoding: 'ieee-p1363'}).toString('base64url')};
+  }
+  const proof = prove();
+  await json('POST', tenantPath + '/staff-launches', prove({skew: -90}), accessToken, [401]);
+  await json('POST', tenantPath + '/staff-launches', prove({role: 'platform_admin'}), accessToken, [401]);
+  await json('POST', siblingPath + '/staff-launches', proof, accessToken, [401]);
+  const launch = await json('POST', tenantPath + '/staff-launches', proof, accessToken, [201]);
+  await json('POST', tenantPath + '/staff-launches', proof, accessToken, [401]);
+  const launchToken = new URL(launch.url).hash.slice(1);
+  await portal('POST', `${nativePath}/erp-launch/${launch.id}/accept`, {token: launchToken}, staff, [200], true);
+  await portal('POST', `${nativePath}/erp-launch/${launch.id}/accept`, {token: launchToken}, staff, [404], true);
+  const access = await portal('GET', nativePath, undefined, staff, [200], true);
+  const denied = await portal('GET', `/api/v1/tenants/${sibling.slug}`, undefined, staff, [200], true);
+  if (access.role !== 'admin' || denied.role) throw new Error('ERP workforce privileges crossed a tenant boundary.');
+  await portal('GET', '/api/v1/platform/overview', undefined, staff, [403], true);
+  const revised = await json('POST', tenantPath + '/staff-launches', prove({role: 'service_clerk', revision: 2}), accessToken, [201]);
+  const clerk = new Map();
+  await portal('POST', `${nativePath}/erp-launch/${revised.id}/accept`,
+    {token: new URL(revised.url).hash.slice(1)}, clerk, [200], true);
+  if ((await portal('GET', nativePath, undefined, clerk, [200], true)).role !== 'dispatcher' ||
+      (await portal('GET', '/api/v1/session', undefined, staff, [200], true)).signedIn) {
+    throw new Error('ERP role revision did not replace the previous privileges.');
+  }
+  await json('POST', tenantPath + '/staff-users/revoke', {externalId: staffExternal}, accessToken, [204]);
+  if ((await portal('GET', '/api/v1/session', undefined, clerk, [200], true)).signedIn) throw new Error('Revoked ERP workforce session remained active.');
+
+  if (browserOutput && previewEmail) {
+    await portal('POST', nativePath + '/erp-customers/invitations', {...invite, contactReference: 'preview', isPrimary: false}, primary, [201]);
+    const preview = await capturedLink(previewEmail, 'invite');
+    const browserLaunch = await json('POST', tenantPath + '/staff-launches', prove({externalId: staffExternal + '-browser'}), accessToken, [201]);
+    await writeFile(browserOutput, JSON.stringify({invite: preview.href, launch: browserLaunch.url}), {mode: 0o600});
+  }
+  return {requestId: request.id, siblingSlug: sibling.slug, onboarding: 'passed'};
 }
 
 run().catch(error => { console.error(error.message); process.exitCode = 1; });

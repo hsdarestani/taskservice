@@ -109,6 +109,8 @@ public sealed record Tenant(Guid Id, string Slug, string Name, string Accent, bo
 }
 public sealed record Member(Guid TenantId, Guid Id, string SubjectKey, string Name, string Role, bool Active)
 {
+    public string Name { get; set; } = Name;
+    public string Role { get; set; } = Role;
     public bool Active { get; set; } = Active;
     public int Revision { get; set; } = 1;
 }
@@ -124,6 +126,7 @@ public sealed class ServiceRequest
     public string? ContactName { get; set; }
     public string? ContactPhone { get; set; }
     public string? CustomerKey { get; set; }
+    public Guid? ErpCustomerId { get; init; }
     public Guid? TechnicianId { get; set; }
     public string State { get; set; } = "received";
     public string Priority { get; set; } = "normal";

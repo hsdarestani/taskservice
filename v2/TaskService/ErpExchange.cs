@@ -14,6 +14,7 @@ public static partial class Endpoints
         var tenant = erp.MapGroup("/tenants/{tenantId:guid}").RequireRateLimiting("erp-api");
         tenant.MapPost("/customers/sync", SyncErpCustomers).RequireAuthorization(ErpAuthentication.CustomerScope)
             .WithMetadata(new RequestSizeLimitAttribute(131072));
+        MapErpOnboardingMachine(tenant);
         var requests = tenant.MapGroup("/requests").RequireAuthorization(ErpAuthentication.RequestScope);
         requests.MapPost("/pull", PullErpRequests);
         requests.MapPost("/{requestId:guid}/acknowledge", AcknowledgeErpRequest);
@@ -33,7 +34,7 @@ public static partial class Endpoints
             : Task.FromResult(false);
 
     private static async Task<IResult> UseErpExchange(ServiceDb db, Guid tenantId, Guid? requestId, HttpContext http,
-        CancellationToken ct, Func<ErpTenantCaller, Task<IResult>> operation)
+        CancellationToken ct, Func<ErpTenantCaller, Task<IResult>> operation, bool recordSynchronization = true)
     {
         if (ReadErpTenantCaller(http) is not { } caller) return ApiProblem.Denied();
         var portal = await db.ActiveTenants.AsNoTracking().Where(t => t.Id == tenantId && t.CompanyId == caller.CompanyId)
@@ -59,6 +60,11 @@ public static partial class Endpoints
 
         var result = await operation(caller);
         var success = result is IStatusCodeHttpResult { StatusCode: >= 200 and < 300 };
+        if (!recordSynchronization)
+        {
+            if (success) { await db.SaveChangesAsync(ct); await tx.CommitAsync(ct); }
+            return result;
+        }
         if (!success) db.ChangeTracker.Clear();
         var states = db.Set<ErpSyncStatus>();
         var state = await states.FindAsync([tenantId], ct);

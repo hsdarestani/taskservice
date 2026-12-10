@@ -50,6 +50,7 @@ jobs:
           TASKSERVICE_REPORT_BROWSER: ${{ github.workspace }}/v2/tests/report_browser.py
           TASKSERVICE_INVOICE_BROWSER: ${{ github.workspace }}/v2/tests/invoice_browser.py
           TASKSERVICE_INSPECTION_BROWSER: ${{ github.workspace }}/v2/tests/inspection_browser.py
+          TASKSERVICE_ERP_ONBOARDING_BROWSER: ${{ github.workspace }}/v2/tests/erp_onboarding_browser.py
           TASKSERVICE_ERP_EXCHANGE_BROWSER: ${{ github.workspace }}/v2/tests/erp_exchange_browser.py
           TASKSERVICE_ERP_BROWSER: ${{ github.workspace }}/v2/tests/erp_registration_browser.py
           TASKSERVICE_EDITION_BROWSER: ${{ github.workspace }}/v2/tests/edition_browser.py

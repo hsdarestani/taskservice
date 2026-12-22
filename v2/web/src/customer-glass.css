@@ -5,7 +5,7 @@
   --portal-edge: color-mix(in srgb, var(--ui-line) 50%, transparent);
   --portal-shadow: 0 2px 4px #10274905, 0 8px 18px -8px #10274924;
 }
-:root[data-theme="dark"] { --glass-rgb: 24, 35, 48; }
+:root[data-theme="dark"] { --glass-rgb: 19, 30, 49; }
 .consumer { background: var(--ui-canvas); }
 .consumer .customer-header {
   border-bottom: 1px solid var(--portal-edge);
@@ -64,7 +64,7 @@
 }
 @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   @media screen and (forced-colors: none) and (not (prefers-reduced-transparency: reduce)) {
-    .consumer .customer-header, .consumer .consumer-nav,
+    :root[data-theme] .consumer .customer-header, .consumer .consumer-nav,
     .consumer .discovery-hero-image-note, .consumer .request-dialog {
       -webkit-backdrop-filter: blur(22px) saturate(120%);
       backdrop-filter: blur(22px) saturate(120%);

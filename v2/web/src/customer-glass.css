@@ -189,3 +189,10 @@ dialog.ws-search-dialog::backdrop { background: rgb(10 27 58 / 28%); }
   border-color: var(--ui-primary-hover);
 }
 .product-site .product-screen { box-shadow: 0 18px 48px -16px #0f24495c; }
+.product-site .product-screen-picker { border-color: var(--ui-line); }
+.product-site .product-screen-picker button[aria-pressed=false],
+.product-site .product-screen-detail span:first-child { color: var(--ui-secondary); }
+.product-site .product-screen-picker button[aria-pressed=false]:hover {
+  background: var(--ui-surface);
+  color: var(--ui-link);
+}

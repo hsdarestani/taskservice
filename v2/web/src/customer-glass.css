@@ -176,3 +176,16 @@ dialog.ws-search-dialog::backdrop { background: rgb(10 27 58 / 28%); }
   -webkit-backdrop-filter: var(--portal-blur);
   backdrop-filter: var(--portal-blur);
 }
+.product-site .product-hero { color: var(--ui-text); }
+.product-site .product-hero :is(.product-kicker,h1 em,.product-secondary) { color: var(--ui-link); }
+.product-site .product-hero :is(.product-intro,.product-showcase-label) { color: var(--ui-secondary); }
+.product-site .product-hero .product-actions .primary {
+  background: var(--ui-primary);
+  border-color: var(--ui-primary);
+  color: var(--ui-on-primary) !important;
+}
+.product-site .product-hero .product-actions .primary:hover {
+  background: var(--ui-primary-hover);
+  border-color: var(--ui-primary-hover);
+}
+.product-site .product-screen { box-shadow: 0 18px 48px -16px #0f24495c; }

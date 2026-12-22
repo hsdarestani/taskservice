@@ -1,10 +1,10 @@
 /* Keep customer surfaces opaque when the browser cannot blur their backdrop. */
-.consumer {
+:root {
   --portal-accent: var(--tenant-accent, var(--ui-primary));
   --portal-edge: color-mix(in srgb, var(--ui-line) 50%, transparent);
   --portal-shadow: 0 2px 4px #10274905, 0 8px 18px -8px #10274924;
-  background: var(--ui-canvas);
 }
+.consumer { background: var(--ui-canvas); }
 .consumer .customer-header {
   border-bottom: 1px solid var(--portal-edge);
   box-shadow: 0 3px 14px #10274908;
@@ -61,7 +61,7 @@
   .consumer .request-dialog { border-radius: 15px; }
 }
 @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  @media screen and (forced-colors: none) and (prefers-reduced-transparency: no-preference), screen and (forced-colors: none) and (not (prefers-reduced-transparency)) {
+  @media screen and (forced-colors: none) and (not (prefers-reduced-transparency: reduce)) {
     .consumer .customer-header, .consumer .consumer-nav,
     .consumer .discovery-hero-image-note, .consumer .request-dialog {
       -webkit-backdrop-filter: blur(22px) saturate(120%);
@@ -73,4 +73,106 @@
       background: linear-gradient(165deg, color-mix(in srgb, var(--ui-surface) 90%, transparent), color-mix(in srgb, var(--ui-surface) 55%, transparent));
     }
   }
+}
+
+/* Shared across the public site, demo, account and role workspaces. */
+:root {
+  --portal-wash: color-mix(in srgb, var(--portal-accent) 7%, var(--ui-surface));
+  --portal-card: var(--ui-surface);
+  --portal-bar: var(--ui-surface);
+  --portal-blur: none;
+}
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  @media screen and (forced-colors: none) and (not (prefers-reduced-transparency: reduce)) {
+    :root {
+      --portal-bar: color-mix(in srgb, var(--ui-surface) 88%, transparent);
+      --portal-card: linear-gradient(155deg, var(--ui-surface), color-mix(in srgb, var(--ui-surface) 82%, transparent));
+      --portal-blur: blur(20px) saturate(115%);
+    }
+  }
+}
+:is(.presentation-top,.product-header,.workspace-gate-top,.workspace .workspace-top,
+    .bar,.customer-header,.platform-detail-nav) {
+  background: var(--portal-bar);
+  border-bottom: 1px solid var(--portal-edge);
+  box-shadow: 0 3px 14px #10274908;
+  -webkit-backdrop-filter: var(--portal-blur);
+  backdrop-filter: var(--portal-blur);
+}
+:is(.product-site .product-hero,.presentation .presentation-masthead,.account-main .account-masthead) {
+  background: linear-gradient(115deg, var(--portal-wash), var(--ui-canvas) 85%);
+}
+.account-main .account-masthead {
+  padding: clamp(16px, 3vw, 32px);
+  border-radius: 12px;
+  border: 1px solid var(--portal-edge);
+}
+:is(.workspace .panel,.panel.native-login,.account-main .panel,.panel,
+    .workspace-gate-card,.ticket-surface,.request-card,.ui-metrics > div,
+    .product-role,.product-edition-grid article:first-child,.presentation-access,
+    .presentation-edition,.presentation-tour .presentation-steps) {
+  background: var(--portal-card);
+  border-color: var(--portal-edge);
+  border-radius: 10px;
+  box-shadow: var(--portal-shadow);
+}
+:is(.presentation-icon,.ui-metric-icon,.ticket-heading-icon,.workspace-gate-icon) {
+  border-radius: 9px;
+  background: var(--portal-wash);
+  color: var(--ui-link);
+}
+.workspace .workspace-sidebar nav a[aria-current] {
+  box-shadow: inset 3px 0 var(--portal-accent);
+}
+.workspace .request-table thead th { background: var(--portal-wash); }
+.workspace .request-table tbody tr:hover { background: var(--ui-blue-bg); }
+.workspace .erp-overview { border-inline-start-color: var(--portal-accent); }
+dialog.ws-search-dialog {
+  background: var(--portal-bar);
+  color: var(--ui-text);
+  border: 1px solid var(--portal-edge);
+  border-radius: 18px;
+  box-shadow: 0 24px 70px #06173333;
+  -webkit-backdrop-filter: var(--portal-blur);
+  backdrop-filter: var(--portal-blur);
+}
+dialog.ws-search-dialog::backdrop { background: rgb(10 27 58 / 28%); }
+:is(.request-cards .request-card,.product-role,.presentation-edition):focus-within {
+  border-color: var(--ui-link);
+}
+@media (hover: hover) {
+  .request-cards .request-card:hover {
+    background: var(--portal-wash);
+    border-color: var(--ui-link);
+  }
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  :is(.request-card,.product-role,.presentation-edition) {
+    transition: box-shadow 160ms ease, transform 160ms ease;
+  }
+  :is(.request-card,.product-role,.presentation-edition):hover {
+    transform: translateY(-2px);
+    box-shadow: 0 9px 23px -9px #10274938;
+  }
+}
+.presentation .presentation-masthead { color: var(--ui-text); }
+.presentation .presentation-hero > div > p:not(.presentation-label),
+.presentation .presentation-access p { color: var(--ui-secondary); }
+.presentation .presentation-masthead .presentation-label,
+.presentation .presentation-actions a:not(.primary),
+.presentation .presentation-access a,
+.presentation .presentation-access > svg { color: var(--ui-link); }
+.presentation .presentation-actions .primary {
+  background: var(--ui-primary);
+  border-color: var(--ui-primary);
+  color: var(--ui-on-primary) !important;
+}
+.presentation .presentation-actions .primary:hover {
+  background: var(--ui-primary-hover);
+  border-color: var(--ui-primary-hover);
+}
+.presentation .presentation-access {
+  background: var(--portal-bar);
+  -webkit-backdrop-filter: var(--portal-blur);
+  backdrop-filter: var(--portal-blur);
 }

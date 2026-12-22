@@ -1,0 +1,76 @@
+/* Keep customer surfaces opaque when the browser cannot blur their backdrop. */
+.consumer {
+  --portal-accent: var(--tenant-accent, var(--ui-primary));
+  --portal-edge: color-mix(in srgb, var(--ui-line) 50%, transparent);
+  --portal-shadow: 0 2px 4px #10274905, 0 8px 18px -8px #10274924;
+  background: var(--ui-canvas);
+}
+.consumer .customer-header {
+  border-bottom: 1px solid var(--portal-edge);
+  box-shadow: 0 3px 14px #10274908;
+}
+.consumer .discovery-hero {
+  border-radius: 9px;
+  border-color: var(--portal-edge);
+}
+.consumer .discovery-hero .discovery-hero-copy {
+  background: color-mix(in srgb, var(--portal-accent) 10%, var(--ui-surface));
+}
+.consumer .discovery-hero-image-note,
+.consumer .service-tile {
+  border: 1px solid var(--portal-edge);
+  border-radius: 8px;
+  box-shadow: var(--portal-shadow);
+}
+.consumer .discovery-hero-image-note {
+  background: var(--ui-surface);
+  color: var(--ui-text);
+}
+.consumer .discovery-hero-image-note small { color: var(--ui-secondary); }
+.consumer .service-tile .electrical-symbol {
+  background: color-mix(in srgb, var(--portal-accent) 4%, var(--ui-surface));
+  color: color-mix(in srgb, var(--portal-accent) 45%, var(--ui-text));
+  box-shadow: 0 2px 6px #1027490d;
+  border-radius: 6px;
+}
+.consumer .service-tile:hover {
+  border-color: var(--ui-link);
+  background: var(--ui-raised);
+}
+.consumer .request-dialog {
+  width: min(610px, calc(100% - 24px));
+  border: 1px solid var(--portal-edge);
+  border-radius: 20px;
+  box-shadow: 0 24px 70px #06173333;
+  background: var(--ui-raised);
+  overscroll-behavior: contain;
+}
+.consumer .request-dialog::backdrop { backdrop-filter: none; background: rgb(10 27 58 / 25%); }
+.consumer .request-dialog .photo-drop {
+  background: color-mix(in srgb, var(--ui-surface) 78%, transparent);
+  border-color: var(--ui-line);
+}
+.consumer .request-dialog .wizard-footer { border-color: var(--portal-edge); }
+@media (min-width: 1001px) {
+  .consumer .service-grid { grid-template-columns: repeat(3,minmax(0,1fr)); }
+}
+@media (max-width: 600px) {
+  .consumer .service-grid { grid-template-columns: 1fr; gap: 9px; }
+  .consumer .service-tile { min-height: 64px; grid-template-columns: 38px minmax(0,1fr) 20px; }
+  .consumer .service-tile-arrow { display: block; }
+  .consumer .request-dialog { border-radius: 15px; }
+}
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  @media screen and (forced-colors: none) and (prefers-reduced-transparency: no-preference), screen and (forced-colors: none) and (not (prefers-reduced-transparency)) {
+    .consumer .customer-header, .consumer .consumer-nav,
+    .consumer .discovery-hero-image-note, .consumer .request-dialog {
+      -webkit-backdrop-filter: blur(22px) saturate(120%);
+      backdrop-filter: blur(22px) saturate(120%);
+      background: color-mix(in srgb, var(--ui-surface) 85%, transparent);
+    }
+    .consumer .discovery-hero-image-note { background: color-mix(in srgb, var(--ui-surface) 76%, transparent); }
+    .consumer .service-tile:not(:hover) {
+      background: linear-gradient(165deg, color-mix(in srgb, var(--ui-surface) 90%, transparent), color-mix(in srgb, var(--ui-surface) 55%, transparent));
+    }
+  }
+}

@@ -1,0 +1,200 @@
+/* Keep customer surfaces opaque when the browser cannot blur their backdrop. */
+:root {
+  --glass-rgb: 255, 255, 255;
+  --portal-accent: var(--tenant-accent, var(--ui-primary));
+  --portal-edge: color-mix(in srgb, var(--ui-line) 50%, transparent);
+  --portal-shadow: 0 2px 4px #10274905, 0 8px 18px -8px #10274924;
+}
+:root[data-theme="dark"] { --glass-rgb: 19, 30, 49; }
+.consumer { background: var(--ui-canvas); }
+.consumer .customer-header {
+  border-bottom: 1px solid var(--portal-edge);
+  box-shadow: 0 3px 14px #10274908;
+}
+.consumer .discovery-hero {
+  border-radius: 9px;
+  border-color: var(--portal-edge);
+}
+.consumer .discovery-hero .discovery-hero-copy {
+  background: var(--ui-blue-bg);
+}
+.consumer .discovery-hero-image-note,
+.consumer .service-tile {
+  border: 1px solid var(--portal-edge);
+  border-radius: 8px;
+  box-shadow: var(--portal-shadow);
+}
+.consumer .discovery-hero-image-note {
+  background: var(--ui-surface);
+  color: var(--ui-text);
+}
+.consumer .discovery-hero-image-note small { color: var(--ui-secondary); }
+.consumer .service-tile .electrical-symbol {
+  background: color-mix(in srgb, var(--portal-accent) 4%, var(--ui-surface));
+  color: color-mix(in srgb, var(--portal-accent) 45%, var(--ui-text));
+  box-shadow: 0 2px 6px #1027490d;
+  border-radius: 6px;
+}
+.consumer .service-tile:hover {
+  border-color: var(--ui-link);
+  background: var(--ui-raised);
+}
+.consumer .request-dialog {
+  width: min(610px, calc(100% - 24px));
+  border: 1px solid var(--portal-edge);
+  border-radius: 20px;
+  box-shadow: 0 24px 70px #06173333;
+  background: var(--ui-raised);
+  overscroll-behavior: contain;
+}
+.consumer .request-dialog::backdrop { backdrop-filter: none; background: rgb(10 27 58 / 25%); }
+.consumer .request-dialog .photo-drop {
+  background: rgba(var(--glass-rgb), .78);
+  border-color: var(--ui-line);
+}
+.consumer .request-dialog .wizard-footer { border-color: var(--portal-edge); }
+@media (min-width: 1001px) {
+  .consumer .service-grid { grid-template-columns: repeat(3,minmax(0,1fr)); }
+}
+@media (max-width: 600px) {
+  .consumer .service-grid { grid-template-columns: 1fr; gap: 9px; }
+  .consumer .service-tile { min-height: 64px; grid-template-columns: 38px minmax(0,1fr) 20px; }
+  .consumer .service-tile-arrow { display: block; }
+  .consumer .request-dialog { border-radius: 15px; }
+}
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  @media screen and (forced-colors: none) and (not (prefers-reduced-transparency: reduce)) {
+    :root[data-theme] .consumer .customer-header, .consumer .consumer-nav,
+    .consumer .discovery-hero-image-note, .consumer .request-dialog {
+      -webkit-backdrop-filter: blur(22px) saturate(120%);
+      backdrop-filter: blur(22px) saturate(120%);
+      background: rgba(var(--glass-rgb), .85);
+    }
+    .consumer .discovery-hero-image-note { background: rgba(var(--glass-rgb), .76); }
+    .consumer .service-tile:not(:hover) {
+      background: linear-gradient(165deg, rgba(var(--glass-rgb), .90), rgba(var(--glass-rgb), .55));
+    }
+  }
+}
+
+/* Shared across the public site, demo, account and role workspaces. */
+:root {
+  --portal-wash: color-mix(in srgb, var(--portal-accent) 7%, var(--ui-surface));
+  --portal-card: var(--ui-surface);
+  --portal-bar: var(--ui-surface);
+  --portal-blur: none;
+}
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  @media screen and (forced-colors: none) and (not (prefers-reduced-transparency: reduce)) {
+    :root {
+      --portal-bar: rgba(var(--glass-rgb), .88);
+      --portal-card: linear-gradient(155deg, var(--ui-surface), rgba(var(--glass-rgb), .82));
+      --portal-blur: blur(20px) saturate(115%);
+    }
+  }
+}
+:is(.presentation-top,.product-header,.workspace-gate-top,.workspace .workspace-top,
+    .bar,.customer-header,.platform-detail-nav) {
+  background: var(--portal-bar);
+  border-bottom: 1px solid var(--portal-edge);
+  box-shadow: 0 3px 14px #10274908;
+  -webkit-backdrop-filter: var(--portal-blur);
+  backdrop-filter: var(--portal-blur);
+}
+:is(.product-site .product-hero,.presentation .presentation-masthead,.account-main .account-masthead) {
+  background: linear-gradient(115deg, var(--portal-wash), var(--ui-canvas) 85%);
+}
+.account-main .account-masthead {
+  padding: clamp(16px, 3vw, 32px);
+  border-radius: 12px;
+  border: 1px solid var(--portal-edge);
+}
+:is(.workspace .panel,.panel.native-login,.account-main .panel,.panel,
+    .workspace-gate-card,.ticket-surface,.request-card,.ui-metrics > div,
+    .product-role,.product-edition-grid article:first-child,.presentation-access,
+    .presentation-edition,.presentation-tour .presentation-steps) {
+  background: var(--portal-card);
+  border-color: var(--portal-edge);
+  border-radius: 10px;
+  box-shadow: var(--portal-shadow);
+}
+:is(.presentation-icon,.ui-metric-icon,.ticket-heading-icon,.workspace-gate-icon) {
+  border-radius: 9px;
+  background: var(--portal-wash);
+  color: var(--ui-link);
+}
+.workspace .workspace-sidebar nav a[aria-current] {
+  box-shadow: inset 3px 0 var(--portal-accent);
+}
+.workspace .request-table thead th { background: var(--portal-wash); }
+.workspace .request-table tbody tr:hover { background: var(--ui-blue-bg); }
+.workspace .erp-overview { border-inline-start-color: var(--portal-accent); }
+dialog.ws-search-dialog {
+  background: var(--portal-bar);
+  color: var(--ui-text);
+  border: 1px solid var(--portal-edge);
+  border-radius: 18px;
+  box-shadow: 0 24px 70px #06173333;
+  -webkit-backdrop-filter: var(--portal-blur);
+  backdrop-filter: var(--portal-blur);
+}
+dialog.ws-search-dialog::backdrop { background: rgb(10 27 58 / 28%); }
+:is(.request-cards .request-card,.product-role,.presentation-edition):focus-within {
+  border-color: var(--ui-link);
+}
+@media (hover: hover) {
+  .request-cards .request-card:hover {
+    background: var(--portal-wash);
+    border-color: var(--ui-link);
+  }
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  :is(.request-card,.product-role,.presentation-edition) {
+    transition: box-shadow 160ms ease, transform 160ms ease;
+  }
+  :is(.request-card,.product-role,.presentation-edition):hover {
+    transform: translateY(-2px);
+    box-shadow: 0 9px 23px -9px #10274938;
+  }
+}
+.presentation .presentation-masthead { color: var(--ui-text); }
+.presentation .presentation-hero > div > p:not(.presentation-label),
+.presentation .presentation-access p { color: var(--ui-secondary); }
+.presentation .presentation-masthead .presentation-label,
+.presentation .presentation-actions a:not(.primary),
+.presentation .presentation-access a,
+.presentation .presentation-access > svg { color: var(--ui-link); }
+.presentation .presentation-actions .primary {
+  background: var(--ui-primary);
+  border-color: var(--ui-primary);
+  color: var(--ui-on-primary) !important;
+}
+.presentation .presentation-actions .primary:hover {
+  background: var(--ui-primary-hover);
+  border-color: var(--ui-primary-hover);
+}
+.presentation .presentation-access {
+  background: var(--portal-bar);
+  -webkit-backdrop-filter: var(--portal-blur);
+  backdrop-filter: var(--portal-blur);
+}
+.product-site .product-hero { color: var(--ui-text); }
+.product-site .product-hero :is(.product-kicker,h1 em,.product-secondary) { color: var(--ui-link); }
+.product-site .product-hero :is(.product-intro,.product-showcase-label) { color: var(--ui-secondary); }
+.product-site .product-hero .product-actions .primary {
+  background: var(--ui-primary);
+  border-color: var(--ui-primary);
+  color: var(--ui-on-primary) !important;
+}
+.product-site .product-hero .product-actions .primary:hover {
+  background: var(--ui-primary-hover);
+  border-color: var(--ui-primary-hover);
+}
+.product-site .product-screen { box-shadow: 0 18px 48px -16px #0f24495c; }
+.product-site .product-screen-picker { border-color: var(--ui-line); }
+.product-site .product-screen-picker button[aria-pressed=false],
+.product-site .product-screen-detail span:first-child { color: var(--ui-secondary); }
+.product-site .product-screen-picker button[aria-pressed=false]:hover {
+  background: var(--ui-surface);
+  color: var(--ui-link);
+}

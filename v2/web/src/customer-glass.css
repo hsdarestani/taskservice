@@ -253,3 +253,35 @@ dialog.ws-search-dialog::backdrop { background: rgb(10 27 58 / 28%); }
     backdrop-filter: var(--portal-blur);
   }
 }
+
+/* Keep floating choices legible over dense tables and form fields. */
+.ws-picker ul[role="listbox"] {
+  background: color-mix(in srgb, var(--ui-surface) 55%, var(--portal-bar));
+  color: var(--ui-text);
+  border-color: var(--ui-line);
+  -webkit-backdrop-filter: var(--portal-blur);
+  backdrop-filter: var(--portal-blur);
+}
+.ws-picker li[role="option"]:is([data-active=true],:hover) {
+  background: var(--ui-blue-bg);
+  color: var(--ui-blue-text);
+}
+
+/* Limit blur to bounded cards so panels containing popovers don't trap them. */
+:is(.consumer .service-tile,.ui-metrics > div,.product-role,.presentation-edition,.request-cards .request-card) {
+  -webkit-backdrop-filter: var(--portal-blur);
+  backdrop-filter: var(--portal-blur);
+  box-shadow: inset 0 1px 0 var(--glass-rim), var(--portal-shadow);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .workspace-sidebar nav a, .ws-picker li[role="option"], .consumer .service-tile {
+    transition: background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+  }
+  :is(dialog.request-dialog,dialog.ws-search-dialog)[open] {
+    animation: portal-enter 150ms ease-out;
+  }
+  @keyframes portal-enter {
+    from { opacity: .8; translate: 0 4px; }
+    to { opacity: 1; translate: 0 0; }
+  }
+}

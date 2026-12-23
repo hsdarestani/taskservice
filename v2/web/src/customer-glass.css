@@ -1,12 +1,18 @@
 /* Keep customer surfaces opaque when the browser cannot blur their backdrop. */
 :root {
+  --glass-rim: rgb(255 255 255 / 84%);
   --glass-rgb: 255, 255, 255;
   --portal-accent: var(--tenant-accent, var(--ui-primary));
   --portal-edge: color-mix(in srgb, var(--ui-line) 50%, transparent);
   --portal-shadow: 0 2px 4px #10274905, 0 8px 18px -8px #10274924;
 }
-:root[data-theme="dark"] { --glass-rgb: 19, 30, 49; }
-.consumer { background: var(--ui-canvas); }
+:root[data-theme="dark"] { --glass-rim: rgb(255 255 255 / 19%); --glass-rgb: 19, 30, 49; }
+.consumer, .workspace .workspace-main, .account-main, .presentation-content {
+  background-color: var(--ui-canvas);
+  background-image: radial-gradient(ellipse at 86% 12%, color-mix(in srgb, var(--portal-accent) 8%, transparent), transparent 58%);
+  background-size: 100% 58rem;
+  background-repeat: no-repeat;
+}
 .consumer .customer-header {
   border-bottom: 1px solid var(--portal-edge);
   box-shadow: 0 3px 14px #10274908;
@@ -40,6 +46,8 @@
   background: var(--ui-raised);
 }
 .consumer .request-dialog {
+  margin: auto;
+  height: fit-content;
   width: min(610px, calc(100% - 24px));
   border: 1px solid var(--portal-edge);
   border-radius: 20px;
@@ -47,7 +55,7 @@
   background: var(--ui-raised);
   overscroll-behavior: contain;
 }
-.consumer .request-dialog::backdrop { backdrop-filter: none; background: rgb(10 27 58 / 25%); }
+.consumer .request-dialog::backdrop { backdrop-filter: none; background: rgb(12 30 63 / 23%); }
 .consumer .request-dialog .photo-drop {
   background: rgba(var(--glass-rgb), .78);
   border-color: var(--ui-line);
@@ -65,12 +73,29 @@
 @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   @media screen and (forced-colors: none) and (not (prefers-reduced-transparency: reduce)) {
     :root[data-theme] .consumer .customer-header, .consumer .consumer-nav,
-    .consumer .discovery-hero-image-note, .consumer .request-dialog {
+    .consumer .discovery-hero-image-note {
       -webkit-backdrop-filter: blur(22px) saturate(120%);
       backdrop-filter: blur(22px) saturate(120%);
       background: rgba(var(--glass-rgb), .85);
     }
-    .consumer .discovery-hero-image-note { background: rgba(var(--glass-rgb), .76); }
+    .consumer .discovery-hero-image-note {
+      background: rgba(var(--glass-rgb), .67);
+      border-color: var(--glass-rim);
+    }
+    .consumer .request-dialog, :root dialog.ws-search-dialog {
+      background-color: rgba(var(--glass-rgb), .63);
+      border: 1px solid var(--glass-rim);
+      box-shadow: inset 0 1px 0 var(--glass-rim), 0 3px 10px #0a214019, 0 22px 65px #0a21403b;
+      -webkit-backdrop-filter: blur(32px) saturate(160%);
+      backdrop-filter: blur(32px) saturate(160%);
+    }
+    :root[data-theme="dark"] :is(.consumer .request-dialog,dialog.ws-search-dialog,.consumer .discovery-hero-image-note) {
+      background-color: rgba(var(--glass-rgb), .83);
+    }
+    .consumer .service-tile:not(:hover), .consumer .customer-header,
+    .consumer .discovery-hero-image-note, .consumer .consumer-nav {
+      box-shadow: inset 0 1px 0 var(--glass-rim), var(--portal-shadow);
+    }
     .consumer .service-tile:not(:hover) {
       background: linear-gradient(165deg, rgba(var(--glass-rgb), .90), rgba(var(--glass-rgb), .55));
     }
@@ -87,9 +112,9 @@
 @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   @media screen and (forced-colors: none) and (not (prefers-reduced-transparency: reduce)) {
     :root {
-      --portal-bar: rgba(var(--glass-rgb), .88);
-      --portal-card: linear-gradient(155deg, var(--ui-surface), rgba(var(--glass-rgb), .82));
-      --portal-blur: blur(20px) saturate(115%);
+      --portal-bar: rgba(var(--glass-rgb), .74);
+      --portal-card: linear-gradient(155deg, rgba(var(--glass-rgb), .93), rgba(var(--glass-rgb), .59));
+      --portal-blur: blur(24px) saturate(140%);
     }
   }
 }
@@ -197,4 +222,34 @@ dialog.ws-search-dialog::backdrop { background: rgb(10 27 58 / 28%); }
 .product-site .product-screen-picker button[aria-pressed=false]:hover {
   background: var(--ui-surface);
   color: var(--ui-link);
+}
+
+
+/* Keep the image behind the upper glass on tall tablet and desktop views. */
+@media (min-width: 761px) and (min-height: 1000px) {
+  .consumer .request-dialog { margin-block: min(12dvh, 175px) auto; max-height: 85dvh; }
+}
+.consumer .request-dialog .wizard-content > p,
+.consumer .request-dialog .wizard-footer > span,
+.consumer .request-dialog .photo-drop small { color: var(--ui-secondary); }
+.consumer .request-dialog .wizard-position { color: var(--ui-blue-text); }
+.consumer .request-dialog .wizard-content :is(textarea,input:not([type=file],[type=radio],[type=checkbox])) {
+  background: var(--ui-surface);
+  color: var(--ui-text);
+}
+@media (max-width: 760px) {
+  .consumer .request-dialog {
+    margin: auto;
+    max-height: calc(100dvh - 32px);
+    padding: 18px;
+  }
+  .consumer .request-dialog .wizard-footer {
+    bottom: -18px;
+    margin-inline: -18px;
+    padding-inline: 18px;
+    margin-bottom: -18px;
+    background: var(--portal-bar);
+    -webkit-backdrop-filter: var(--portal-blur);
+    backdrop-filter: var(--portal-blur);
+  }
 }
